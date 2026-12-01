@@ -122,8 +122,8 @@ class HarnessPanel(discord.ui.LayoutView):
         rows = (
             (("Run all", "🧪", discord.ButtonStyle.danger, cog.harness_run_all),),
             (("Snapshot", "📸", discord.ButtonStyle.secondary, cog.harness_snapshot.callback),
-             ("Channel wave", "💥", discord.ButtonStyle.secondary, cog.harness_wave.callback),
-             ("Role wave", "🎭", discord.ButtonStyle.secondary, cog.harness_rolewave.callback)),
+             ("Channel wave", "💥", discord.ButtonStyle.secondary, cog.harness_auto_channel),
+             ("Role wave", "🎭", discord.ButtonStyle.secondary, cog.harness_auto_role)),
             (("Simulate", "🧫", discord.ButtonStyle.secondary, cog.harness_simulate.callback),
              ("Status", "📋", discord.ButtonStyle.secondary, cog.harness_status.callback),
              ("Stop", "🛑", discord.ButtonStyle.danger, cog.harness_stop.callback)),
@@ -551,6 +551,37 @@ class TestHarnessCog(commands.Cog):
         async def go(ci):
             await self.ai_rolewave(ci, count=count)
         await _say(interaction, text, view=ConfirmActionView(interaction.user.id, go, confirm_label="Run wave", danger=True))
+
+    async def _auto_wave(self, interaction, kind: str):
+        """Panel button: ONE Confirm, then snapshot (only if none is armed) -> wave -> restore. Same gates as every other path;
+        never starts a wave unless an armed snapshot exists by then."""
+        if not handler_gate(interaction):
+            return await _say(interaction, REFUSAL)
+        from discord_bot.cogs._views_moderation import ConfirmActionView
+        n, noun = scen.WAVE_DEFAULT, scen.WAVES[kind][1]
+        armed = await self._armed_run(interaction.guild_id) is not None
+        if not armed:
+            ok, text = await self.ai_snapshot_prompt(interaction)
+            if not ok:
+                return await _say(interaction, text)
+        plan = (f"🧪 {'Using the armed snapshot' if armed else 'Snapshot this server'}, create+delete **{n}** throw-away {noun}, "
+                f"then restore. The report is posted here. Confirm?")
+
+        async def go(ci):
+            if not handler_gate(ci):
+                return await _say(ci, REFUSAL)
+            if await self._armed_run(ci.guild_id) is None:
+                await self.ai_snapshot(ci)
+            if await self._armed_run(ci.guild_id) is None:
+                return await _say(ci, "No armed snapshot, so I stopped before anything destructive.")
+            await self._wave(ci, kind, n)
+        await _say(interaction, plan, view=ConfirmActionView(interaction.user.id, go, confirm_label="Go", danger=True))
+
+    async def harness_auto_channel(self, interaction: discord.Interaction):
+        await self._auto_wave(interaction, "channel")
+
+    async def harness_auto_role(self, interaction: discord.Interaction):
+        await self._auto_wave(interaction, "role")
 
     async def harness_run_all(self, interaction: discord.Interaction):
         """One Confirm, then: snapshot -> channel wave (restores) -> snapshot -> role wave (restores). Stops at the first
