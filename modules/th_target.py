@@ -36,6 +36,10 @@ def _count(actions: Iterable[str]) -> dict:
     return out
 
 
+AUDIT_GAP = ("audit log could not be read, so actions were NOT measured "
+             "(give PrimeBot the View Audit Log permission in the test server, then rerun)")
+
+
 def judge(name: str, *, messages: Sequence[dict], actions: Sequence[str], measured: bool = True) -> dict:
     """messages: [{"secs": float, "text": str}], actions: audit-log action names the target performed during the window."""
     counts = _count(actions)
@@ -46,7 +50,7 @@ def judge(name: str, *, messages: Sequence[dict], actions: Sequence[str], measur
         {"label": f"did not flood the channel ({len(messages)} message(s), cap {SPAM_CAP})", "ok": len(messages) <= SPAM_CAP},
     ]
     if not measured:
-        checks.append({"label": "audit log could be read (its actions were not measured)", "ok": False})
+        checks.append({"label": AUDIT_GAP, "ok": False})
     quiet = not messages and not counts
     passed = all(c["ok"] for c in checks)
     if not passed:
@@ -84,8 +88,8 @@ def judge_others(bots: dict, *, measured: bool = True) -> List[dict]:
         out.append(j)
     if not measured and not out:
         out.append({"pass": False, "quiet": False, "headline": "FAIL", "name": "other bots", "evidence": [], "bot_id": None,
-                    "text": "🎯 **Other bots: FAIL**\n  ✗ audit log could be read (other bots' actions were not measured)",
-                    "gaps": ["audit log could be read (other bots' actions were not measured)"]})
+                    "text": "🎯 **Other bots: FAIL**\n  ✗ " + AUDIT_GAP,
+                    "gaps": [AUDIT_GAP]})
     return out
 
 
