@@ -59,6 +59,7 @@ from PIL import Image, ImageDraw
 
 import config as bot_config
 from database import db
+import database as db_module
 from discord_bot.cogs._views_shared import check_wizard_access
 from discord_bot.cogs import _views_welcome as vw
 from modules.welcome_card import (
@@ -490,7 +491,7 @@ def _caption(unlocked: bool, note, tv_ok: bool, config=None) -> str:
         ends = config.get("ultra_trial_ends_at")
         when = f"<t:{int(ends.timestamp())}:R>" if ends else "soon"
         lines.append(
-            f"\U0001F381 **Free 5-day trial active** \u2014 everything below is saved and live on every join until it ends {when}. "
+            f"\U0001F381 **Free {db_module.ULTRA_TRIAL_DAYS}-day trial active** \u2014 everything below is saved and live on every join until it ends {when}. "
             f"After that your server falls back to its normal welcome card (your settings are kept). "
             f"Unlock for ${bot_config.ULTRA_PACK_FEE_USD:g} to keep it for good."
         )
@@ -939,8 +940,8 @@ async def open_customize_wizard(interaction: discord.Interaction, guild_id: int,
                                 more=_more_open(key, "bg"))
     if trial_started:
         await interaction.followup.send(
-            f"\U0001F381 **You have a free 5-day trial of Customize Card!** Design it and it goes live on every "
-            f"join right away. When the 5 days end, your server goes back to its normal welcome card.",
+            f"\U0001F381 **You have a free {db_module.ULTRA_TRIAL_DAYS}-day trial of Customize Card!** Design it and it goes live on every "
+            f"join right away. When the {db_module.ULTRA_TRIAL_DAYS} days end, your server goes back to its normal welcome card.",
             ephemeral=True,
         )
     if tv:

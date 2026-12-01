@@ -1,7 +1,7 @@
 """Welcome Card Studio: the one gate every studio feature goes through (plan section 6).
 
 Studio features (gallery, rotation, frames, positioning, effects, borders, saved designs)
-belong to Premium and Premium Plus. The one-time Ultra pack and the 5-day Ultra trial do
+belong to Premium and Premium Plus. The one-time Ultra pack and the Ultra trial do
 NOT unlock them; they keep the old single-picture Ultra look exactly as before.
 
 Rules (see docs/WELCOME_CARD_STUDIO_PLAN.md):

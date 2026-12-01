@@ -324,6 +324,7 @@ def test_trial_rule_is_any_card_plan_row_means_not_eligible():
 
 
 def test_save_without_any_plan_offers_the_trial_and_stores_nothing(monkeypatch):
+    monkeypatch.setattr(app_config, "LEVEL_CARD_TRIAL_ENABLED", True)   # the trial is off in production; these test its mechanics
     fake = with_db(monkeypatch, FakeDB())
     draft = run(vlc.draft_for(7, 1))
     assert draft.trial_available and not draft.has_pass
@@ -347,6 +348,7 @@ def test_save_button_label_follows_the_state():
 
 
 def test_starting_the_trial_grants_5_days_and_saves_the_draft(monkeypatch):
+    monkeypatch.setattr(app_config, "LEVEL_CARD_TRIAL_ENABLED", True)   # the trial is off in production; these test its mechanics
     fake = with_db(monkeypatch, FakeDB())
     draft = run(vlc.draft_for(7, 1))
     run(vlc.edit_draft(Inter(), draft, accent="#ff0000", bio="trial bio"))
@@ -369,6 +371,7 @@ def test_starting_the_trial_grants_5_days_and_saves_the_draft(monkeypatch):
 
 
 def test_the_trial_cannot_be_started_twice_or_by_someone_who_had_the_plan(monkeypatch):
+    monkeypatch.setattr(app_config, "LEVEL_CARD_TRIAL_ENABLED", True)   # the trial is off in production; these test its mechanics
     fake = with_db(monkeypatch, FakeDB())
     _offered_pass(monkeypatch)
     assert run(fake.entitlement_start_trial("7", 5)) is True
@@ -452,3 +455,13 @@ def test_avatar_buttons_cycle_position_and_fade():
         d.design["avatar_pos"], d.design["avatar_fade"] = "center", "soft"
         assert "Avatar **Middle** · fade **Soft**" in vlc.build_embed(d).description
     run(go())
+
+
+def test_level_card_trial_is_switched_off_by_default(monkeypatch):
+    """Owner decision: no new level-card trials. Nobody is offered one and the database refuses to start one."""
+    import database
+    assert app_config.LEVEL_CARD_TRIAL_ENABLED is False
+    with_db(monkeypatch, FakeDB())
+    assert asyncio.run(vlc.trial_state(7))[0] is False
+    started = asyncio.run(database.Database.entitlement_start_trial(object(), "7", 5))
+    assert started is False

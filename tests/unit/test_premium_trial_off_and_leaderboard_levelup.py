@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_trial_default_is_off():
     src = (ROOT / "config.py").read_text()
-    assert 'os.getenv("PREMIUM_TRIAL_ENABLED", "0")' in src
+    assert "\nPREMIUM_TRIAL_ENABLED = False" in src   # hard off: the env var is deliberately ignored
 
 
 def test_stale_start_trial_button_is_refused_when_trials_are_off(monkeypatch):

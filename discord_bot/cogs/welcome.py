@@ -28,6 +28,7 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 
 import config as bot_config
 from database import db
+import database as db_module
 from modules import guild_activity
 from modules.welcome_card import render_welcome_card
 from modules.welcome_studio import options_for_render, avatar_shape_for_render
@@ -1181,7 +1182,7 @@ class WelcomeCog(GuildOnlyCog):
             guild = self.bot.get_guild(guild_id)
             admin_id = row.get("ultra_trial_admin_id")
             message = (
-                f"👋 Your free 5-day **Customize Card** trial in **{guild.name if guild else 'your server'}** just ended, "
+                f"👋 Your free {db_module.ULTRA_TRIAL_DAYS}-day **Customize Card** trial in **{guild.name if guild else 'your server'}** just ended, "
                 f"so welcomes are back to your server's normal card. Your custom design is saved — "
                 f"run `/welcome buyultra` to unlock it for good (${bot_config.ULTRA_PACK_FEE_USD:g}, one-time)."
             )

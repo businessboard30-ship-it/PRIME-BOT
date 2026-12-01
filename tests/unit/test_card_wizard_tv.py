@@ -252,7 +252,7 @@ def test_trial_shows_the_banner_and_keeps_unlock_next_to_done():
     cfg = {"ultra_pack_unlocked": True, "ultra_trial_active": True, "ultra_trial_ends_at": datetime(2030, 1, 1, tzinfo=timezone.utc)}
     v = cc.build_customize_view(1, None, 5, cfg, tab="bg")
     text = " ".join(getattr(c, "content", "") for c in v.walk_children())
-    assert "free 5-day trial" in text.lower() and "<t:" in text
+    assert "free 2-day trial" in text.lower() and "<t:" in text
     k = kinds(v)
     assert "done" in k and "unlock" in k
     plain = cc.build_customize_view(1, None, 5, {"ultra_pack_unlocked": True}, tab="bg")
@@ -283,7 +283,7 @@ def test_opening_the_wizard_starts_the_trial_once_and_shows_the_tv(monkeypatch):
     it = SimpleNamespace(user=SimpleNamespace(id=42), guild=SimpleNamespace(), client=SimpleNamespace(get_guild=lambda g: None), followup=FU())
     asyncio.run(cc.open_customize_wizard(it, 1, None))
     assert state["started"] == [1]
-    assert "free 5-day trial" in sent[0][0][0].lower() and sent[0][1]["ephemeral"] is True       # trial note first
+    assert "free 2-day trial" in sent[0][0][0].lower() and sent[0][1]["ephemeral"] is True       # trial note first
     assert isinstance(sent[1][1]["view"], discord.ui.LayoutView) and sent[1][1]["file"].filename.startswith("card") and sent[1][1]["file"].filename.endswith(".png")
 
 
