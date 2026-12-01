@@ -268,9 +268,10 @@ def build_alert_text(broadcast: dict, rows: list, image_problem: Optional[str] =
         problems.append("📣 **Server channels that didn't get the post** (403 = the bot lost access, 404 = channel deleted):\n"
                         + "\n".join(lines) + more)
     for err, n in sorted(c["other"].items(), key=lambda kv: -kv[1])[:6]:
+        code = ":".join(err.split(":")[:2])
         hint = {"send_failed:400": " (Discord rejected the message — often a bad image link or message too long)",
                 "send_failed:401": " (bot token rejected)", "open_dm_failed:401": " (bot token rejected)",
-                "send_failed:429": " (rate limited)", "open_dm_failed:429": " (rate limited)"}.get(err, "")
+                "send_failed:429": " (rate limited)", "open_dm_failed:429": " (rate limited)"}.get(code, "")
         problems.append(f"⚠️ `{err}` × {n}{hint}")
     if not problems:
         return None
