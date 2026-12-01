@@ -86,6 +86,7 @@ def render_status_lines(draft: dict, premium: bool) -> list:
             f"{'✅' if color else '⬜'} **Embed color** — {'#' + color if color else 'default gold'}",
             f"{'✅' if bonus_label else '⬜'} **Bonus entries** — {bonus_label or 'none'}",
             f"{'✅' if reroll else '⬜'} **Auto-reroll** — {f'after {reroll}h inactivity' if reroll else 'off'}",
+            f"{'✅' if draft.get('prize_gift_json') else '⬜'} **Gift prize** — {_gift_label(draft.get('prize_gift_json')) or 'none (winners get the prize text above)'}",
         ]
     else:
         lines += [
@@ -93,6 +94,18 @@ def render_status_lines(draft: dict, premium: bool) -> list:
             "-# 💎 **Premium unlocks:** scheduled start, custom color, bonus entries, auto-reroll.",
         ]
     return lines
+
+
+def _gift_label(raw) -> str:
+    """Human label for a draft/giveaway prize_gift_json, '' if none."""
+    if not raw:
+        return ""
+    try:
+        g = json.loads(raw)
+        from modules.premium_gifts import label_for
+        return label_for(g["kind"], g["amount"], g.get("days", 0)) + " (auto-granted to winners)"
+    except Exception:
+        return ""
 
 
 def _id_pattern(field: str) -> str:
@@ -145,6 +158,9 @@ def build_wizard_view(wizard_message_id: int, draft: dict, premium: bool) -> dis
     sched_row = discord.ui.ActionRow()
     sched_row.add_item(GiveawayScheduleButton(wizard_message_id, premium))
 
+    gift_row = discord.ui.ActionRow()
+    gift_row.add_item(GiveawayGiftSelect(wizard_message_id, draft, premium))
+
     start_row = discord.ui.ActionRow()
     start_row.add_item(GiveawayStartButton(wizard_message_id))
     if not premium:
@@ -155,7 +171,7 @@ def build_wizard_view(wizard_message_id: int, draft: dict, premium: bool) -> dis
         text, discord.ui.Separator(),
         prize_row, duration_row, channel_row, winners_row, role_row,
         discord.ui.Separator(),
-        color_row, reroll_row, bonus_row, sched_row,
+        color_row, reroll_row, bonus_row, sched_row, gift_row,
         discord.ui.Separator(),
         start_row,
     ):
@@ -553,6 +569,59 @@ class GiveawayGoPremiumButton(discord.ui.DynamicItem[discord.ui.Button], templat
         await send_premium_pitch(interaction, guild_id, clone_id)
 
 
+class GiveawayGiftSelect(discord.ui.DynamicItem[discord.ui.Select], template=_id_pattern("gift")):
+    """💎 Prize type: auto-grant free levels / an XP boost to every winner."""
+    def __init__(self, wizard_message_id: int, draft: dict, premium: bool):
+        import config
+        self.wizard_message_id = wizard_message_id
+        from modules.premium_gifts import label_for
+        current = None
+        try:
+            g = json.loads(draft.get("prize_gift_json") or "null")
+            current = next((k for k, (kind, amt, days) in config.GIFT_GIVEAWAY_PRESETS.items()
+                            if g and kind == g["kind"] and float(amt) == float(g["amount"]) and days == g.get("days", 0)), None)
+        except Exception:
+            current = None
+        options = [discord.SelectOption(label="No gift prize (text prize only)", value="none", default=current is None)]
+        for key, (kind, amt, days) in config.GIFT_GIVEAWAY_PRESETS.items():
+            options.append(discord.SelectOption(label=label_for(kind, amt, days), value=key,
+                                                emoji="⬆️" if kind == "levels" else "⚡", default=key == current))
+        super().__init__(discord.ui.Select(
+            placeholder=_lock("🎁 Gift prize (levels / boost)", premium), options=options,
+            custom_id=_encode("gift", wizard_message_id)))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(_decode(match), {}, False)
+
+    async def callback(self, interaction: discord.Interaction):
+        import config
+        draft = await db.get_giveaway_draft(self.wizard_message_id)
+        if draft is None:
+            await interaction.response.send_message("Wizard expired.", ephemeral=True)
+            return
+        if not await _check_access(interaction, draft["invoker_id"]):
+            return
+        if not await _premium_gate(interaction, draft):
+            return
+        if interaction.guild is None or interaction.user.id != interaction.guild.owner_id:
+            await interaction.response.send_message(
+                "🎁 Gift prizes can only be set up by the **server owner**.", ephemeral=True)
+            return
+        key = self.item.values[0]
+        fields = {"prize_gift_json": None}
+        if key != "none":
+            kind, amt, days = config.GIFT_GIVEAWAY_PRESETS[key]
+            from modules.premium_gifts import label_for
+            fields["prize_gift_json"] = json.dumps({"kind": kind, "amount": amt, "days": days})
+            if not draft.get("prize"):
+                fields["prize"] = label_for(kind, amt, days)
+        await db.upsert_giveaway_draft(
+            self.wizard_message_id, draft["guild_id"], draft["wizard_channel_id"], draft["invoker_id"],
+            clone_id=draft.get("clone_id"), **fields)
+        await _rerender(interaction, self.wizard_message_id)
+
+
 # ── Start button ──────────────────────────────────────────────────────────
 
 class GiveawayStartButton(discord.ui.DynamicItem[discord.ui.Button], template=_id_pattern("start")):
@@ -587,6 +656,16 @@ class GiveawayStartButton(discord.ui.DynamicItem[discord.ui.Button], template=_i
         if missing:
             await interaction.followup.send(f"Still missing: {', '.join(missing)}.", ephemeral=True)
             return
+
+        if draft.get("prize_gift_json"):
+            import config
+            if interaction.user.id != getattr(interaction.guild, "owner_id", None):
+                await interaction.followup.send("Gift prizes need the server owner to start the giveaway.", ephemeral=True)
+                return
+            if (draft.get("winner_count") or 1) > config.GIFT_GIVEAWAY_MAX_WINNERS:
+                await interaction.followup.send(
+                    f"Gift-prize giveaways allow at most {config.GIFT_GIVEAWAY_MAX_WINNERS} winners.", ephemeral=True)
+                return
 
         channel = interaction.client.get_channel(int(draft["target_channel_id"]))
         if channel is None:
@@ -626,6 +705,7 @@ class GiveawayStartButton(discord.ui.DynamicItem[discord.ui.Button], template=_i
             embed_color=draft.get("embed_color"),
             bonus_entries_json=draft.get("bonus_entries_json"),
             auto_reroll_hours=draft.get("auto_reroll_hours"),
+            prize_gift_json=draft.get("prize_gift_json"),
         )
         await db.delete_giveaway_draft(self.wizard_message_id)
 
@@ -643,6 +723,6 @@ DYNAMIC_ITEMS = (
     GiveawayPrizeButton, GiveawayDurationSelect, GiveawayChannelSelect,
     GiveawayWinnerCountSelect, GiveawayRoleRequirementSelect,
     GiveawayColorSelect, GiveawayRerollSelect,
-    GiveawayBonusEntriesButton, GiveawayScheduleButton,
+    GiveawayBonusEntriesButton, GiveawayScheduleButton, GiveawayGiftSelect,
     GiveawayGoPremiumButton, GiveawayStartButton,
 )
