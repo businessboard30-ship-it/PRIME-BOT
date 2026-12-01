@@ -37,6 +37,9 @@ BACKGROUNDS = {
     "sunset": ("#3b0f2e", "#8a3a1f", "Sunset"),
     "forest": ("#0b2a1c", "#1f5a3a", "Forest"),
     "royal": ("#1a1040", "#3d2a8f", "Royal"),
+    # Christmas season themes (free for everyone; saved designs stay valid all year)
+    "christmas": ("#5a0b12", "#14532d", "🎄 Christmas"),
+    "snowfall": ("#0b1d3a", "#7aa7d6", "❄️ Snowfall"),
 }
 # Per-element switches (all on by default). The avatar and the logo are not switchable. Old saved designs have no
 # such keys, so they validate to "everything shown".
