@@ -63,7 +63,7 @@ async def trial_state(uid: int) -> tuple:
     """-> (can start the free trial, is on the trial now). Read fresh; any failure means no trial offer."""
     try:
         rows = await db.entitlements_list(str(uid))
-        return ent.trial_available(rows), ent.on_trial(rows)
+        return bool(app_config.LEVEL_CARD_TRIAL_ENABLED) and ent.trial_available(rows), ent.on_trial(rows)
     except Exception:
         logger.warning("swallowed exception in trial_state", exc_info=True)
         return False, False

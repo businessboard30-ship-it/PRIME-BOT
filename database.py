@@ -234,8 +234,8 @@ SCHEMA_VERSION = "147"
 # "74" -> "75" adds idx_scam_shield_hits_user (scam_shield_hits by user_id + time) so the join-time "was this account caught in another server?" lookup (modules/scam_reputation.py) stays fast as the catch log grows. CREATE INDEX IF NOT EXISTS. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py fails if this changes without a bump.
 # "73" -> "74" adds ultra_trial_started_at, ultra_trial_admin_id and ultra_trial_notified to discord_welcome_config for the one-time 5-day Customize Card trial. ALTER TABLE ADD COLUMN IF NOT EXISTS. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "72" -> "73" adds auto_bump_enabled, auto_bump_by and auto_bump_checked_at (+ partial index) to bump_listings for Premium Auto Bump (4 bumps a day). ALTER TABLE ADD COLUMN IF NOT EXISTS. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
-ULTRA_TRIAL_DAYS = 3  # free Customize Card trial length per server
-ULTRA_TRIAL_ENABLED = True  # owner decision: enable the one-time 3-day Customize Card trial.
+ULTRA_TRIAL_DAYS = 2  # free Customize Card trial length per server (owner decision, Dec 2026: cut from 3 to 2)
+ULTRA_TRIAL_ENABLED = True  # owner decision: the one-time Customize Card trial stays on, ULTRA_TRIAL_DAYS long.
 # "71" -> "72" creates dash_visits (one row per web-dashboard user per UTC day, written at most every ~10 minutes per person; kept 90 days; only the owner area reads it). Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "70" -> "71" creates dev_jobs (Developer-mode scheduled jobs: reminder / note / AI prompt on allowlisted presets, claimed by the cron worker). Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "69" -> "70" adds display_name, avatar_url and show_on_board to dash_web_users (web leaderboard: signed-in members appear by name unless they opt out). ALTER TABLE ADD COLUMN IF NOT EXISTS. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -12714,7 +12714,7 @@ class Database:
         return cfg
 
     async def start_ultra_trial(self, guild_id: int, admin_id: int, clone_id: Optional[int] = None) -> bool:
-        """Starts this server's one-time 5-day Customize Card trial. Returns
+        """Starts this server's one-time Customize Card trial (ULTRA_TRIAL_DAYS long). Returns
         True only if it was started now (False = already used/owned, or new trials are switched off)."""
         if not ULTRA_TRIAL_ENABLED:
             return False
@@ -16971,7 +16971,11 @@ class Database:
         """Free trial of the custom level-up card: ONE card_plan row with source 'trial', only if the member has never
         had a card_plan row (trial, Level Pass or the monthly plan). True when it started, False when they were not
         eligible. A single INSERT ... DO NOTHING, so a double click or a race can't start two trials or overwrite a
-        paid row. No schema change: it uses the existing user_entitlements table. The only non-webhook write to it."""
+        paid row. No schema change: it uses the existing user_entitlements table. The only non-webhook write to it.
+        Returns False, starting nothing, while config.LEVEL_CARD_TRIAL_ENABLED is off."""
+        import config as _cfg
+        if not getattr(_cfg, "LEVEL_CARD_TRIAL_ENABLED", False):
+            return False
         pool = await get_pool()
         async with pool.acquire() as conn:
             got = await conn.fetchval(

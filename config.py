@@ -517,6 +517,7 @@ DISGUILD_BOOST_7D_FEE_USD = float(os.getenv("DISGUILD_BOOST_7D_FEE_USD", "2.99")
 DISGUILD_BOOST_30D_FEE_USD = float(os.getenv("DISGUILD_BOOST_30D_FEE_USD", "7"))
 DISGUILD_DONATE_FEE_USD = float(os.getenv("DISGUILD_DONATE_FEE_USD", "3"))
 LEVEL_PASS_CARD_DAYS = 45
+LEVEL_CARD_TRIAL_ENABLED = False  # SWITCHED OFF (owner decision, Dec 2026): no new level-card trials; set True to bring it back
 LEVEL_CARD_TRIAL_DAYS = 5          # free trial of the custom level-up card, once per member (like the welcome Customize Card trial)
 
 # Top.gg vote boost. Every clone shares ONE Top.gg listing (the main bot's), so
