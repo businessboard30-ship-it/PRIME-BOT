@@ -24,6 +24,8 @@ from urllib.parse import urlparse, parse_qs
 from config import CRON_SECRET
 from database import db
 
+from api.cron_error_alerts import report_sync
+
 logger = logging.getLogger(__name__)
 
 
@@ -59,11 +61,13 @@ class handler(BaseHTTPRequestHandler):
                 logger.info(f"[v0] cron dev_connections purged={purged}")
             except Exception as e:
                 logger.error(f"[v0] cron dev_connections purge failed: {type(e).__name__}")
+                report_sync("cron_expire_monetization:dev_connections_purge", e, "dev_connections purge failed", "expire_monetization:dev_connections_purge")
             try:                          # scheduled jobs paused by a lapsed plan are deleted after the same 30 days
                 from modules import dev_jobs
                 logger.info(f"[v0] cron dev_jobs purged={asyncio.run(db.dev_jobs_purge_paused(dev_jobs.PAUSED_KEEP_DAYS))}")
             except Exception as e:
                 logger.error(f"[v0] cron dev_jobs purge failed: {type(e).__name__}")
+                report_sync("cron_expire_monetization:dev_jobs_purge", e, "dev_jobs purge failed", "expire_monetization:dev_jobs_purge")
             try:                          # member messages are kept 30 days (privacy page promises it)
                 from modules import member_msg
                 gone = asyncio.run(db.msg_purge_old(member_msg.RETENTION_DAYS))
@@ -71,11 +75,13 @@ class handler(BaseHTTPRequestHandler):
                 logger.info(f"[v0] cron member reports purged={asyncio.run(db.msg_reports_purge(member_msg.REPORT_RETENTION_DAYS))}")
             except Exception as e:
                 logger.error(f"[v0] cron member messages purge failed: {type(e).__name__}")
+                report_sync("cron_expire_monetization:member_messages_purge", e, "member messages purge failed", "expire_monetization:member_messages_purge")
             try:                          # privacy retention (flood rows, AI log, scam hits, IP hashes); backup to the bot loop
                 from modules import data_retention
                 logger.info(f"[v0] cron data retention={asyncio.run(data_retention.purge_daily())}")
             except Exception as e:
                 logger.error(f"[v0] cron data retention failed: {type(e).__name__}")
+                report_sync("cron_expire_monetization:data_retention", e, "data retention failed", "expire_monetization:data_retention")
             try:                          # renewal / ending reminders, at most one DM per plan per period
                 from modules import renewal_reminders
                 import aiohttp
@@ -92,6 +98,7 @@ class handler(BaseHTTPRequestHandler):
                 logger.info(f"[v0] cron renewal reminders: {asyncio.run(_remind())}")
             except Exception as e:
                 logger.error(f"[v0] cron renewal reminders failed: {type(e).__name__}")
+                report_sync("cron_expire_monetization:renewal_reminders", e, "renewal reminders failed", "expire_monetization:renewal_reminders")
             logger.info(f"[v0] cron_expire_monetization reverted clone_ids={reverted}")
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -99,6 +106,7 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "ok", "reverted": reverted}).encode())
         except Exception as e:
             logger.error(f"[v0] cron_expire_monetization error: {e}")
+            report_sync("cron_expire_monetization", e, "expire monetization cron crashed", "cron_expire_monetization")
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
