@@ -131,6 +131,23 @@ class WordRouterCog(commands.Cog):
         return th.check_gates(guild_id=message.guild.id, user_id=message.author.id,
                               clone_id=getattr(self.bot, "clone_id", None)) is None
 
+    def _harness_denial(self, message: discord.Message) -> str:
+        """Why the harness will not open here, said ONLY to the bot owner (anyone else gets the normal menu, so nothing leaks)."""
+        import config
+        from modules import test_harness as th
+        if message.guild is None or message.author.id not in set(getattr(config, "DISCORD_CLONE_ADMIN_IDS", ()) or ()):
+            return ""
+        clone_id = getattr(self.bot, "clone_id", None)
+        who = "the main bot" if clone_id is None else f"clone {clone_id}"
+        reason = th.check_gates(guild_id=message.guild.id, user_id=message.author.id, clone_id=clone_id)
+        if reason is None and getattr(self.bot, "test_harness_cog", None) is None:
+            reason = "the test harness is not loaded on this bot (it needs a redeploy with the latest code)"
+        if reason is None:
+            return ""
+        return (f"🧪 Test harness is not opening on **{who}** in this server ({message.guild.id}).\n"
+                f"Reason: {reason}.\n"
+                "-# Only you see this reason; other people get the normal command menu.")
+
     def plan(self, message: discord.Message):
         """What this message gets: ("harness", word), ("panel", word) or None. Synchronous and side-effect free, so the AI chat
         cog can ask the same question and stay silent when the router owns the message (one answer, never two)."""
@@ -141,6 +158,8 @@ class WordRouterCog(commands.Cog):
             return None
         if word in wr.HARNESS_WORDS and not in_dm and self._harness_ok(message):
             return ("harness", word)
+        if word in wr.HARNESS_WORDS and not in_dm and self._harness_denial(message):
+            return ("harness_denied", word)
         perms = None if in_dm else message.channel.permissions_for(message.author).value
         if wr.rank(word, self._entries(), perms, not in_dm):
             return ("panel", word)
@@ -171,6 +190,9 @@ class WordRouterCog(commands.Cog):
             if len(self._last) > 5000:
                 self._last = {k: v for k, v in self._last.items() if now - v < COOLDOWN}
             in_dm = message.guild is None
+            if kind == "harness_denied":
+                await message.reply(self._harness_denial(message), mention_author=False, allowed_mentions=NO_PINGS)
+                return
             if kind == "harness":
                 from discord_bot.cogs.test_harness import HarnessPanel
                 view = HarnessPanel(self.bot.test_harness_cog, message.author.id)

@@ -38,3 +38,13 @@ def test_all_clones_flag(monkeypatch):
     assert th.check_gates(999, OWNER, 57, admin_ids={OWNER}) == "not the test guild"
     monkeypatch.setattr(th.config, "TEST_ALL_CLONES", False, raising=False)
     assert th.check_gates(111, OWNER, 57, admin_ids={OWNER}) == "this bot is not the harness bot"
+
+
+def test_main_bot_flag(monkeypatch):
+    monkeypatch.setattr(th.config, "TEST_GUILD_ID", 111, raising=False)
+    monkeypatch.setattr(th.config, "TEST_EXTRA_GUILD_IDS", set(), raising=False)
+    monkeypatch.setattr(th.config, "TEST_ALL_CLONES", True, raising=False)
+    monkeypatch.setattr(th.config, "TEST_MAIN_BOT", True, raising=False)
+    assert th.check_gates(111, OWNER, None, admin_ids={OWNER}) is None
+    monkeypatch.setattr(th.config, "TEST_MAIN_BOT", False, raising=False)
+    assert th.check_gates(111, OWNER, None, admin_ids={OWNER}) == "this bot is not the harness bot"

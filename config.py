@@ -755,6 +755,8 @@ TEST_CLONE_IDS = {11, 12}
 # True = EVERY clone may run the harness (the main bot then refuses, as with TEST_CLONE_IDS). TEST_CLONE_IDS is ignored while this is on.
 # It still only works in the test servers, for the owner, one run per server at a time.
 TEST_ALL_CLONES = True
+# True = the main bot may ALSO run the harness (in addition to the clones above). The database still allows one active run per server.
+TEST_MAIN_BOT = True
 # How often the owner server's auto-enabled autopost fires, in hours.
 # Hardcoded (was OWNER_BROADCAST_INTERVAL_HOURS env var) — tuning constant.
 OWNER_BROADCAST_INTERVAL_HOURS = 6
