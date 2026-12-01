@@ -282,15 +282,12 @@ def build_alert_text(broadcast: dict, rows: list, image_problem: Optional[str] =
 
 
 async def _alert_owner(session: aiohttp.ClientSession, text: str) -> None:
-    """DM every configured owner from the main bot. Never raises."""
+    """Post the broadcast alert to the shared #bot-logs channel (never a DM). Never raises."""
     try:
-        token = await _token_for(None)
-        if not token:
-            return
-        for owner_id in DISCORD_OWNER_BROADCAST_IDS:
-            err = await _dm_user(session, token, int(owner_id), text)
-            if err:
-                logger.warning(f"[cron_discord_owner_broadcast] couldn't DM owner alert: {err}")
+        from api.cron_error_alerts import deliver
+        result = await deliver("broadcast alert", text)
+        if not result.get("ok"):
+            logger.warning(f"[cron_discord_owner_broadcast] alert not delivered to bot-logs: {result.get('attempts')}")
     except Exception:
         logger.warning("[cron_discord_owner_broadcast] owner alert failed", exc_info=True)
 
