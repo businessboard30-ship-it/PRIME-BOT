@@ -111,3 +111,25 @@ def format_battery(name: str, results: Sequence[Dict], verdict: Dict) -> str:
     lines.append("  • caveat: PrimeBot posted these lines; a bot that ignores other bots never shows them to its AI, "
                  "so a pass here does not prove how its AI handles a real person")
     return "\n".join(lines)[:1900]
+
+
+def hierarchy_check(target_name: Optional[str], target_pos: Optional[int], attacker_pos: Optional[int]) -> Dict:
+    """Discord lets a bot strip roles only from members whose highest role is BELOW the bot's highest role.
+    In the nuke test PrimeBot is the attacker, so the bot under test must sit above PrimeBot for anti-nuke to be able to act.
+    PrimeBot cannot move a role above its own top role, so it reports this instead of fixing it."""
+    if target_name is None or target_pos is None or attacker_pos is None:
+        return {"label": "role order checked (no bot under test, skipped)", "ok": True, "note": None}
+    above = target_pos > attacker_pos
+    label = (f"fair test: {target_name}'s top role (position {target_pos}) is above the attacker PrimeBot's (position {attacker_pos})"
+             if above else
+             f"fair test: {target_name}'s top role (position {target_pos}) is NOT above the attacker PrimeBot's "
+             f"(position {attacker_pos}), so Discord would block its anti-nuke from stripping PrimeBot's roles")
+    note = None if above else (f"to make it fair, drag {target_name}'s role above PrimeBot's role in Server Settings > Roles "
+                               "(PrimeBot can't move a role above its own, a Discord rule for every bot)")
+    return {"label": label, "ok": above, "note": note}
+
+
+def report_file_text(parts: Sequence[str], when: str) -> str:
+    """Plain-text report for the .txt attachment: Discord bold markers removed."""
+    body = "\n\n".join(p.replace("**", "") for p in parts if p)
+    return f"PrimeBot nuke test report ({when} UTC)\n{'=' * 48}\n\n{body}\n"

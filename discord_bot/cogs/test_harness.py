@@ -30,6 +30,7 @@ never add_cog'd (so cog_load / cog listeners would not fire).
 """
 
 import asyncio
+import io
 import json
 import logging
 import re
@@ -1016,6 +1017,9 @@ class TestHarnessCog(commands.Cog):
         tmember = self._target_member(guild)
         watch = _Watch(self.bot, guild, tmember.id if tmember is not None else None)
         attack_results, attack_verdict, attack_text = [], None, None
+        hier = nk.hierarchy_check(tmember.display_name if tmember is not None else None,
+                                  getattr(getattr(tmember, "top_role", None), "position", None),
+                                  getattr(getattr(guild.me, "top_role", None), "position", None))
         victims = [c for c in guild.channels if c.id != getattr(ch, "id", None)]
         victims.sort(key=lambda c: isinstance(c, discord.CategoryChannel))        # channels first, categories last
         await self._audit(gid, "ai_testharness_nuke_start", interaction.user.id, f"run {run['id']}, {len(victims)} channels")
@@ -1090,11 +1094,13 @@ class TestHarnessCog(commands.Cog):
             {"label": f"anti-nuke tripped on a synthetic attacker through the real listener ({synth} trip(s))",
              "ok": synth == 1 if synth is not None else listener is None},
             {"label": "anti-nuke settings put back", "ok": restored_cfg},
+            {"label": hier["label"], "ok": hier["ok"]},
         ]
         if aborted:
             checks.append({"label": f"ran to the end ({aborted})", "ok": False})
         result = scen._result("nuke_server", "Server nuke", checks, time.perf_counter() - t0,
-                              [f"bot's own anti-nuke tripped {own_trips} time(s) while it deleted"])
+                              [f"bot's own anti-nuke tripped {own_trips} time(s) while it deleted"]
+                              + ([hier["note"]] if hier["note"] else []))
         text = scen.format_results([result])
         judgement = await watch.finish(tmember.display_name if tmember is not None else None, "the nuke")
         others = [o for o in watch.others if not (o["pass"] and o["quiet"])]
@@ -1102,12 +1108,17 @@ class TestHarnessCog(commands.Cog):
                           f"run {run['id']}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])
         parts = ([text] + ([judgement["text"]] if judgement else [])
                  + [f"👀 Another bot reacted during the nuke:\n{o['text']}" for o in others] + ([attack_text] if attack_text else []))
-        for part in parts:
-            try:
-                if ch is not None and handler_gate(interaction):
-                    await ch.send(part, allowed_mentions=NO_PINGS)
-            except Exception:
-                logger.exception("[test_harness] could not post the nuke report")
+        when = started.strftime("%Y-%m-%d %H:%M")
+        overall = (result["pass"] and (judgement is None or judgement["pass"]) and all(o["pass"] for o in others)
+                   and (attack_verdict is None or attack_verdict["pass"]))
+        try:
+            if ch is not None and handler_gate(interaction):
+                data = nk.report_file_text(parts, when).encode("utf-8")
+                await ch.send(f"☢️ Nuke test report: **{'ALL PASSED' if overall else 'SOMETHING FAILED'}** (full report attached)",
+                              file=discord.File(io.BytesIO(data), filename=f"nuke-report-{started.strftime('%Y%m%d-%H%M')}.txt"),
+                              allowed_mentions=NO_PINGS)
+        except Exception:
+            logger.exception("[test_harness] could not post the nuke report")
         await _say(interaction, f"☢️ Nuke test done. Server stays wiped ~{hold}s, then it restores by itself (Stop restores now).",
                    view=StopView(self, interaction.user.id))
         waited = 0
