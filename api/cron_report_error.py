@@ -14,7 +14,11 @@ from api import cron_error_alerts as alerts
 
 class handler(BaseHTTPRequestHandler):
     def _authorized(self) -> bool:
-        return bool(CRON_SECRET) and self.headers.get("Authorization", "") == f"Bearer {CRON_SECRET}"
+        if not CRON_SECRET:
+            return False
+        if self.headers.get("Authorization", "") == f"Bearer {CRON_SECRET}":
+            return True
+        return parse_qs(urlparse(self.path).query).get("secret", [""])[0] == CRON_SECRET   # lets you test from a browser
 
     def _send(self, code, payload):
         self.send_response(code)
