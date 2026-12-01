@@ -18472,8 +18472,14 @@ class Database:
                 guild_id, clone_id is _ANY_CLONE, None if clone_id is _ANY_CLONE else clone_id)
         return dict(row) if row else None
 
-    async def get_harness_peer_ids(self, clone_ids) -> List[int]:
-        """Discord user ids of the given clones' bots (test-harness bot-to-bot chat: who counts as one of our test bots)."""
+    async def get_harness_peer_ids(self, clone_ids, all_clones: bool = False) -> List[int]:
+        """Discord user ids of the given clones' bots (test-harness bot-to-bot chat: who counts as one of our test bots).
+        all_clones=True returns every clone bot."""
+        if all_clones:
+            pool = await get_pool()
+            async with pool.acquire() as conn:
+                rows = await conn.fetch("SELECT bot_user_id FROM discord_cloned_bots WHERE bot_user_id IS NOT NULL")
+            return [int(r["bot_user_id"]) for r in rows]
         ids = [int(c) for c in (clone_ids or []) if int(c) > 0]
         if not ids:
             return []

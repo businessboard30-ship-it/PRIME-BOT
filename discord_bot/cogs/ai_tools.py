@@ -1960,7 +1960,7 @@ class AIToolsCog(commands.Cog):
         now = _t.monotonic()
         if self._PEERS is None or now - self._PEERS[0] > 60:
             from modules import test_harness as _th
-            ids = await db.get_harness_peer_ids(_th.test_clone_ids())
+            ids = await db.get_harness_peer_ids(_th.test_clone_ids(), all_clones=_th.all_clones())
             self._PEERS = (now, set(ids))
         return self._PEERS[1]
 
