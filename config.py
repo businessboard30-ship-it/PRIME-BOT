@@ -470,9 +470,10 @@ PREMIUM_LIFETIME_THRESHOLD_DAYS = 365 * 50  # expiry further out than this == li
 # (one-time). No lifetime on purpose: it carries ongoing AI costs. Buying Plus also keeps Premium active for the
 # same period (database.activate_guild_plus), so nothing that checks Premium needs to know about Plus.
 PREMIUM_PLUS_FEE_USD = 6.99
-# Free Premium trial (OFF by default; set PREMIUM_TRIAL_ENABLED=1 to bring it back): one per server, ever, started from the Premium screen by someone with Manage Server. It is a
+# Free Premium trial: SWITCHED OFF (owner decision, Dec 2026). The PREMIUM_TRIAL_ENABLED environment variable is deliberately
+# ignored so a leftover value on Railway cannot turn it back on; to bring the trial back, change this line. When it was on: one per server, ever, started from the Premium screen by someone with Manage Server. It is a
 # normal Premium row flagged is_trial (database.start_guild_premium_trial), so nothing else needs to know about it.
-PREMIUM_TRIAL_ENABLED = os.getenv("PREMIUM_TRIAL_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
+PREMIUM_TRIAL_ENABLED = False
 PREMIUM_TRIAL_DAYS = int(os.getenv("PREMIUM_TRIAL_DAYS", "7"))
 PREMIUM_PLUS_YEARLY_FEE_USD = 59
 PREMIUM_PLUS_YEARLY_DAYS = 365

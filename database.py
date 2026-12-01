@@ -9191,7 +9191,8 @@ class Database:
 
     async def premium_trial_available(self, guild_id: int) -> bool:
         """True when this server has NEVER had any Premium row (paid or trial) on any bot. One trial per server, ever."""
-        if not guild_id:
+        import config as _cfg
+        if not guild_id or not getattr(_cfg, "PREMIUM_TRIAL_ENABLED", False):
             return False
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -9201,7 +9202,11 @@ class Database:
     async def start_guild_premium_trial(self, guild_id: int, started_by: int, days: int,
                                         clone_id: Optional[int] = None) -> Optional[datetime]:
         """Starts the server's one free Premium trial. Returns the trial's expires_at, or None when the server already
-        had a Premium row of any kind (the INSERT is guarded, so two taps can never grant two trials)."""
+        had a Premium row of any kind (the INSERT is guarded, so two taps can never grant two trials).
+        Also returns None, starting nothing, while config.PREMIUM_TRIAL_ENABLED is off."""
+        import config as _cfg
+        if not getattr(_cfg, "PREMIUM_TRIAL_ENABLED", False):
+            return None
         pool = await get_pool()
         async with pool.acquire() as conn:
             return await conn.fetchval(
