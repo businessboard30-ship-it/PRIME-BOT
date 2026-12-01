@@ -292,4 +292,15 @@ if __name__ == "__main__":
         asyncio.run_coroutine_threadsafe(_oe.restart_watcher(), _shared_loop)
     except Exception:
         logger.exception("owner_env watcher not started")
+    def _startup_log_selftest():
+        # Posts one message to #bot-logs on every deploy so you can see reporting works without running anything.
+        try:
+            import asyncio
+            from api.cron_error_alerts import deliver
+            r = asyncio.run(deliver("startup self-test", "✅ API service started. If you can read this, cron error reports will reach #bot-logs."))
+            logging.getLogger(__name__).info("startup log self-test: %s", r)
+        except Exception:
+            logging.getLogger(__name__).exception("startup log self-test crashed")
+    import threading as _t
+    _t.Thread(target=_startup_log_selftest, daemon=True).start()
     server.serve_forever()
