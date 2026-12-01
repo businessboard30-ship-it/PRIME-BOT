@@ -170,8 +170,13 @@ class LevelingView(ServerPanelView):
                  G if vx.get("afk_channel_excluded") else S, self._afk),
             _btn("Voice XP rate", P, self._voice_rate, "⚙️"),
             _btn("Level roles", P, self.nav_p2("LevelRolesView"), "🏅"),
+            _btn("Gift levels & boosts", G, self._gift, "🎁"),
             self.back_button(CommunityView),
         ]
+
+    async def _gift(self, interaction):
+        from discord_bot.cogs._views_premium_gift import open_gift_panel
+        await open_gift_panel(interaction, self.clone_id)
 
     async def _voice_rate(self, interaction):
         await interaction.response.send_modal(

@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "147"
+SCHEMA_VERSION = "148"
 # "146" -> "147" adds discord_leveling_config.leaderboard_last_levelup_at (when someone last levelled up; the daily XP leaderboard post only fires if it is newer than the last post). ADD COLUMN IF NOT EXISTS only.
 # "145" -> "146" adds test_harness_runs.clone_id (which bot owns a run; NULL = the main bot) so two harness bots never touch each other's run. ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "144" -> "145" adds discord_antinuke_config (anti-nuke v1: per-server opt-in, threshold/window/action). CREATE TABLE / CREATE UNIQUE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -3265,6 +3265,30 @@ class Database:
         await conn.execute(
             "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS auto_reroll_hours INTEGER"
         )
+
+        # Premium owner gifts (free level-ups / XP boosts): audit ledger + giveaway prize column.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_premium_gifts (
+                id BIGSERIAL PRIMARY KEY,
+                guild_id BIGINT NOT NULL,
+                clone_id INTEGER,
+                giver_id BIGINT NOT NULL,
+                recipient_id BIGINT NOT NULL,
+                kind TEXT NOT NULL,
+                amount DOUBLE PRECISION NOT NULL,
+                duration_days INTEGER NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'owner',
+                giveaway_message_id BIGINT,
+                status TEXT NOT NULL DEFAULT 'granted',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_premium_gifts_guild ON discord_premium_gifts (guild_id, created_at DESC)")
+        await conn.execute(
+            "ALTER TABLE discord_giveaways ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
 
         # discord_giveaway_drafts: transient state for the /giveaway setup
         # wizard while it's being filled in — unlike the other five wizards,
@@ -12126,17 +12150,22 @@ class Database:
 
     async def create_giveaway(self, guild_id: int, channel_id: int, message_id: int, host_id: int,
                                prize: str, winner_count: int, ends_at, clone_id: Optional[int] = None,
-                               role_requirement_id: Optional[int] = None) -> Dict:
+                               role_requirement_id: Optional[int] = None, embed_color: Optional[str] = None,
+                               bonus_entries_json: Optional[str] = None,
+                               auto_reroll_hours: Optional[int] = None,
+                               prize_gift_json: Optional[str] = None) -> Dict:
         pool = await get_pool()
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
                 INSERT INTO discord_giveaways
-                    (guild_id, clone_id, channel_id, message_id, host_id, prize, winner_count, ends_at, role_requirement_id)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                    (guild_id, clone_id, channel_id, message_id, host_id, prize, winner_count, ends_at,
+                     role_requirement_id, embed_color, bonus_entries_json, auto_reroll_hours, prize_gift_json)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
                 RETURNING *
                 """,
-                guild_id, clone_id, channel_id, message_id, host_id, prize, winner_count, ends_at, role_requirement_id
+                guild_id, clone_id, channel_id, message_id, host_id, prize, winner_count, ends_at,
+                role_requirement_id, embed_color, bonus_entries_json, auto_reroll_hours, prize_gift_json
             )
             return dict(row)
 
@@ -12168,6 +12197,8 @@ class Database:
         current = await self.get_giveaway_draft(wizard_message_id) or {
             "prize": None, "duration_seconds": None, "target_channel_id": None,
             "winner_count": 1, "role_requirement_id": None,
+            "scheduled_start_at": None, "embed_color": None, "bonus_entries_json": None,
+            "auto_reroll_hours": None, "prize_gift_json": None,
         }
         merged = {**current, **fields}
         pool = await get_pool()
@@ -12176,16 +12207,20 @@ class Database:
                 """
                 INSERT INTO discord_giveaway_drafts
                     (wizard_message_id, guild_id, clone_id, wizard_channel_id, invoker_id,
-                     prize, duration_seconds, target_channel_id, winner_count, role_requirement_id, updated_at)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+                     prize, duration_seconds, target_channel_id, winner_count, role_requirement_id,
+                     scheduled_start_at, embed_color, bonus_entries_json, auto_reroll_hours, prize_gift_json, updated_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, NOW())
                 ON CONFLICT (wizard_message_id) DO UPDATE SET
                     prize = $6, duration_seconds = $7, target_channel_id = $8,
-                    winner_count = $9, role_requirement_id = $10, updated_at = NOW()
+                    winner_count = $9, role_requirement_id = $10, scheduled_start_at = $11, embed_color = $12,
+                    bonus_entries_json = $13, auto_reroll_hours = $14, prize_gift_json = $15, updated_at = NOW()
                 RETURNING *
                 """,
                 wizard_message_id, guild_id, clone_id, wizard_channel_id, invoker_id,
                 merged["prize"], merged["duration_seconds"], merged["target_channel_id"],
                 merged["winner_count"], merged["role_requirement_id"],
+                merged.get("scheduled_start_at"), merged.get("embed_color"), merged.get("bonus_entries_json"),
+                merged.get("auto_reroll_hours"), merged.get("prize_gift_json"),
             )
             return dict(row)
 

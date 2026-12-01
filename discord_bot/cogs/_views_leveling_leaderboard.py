@@ -433,12 +433,18 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
             container.add_item(link_row)
 
         container.add_item(discord.ui.Separator())
+        try:
+            is_prem = await premium_task
+        except Exception:
+            logger.warning("swallowed exception in build_leaderboard_view._assemble", exc_info=True)
+            is_prem = False
         # XP controls (Boost XP, level-up pings, Clans, server boost) live in one tabbed wizard behind the "XP & Clans"
-        # button. "My card" sits next to it on the page (it takes the slot the Clans button used to have, so the
-        # component count is unchanged).
+        # button. "My card" sits next to it. Premium servers also get "Gift" (owner-only, see _views_premium_gift).
         boost_row = discord.ui.ActionRow()
         boost_row.add_item(LeaderboardXPOptionsButton(guild.id, clone_id))
         boost_row.add_item(LeaderboardCardButton(guild.id, clone_id))
+        if is_prem:
+            boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))
         dash_btn = _dashboard_link_button(clone_id, mode, guild.id)
         if dash_btn is not None:
             boost_row.add_item(dash_btn)
@@ -450,11 +456,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         # query_members call) it's almost certainly already resolved — this
         # just collects the result instead of firing a brand-new query and
         # waiting on it cold.
-        try:
-            is_prem = await premium_task
-        except Exception:
-            logger.warning("swallowed exception in build_leaderboard_view._assemble", exc_info=True)
-            is_prem = False
         if not is_prem:
             import config as _config
             prem_row = discord.ui.ActionRow()
@@ -714,6 +715,26 @@ class LeaderboardCardButton(discord.ui.DynamicItem[discord.ui.Button],
         await open_card_wizard(interaction)
 
 
+class LeaderboardGiftButton(discord.ui.DynamicItem[discord.ui.Button],
+                            template=r"^lvllb_gift:(\d+):(-|\d+)$"):
+    """Premium: owner gifts free levels / XP boosts."""
+    def __init__(self, guild_id: int, clone_id):
+        self.guild_id = guild_id
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Gift", emoji="🎁", style=discord.ButtonStyle.success,
+            custom_id=f"lvllb_gift:{guild_id}:{_clone_part(clone_id)}",
+        ))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(int(match.group(1)), _clone_from(match.group(2)))
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_premium_gift import open_gift_panel
+        await open_gift_panel(interaction, self.clone_id)
+
+
 class LeaderboardXPOptionsButton(discord.ui.DynamicItem[discord.ui.Button],
                                  template=r"^lvllb_xpopts:(\d+):(-|\d+)$"):
     """ONE entry for every XP-related control: opens the tabbed XP & Clans wizard (Boost XP, Pings, Clans, Server boost).
@@ -861,5 +882,5 @@ class _LeaderboardGoPremiumButton(discord.ui.DynamicItem[discord.ui.Button],
 
 DYNAMIC_ITEMS = (LeaderboardModeSelect, LeaderboardNavButton, LeaderboardMyRankButton,
                  LeaderboardClansButton, LeaderboardPingButton, _LeaderboardGoPremiumButton,
-                 LeaderboardXPOptionsButton, LeaderboardCardButton, LevelUpPingButton,
+                 LeaderboardXPOptionsButton, LeaderboardCardButton, LeaderboardGiftButton, LevelUpPingButton,
                  LevelPingToggleButton)

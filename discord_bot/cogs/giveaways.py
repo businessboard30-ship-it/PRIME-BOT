@@ -171,8 +171,9 @@ class GiveawayCog(GuildOnlyCog):
                 pass
             return
         mentions = ", ".join(f"<@{w}>" for w in winners)
+        gift_note = await self._grant_gift_prizes(giveaway, winners, channel)
         try:
-            await channel.send(f"🎉 Congratulations {mentions}! You won **{giveaway['prize']}**!")
+            await channel.send(f"🎉 Congratulations {mentions}! You won **{giveaway['prize']}**!{gift_note}")
         except discord.HTTPException:
             g = getattr(channel, "guild", None)
             if g is not None:
@@ -181,6 +182,38 @@ class GiveawayCog(GuildOnlyCog):
                     f"Couldn't announce the winners of **{giveaway['prize']}** — "
                     + (perm_check.channel_problem(channel, g.me) or "check my permissions in that channel."),
                 )
+
+    async def _grant_gift_prizes(self, giveaway: dict, winners: list, channel) -> str:
+        """Auto-grant a premium gift prize (free levels / XP boost) to each winner.
+        Same limits and audit ledger as owner gifts; anything refused is reported, never silent."""
+        raw = giveaway.get("prize_gift_json")
+        if not raw:
+            return ""
+        import json
+        from modules import premium_gifts as pg
+        guild = getattr(channel, "guild", None) or self.bot.get_guild(giveaway["guild_id"])
+        if guild is None:
+            return "\n-# ⚠️ Couldn't grant the gift prize automatically (server unavailable)."
+        try:
+            g = json.loads(raw)
+        except Exception:
+            return ""
+        done, failed = [], []
+        for uid in winners:
+            member = guild.get_member(int(uid))
+            if member is None:
+                failed.append(f"<@{uid}> (left the server)")
+                continue
+            ok, msg = await pg.grant(guild, giveaway["host_id"], member, g["kind"], float(g["amount"]),
+                                     int(g.get("days", 0)), clone_id=giveaway.get("clone_id"),
+                                     source="giveaway", giveaway_message_id=giveaway["message_id"])
+            (done if ok else failed).append(member.mention if ok else f"{member.mention} ({msg})")
+        note = ""
+        if done:
+            note += f"\n🎁 Granted **{pg.label_for(g['kind'], g['amount'], g.get('days', 0))}** to {', '.join(done)}."
+        if failed:
+            note += "\n-# ⚠️ Not granted: " + "; ".join(failed)
+        return note
 
     @tasks.loop(seconds=60)
     async def _poller(self):
