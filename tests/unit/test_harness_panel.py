@@ -200,3 +200,13 @@ def test_no_panel_when_id_unset(monkeypatch):
     run(c.on_message(m))
     for call in m.reply.await_args_list:
         assert not isinstance(call.kwargs.get("view"), HarnessPanel)
+
+
+def test_nuke_hierarchy_and_report_file():
+    from modules import th_nuke as nk
+    assert nk.hierarchy_check("VoidBox", 5, 3)["ok"]
+    low = nk.hierarchy_check("VoidBox", 2, 3)
+    assert not low["ok"] and "drag" in low["note"]
+    assert nk.hierarchy_check(None, None, 3)["ok"]
+    txt = nk.report_file_text(["**A**", "B"], "2026-12-01 15:00")
+    assert "**" not in txt and "A" in txt and "B" in txt
