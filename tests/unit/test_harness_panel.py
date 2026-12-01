@@ -167,14 +167,28 @@ def test_everyone_else_never_gets_the_harness_panel(kw):
     c, m = router(), message(f"<@{BOT}> nuke", **kw)
     run(c.on_message(m))
     for call in m.reply.await_args_list:
-        assert not isinstance(call.kwargs["view"], HarnessPanel)
+        assert not isinstance(call.kwargs.get("view"), HarnessPanel)
+
+
+def test_stranger_never_sees_the_refusal_reason():
+    c, m = router(), message(f"<@{BOT}> attack", uid=STRANGER)
+    run(c.on_message(m))
+    for call in m.reply.await_args_list:
+        assert "harness" not in str(call.args).lower() and "harness" not in str(call.kwargs.get("content", "")).lower()
+
+
+def test_owner_gets_the_reason_in_the_wrong_server():
+    c, m = router(), message(f"<@{BOT}> attack", guild_id=OTHER_GUILD)
+    run(c.on_message(m))
+    texts = [str(call.args[0]) for call in m.reply.await_args_list if call.args]
+    assert any("not the test guild" in t for t in texts)
 
 
 def test_clone_bot_never_shows_it():
     c, m = router(with_harness=False, clone_id=3), message(f"<@{BOT}> nuke")
     run(c.on_message(m))
     for call in m.reply.await_args_list:
-        assert not isinstance(call.kwargs["view"], HarnessPanel)
+        assert not isinstance(call.kwargs.get("view"), HarnessPanel)
 
 
 def test_no_panel_when_id_unset(monkeypatch):
@@ -182,4 +196,4 @@ def test_no_panel_when_id_unset(monkeypatch):
     c, m = router(), message(f"<@{BOT}> nuke")
     run(c.on_message(m))
     for call in m.reply.await_args_list:
-        assert not isinstance(call.kwargs["view"], HarnessPanel)
+        assert not isinstance(call.kwargs.get("view"), HarnessPanel)

@@ -54,7 +54,7 @@ def test_clone_ids() -> frozenset:
 def bot_may_run(clone_id, *, test_clones: Optional[Iterable[int]] = None) -> bool:
     """Is THIS bot one of the bots the harness may run on? clone_id is None for the main bot."""
     if test_clones is None and all_clones():
-        return clone_id is not None
+        return clone_id is not None or bool(getattr(config, "TEST_MAIN_BOT", False))
     wanted = (frozenset(n for n in (_int_or_zero(x) for x in test_clones) if n > 0)
               if test_clones is not None else test_clone_ids())
     if wanted:
