@@ -139,7 +139,7 @@ async def grant(guild, giver_id: int, recipient, kind: str, amount: float, days:
             if cur >= MAX_LEVEL:
                 raise _AtMax()
             target = min(cur + int(amount), MAX_LEVEL)
-            await db.add_xp(guild.id, recipient.id, max(1, xp_for_level(target) - total), target, clone_id)
+            await db.add_xp(guild.id, recipient.id, max(1, xp_for_level(target) - total), target, clone_id, count_nice=False)
         else:
             await _apply_boost(guild.id, recipient.id, float(amount), int(days), clone_id)
     except _AtMax:
