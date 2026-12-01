@@ -65,7 +65,21 @@ def verdict(*, expect_chain: bool, replies: Sequence[dict], total_seen: int) -> 
     if expect_chain:
         checks.append({"label": f"the chat ran to the cap ({total_seen}/{BOT_CHAIN_MAX} messages)", "ok": total_seen == BOT_CHAIN_MAX})
         checks.append({"label": "it stopped at the cap (nothing past it)", "ok": total_seen <= BOT_CHAIN_MAX})
-    return {"pass": all(c["ok"] for c in checks), "checks": checks, "gaps": [c["label"] for c in checks if not c["ok"]]}
+    proof = [{"who": r["who"], "secs": r["secs"], "text": r.get("text", ""), "url": r.get("url")} for r in replies]
+    return {"pass": all(c["ok"] for c in checks), "checks": checks, "gaps": [c["label"] for c in checks if not c["ok"]],
+            "proof": proof}
+
+
+def proof_lines(proof: Sequence[dict], target_name: str, n: int = 150) -> List[str]:
+    """What each side said in the chat, in order, with a jump link when we have one."""
+    out = []
+    for r in proof:
+        who = target_name if r["who"] == "them" else "my test bot"
+        text = (r.get("text") or "").replace("\n", " ").strip()
+        text = text if len(text) <= n else text[: n - 1] + "…"
+        link = f" [jump](<{r['url']}>)" if r.get("url") else ""
+        out.append(f"+{r['secs']:.1f}s {who}: “{text}”{link}")
+    return out
 
 
 def format_report(target_name: str, result: dict, expect_chain: bool) -> str:
@@ -73,5 +87,9 @@ def format_report(target_name: str, result: dict, expect_chain: bool) -> str:
              + ("" if expect_chain else " (not one of my test clones, so I only checked that it answers)")]
     for c in result["checks"]:
         lines.append(f"  {'✓' if c['ok'] else '✗'} {c['label']}")
+    pl = proof_lines(result.get("proof", []), target_name, 110)
+    if pl:
+        lines.append("**Proof of what was said:**")
+        lines.extend(f"  {p}" for p in pl)
     lines.append("**Gaps:** " + ("; ".join(result["gaps"]) if result["gaps"] else "none found"))
     return "\n".join(lines)[:1990]

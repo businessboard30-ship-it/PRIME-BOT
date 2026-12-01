@@ -83,7 +83,7 @@ def make_guild(fail_create_at=None, audit_n=None, fail_delete_at=None):
         made.append(ch)
         return ch
 
-    async def audit_logs(limit=None, action=None):
+    async def audit_logs(limit=None, action=None, user=None, after=None):
         for _ in range(len(made) if audit_n is None else audit_n):
             yield SimpleNamespace(created_at=datetime.now(timezone.utc) + timedelta(seconds=1), user=SimpleNamespace(id=BOT))
 
