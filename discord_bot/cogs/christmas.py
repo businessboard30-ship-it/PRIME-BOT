@@ -28,7 +28,7 @@ async def _award_xp(guild_id: int, user_id: int, xp: int, clone_id, levels: int 
     if levels:
         target = min(compute_level(total) + levels, pg.MAX_LEVEL)
         xp += max(0, xp_for_level(target) - total)
-    await db.add_xp(guild_id, user_id, max(1, xp), compute_level(total + max(1, xp)), clone_id)
+    await db.add_xp(guild_id, user_id, max(1, xp), compute_level(total + max(1, xp)), clone_id, count_nice=False)
 
 
 class SantaButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^santa:(join|leave|draw):(\d+)$"):
@@ -167,6 +167,24 @@ class ChristmasCog(GuildOnlyCog):
         await interaction.followup.send(
             f"🎄 **Door {day}** — {prize['label']}\n-# You've opened {opened}/25 doors this year. New door every day (UTC).",
             ephemeral=True)
+
+    # ── Santa's Nice List ──
+    @group.command(name="nicelist", description="Santa's Nice List: top XP earners this December")
+    async def nicelist(self, interaction: discord.Interaction):
+        year = xm.today_utc().year
+        pool = await _pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """SELECT user_id, xp FROM discord_nice_list WHERE guild_id=$1 AND clone_id IS NOT DISTINCT FROM $2
+                   AND year=$3 ORDER BY xp DESC LIMIT 10""", interaction.guild_id, _cid(self.bot), year)
+        if not rows:
+            return await interaction.response.send_message(
+                "🎅 The Nice List is empty. Chat in December to get on it! (Counts chat XP only.)", ephemeral=True)
+        medals = ["🥇", "🥈", "🥉"]
+        lines = [f"{medals[i] if i < 3 else f'`{i + 1}.`'} <@{r['user_id']}> — **{r['xp']:,}** XP" for i, r in enumerate(rows)]
+        embed = discord.Embed(title=f"🎅 Santa's Nice List {year}", description="\n".join(lines), color=discord.Color.red())
+        embed.set_footer(text="December chat XP only. Gifts and advent prizes don't count.")
+        await interaction.response.send_message(embed=embed, allowed_mentions=discord.AllowedMentions.none())
 
     # ── holiday XP event ──
     @group.command(name="xpevent", description="Start a holiday XP event for the whole server (Premium)")

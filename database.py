@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "149"
+SCHEMA_VERSION = "150"
 # "146" -> "147" adds discord_leveling_config.leaderboard_last_levelup_at (when someone last levelled up; the daily XP leaderboard post only fires if it is newer than the last post). ADD COLUMN IF NOT EXISTS only.
 # "145" -> "146" adds test_harness_runs.clone_id (which bot owns a run; NULL = the main bot) so two harness bots never touch each other's run. ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "144" -> "145" adds discord_antinuke_config (anti-nuke v1: per-server opt-in, threshold/window/action). CREATE TABLE / CREATE UNIQUE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -3304,6 +3304,18 @@ class Database:
         await conn.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS discord_advent_claims_key "
             "ON discord_advent_claims (guild_id, (COALESCE(clone_id, -1)), user_id, year, day)")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_nice_list (
+                guild_id BIGINT NOT NULL,
+                clone_id INTEGER,
+                user_id BIGINT NOT NULL,
+                year INTEGER NOT NULL,
+                xp BIGINT NOT NULL DEFAULT 0
+            )
+        """)
+        await conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS discord_nice_list_key "
+            "ON discord_nice_list (guild_id, (COALESCE(clone_id, -1)), user_id, year)")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS discord_secret_santa (
                 id BIGSERIAL PRIMARY KEY,
@@ -9624,7 +9636,8 @@ class Database:
     # ─────────────────────────────────────────────────────────────────────
 
     async def add_xp(self, guild_id: int, user_id: int, amount: int, new_level: int,
-                      clone_id: Optional[int] = None, cooldown_seconds: int = 0) -> Optional[Dict]:
+                      clone_id: Optional[int] = None, cooldown_seconds: int = 0,
+                      count_nice: bool = True) -> Optional[Dict]:
         """Adds amount to this member's total_xp and recomputes level from the
         POST-increment total_xp inside the same row-locked transaction, so level
         can never trail total_xp under concurrent awards (previously `level`
@@ -9703,6 +9716,16 @@ class Database:
                         """,
                         guild_id, clone_id, user_id, true_level
                     )
+                if count_nice and amount > 0:
+                    _now = datetime.now(timezone.utc)
+                    if _now.month == 12:  # Santa's Nice List: December chat XP only (gifts/advent pass count_nice=False)
+                        await conn.execute(
+                            """
+                            INSERT INTO discord_nice_list (guild_id, clone_id, user_id, year, xp)
+                            VALUES ($1, $2, $3, $4, $5)
+                            ON CONFLICT (guild_id, (COALESCE(clone_id, -1)), user_id, year)
+                            DO UPDATE SET xp = discord_nice_list.xp + $5
+                            """, guild_id, clone_id, user_id, _now.year, amount)
                 return dict(row)
 
     async def get_xp(self, guild_id: int, user_id: int, clone_id: Optional[int] = None) -> Dict:
