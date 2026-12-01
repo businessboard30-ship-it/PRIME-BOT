@@ -26,7 +26,10 @@ def _setup(monkeypatch, feed, codes=None, token="tok"):
     async def strict():
         if isinstance(feed, Exception): raise feed
         return feed
+    async def no_cron():
+        return (None, None)
     monkeypatch.setattr(alerts.log_feed_store, "get_strict", strict)
+    monkeypatch.setattr(alerts.cron_feed_store, "get_strict", no_cron)
     monkeypatch.setattr(alerts.aiohttp, "ClientSession", _Session)
     monkeypatch.setattr(alerts, "DISCORD_BOT_TOKEN", token)
     monkeypatch.delenv("LOG_CHANNEL_ID", raising=False)
@@ -40,13 +43,13 @@ HOOK = "https://discord.com/api/webhooks/123456789/abc-DEF_1"
 def test_webhook_used_first(monkeypatch):
     _setup(monkeypatch, (111111111111111111, HOOK))
     r = asyncio.run(alerts.deliver("t", "x"))
-    assert r["ok"] and r["via"] == "shared_webhook"
+    assert r["ok"] and r["via"] == "bot_log_feed_webhook"
 
 
 def test_falls_back_to_channel_when_webhook_dead(monkeypatch):
     _setup(monkeypatch, (111111111111111111, HOOK), codes={"webhooks": 404})
     r = asyncio.run(alerts.deliver("t", "x"))
-    assert r["ok"] and r["via"] == "shared_channel" and "HTTP 404" in r["attempts"]["shared_webhook"]
+    assert r["ok"] and r["via"] == "bot_log_feed_channel" and "HTTP 404" in r["attempts"]["bot_log_feed_webhook"]
 
 
 def test_db_failure_is_reported_not_swallowed(monkeypatch):
@@ -59,7 +62,7 @@ def test_failed_delivery_not_put_on_cooldown(monkeypatch):
     _setup(monkeypatch, (None, None))
     assert not asyncio.run(alerts.notify_owner_error("s", ValueError("e")))["ok"]
     _setup(monkeypatch, (None, HOOK))
-    assert asyncio.run(alerts.notify_owner_error("s", ValueError("e")))["via"] == "shared_webhook"
+    assert asyncio.run(alerts.notify_owner_error("s", ValueError("e")))["via"] == "bot_log_feed_webhook"
     assert asyncio.run(alerts.notify_owner_error("s", ValueError("e")))["via"] == "suppressed_duplicate"
 
 

@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 import aiohttp
 
 from config import CRON_SECRET, DISCORD_BOT_TOKEN
-from modules import log_feed_store
+from modules import cron_feed_store, log_feed_store
 
 logger = logging.getLogger(__name__)
 DISCORD_API = "https://discord.com/api/v10"
@@ -76,23 +76,28 @@ async def _post_all(session, url, headers, messages, ok_codes):
 async def deliver(source: str, text: str) -> dict:
     """Try every route. Returns {"ok": bool, "via": str|None, "attempts": {route: reason}}. Never raises."""
     attempts, messages = {}, _chunks(source, text)
-    channel_id = webhook_url = None
-    try:
-        channel_id, webhook_url = await log_feed_store.get_strict()
-        if not channel_id and not webhook_url:
-            attempts["bot_log_feed"] = "table is empty: the main bot has not set up #bot-logs yet (or uses a different database)"
-    except Exception as exc:
-        attempts["bot_log_feed"] = f"database read failed: {type(exc).__name__}: {exc}"
+    feeds = []   # (name, channel_id, webhook_url): the dedicated #cron-logs first, then the shared #bot-logs
+    for name, store in (("cron_feed", cron_feed_store), ("bot_log_feed", log_feed_store)):
+        try:
+            cid, url = await store.get_strict()
+            if cid or url:
+                feeds.append((name, cid, url))
+            else:
+                attempts[name] = "not set up yet (the main bot creates it when it is online)"
+        except Exception as exc:
+            attempts[name] = f"database read failed: {type(exc).__name__}: {exc}"
     env_cid = (os.getenv("LOG_CHANNEL_ID") or "").strip()
     routes = []
-    if webhook_url:
-        routes.append(("shared_webhook", webhook_url, {}, (200, 204)))
     bot_headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
-    for label, cid in (("shared_channel", channel_id), ("env_channel", int(env_cid) if env_cid.isdigit() else None)):
+    for name, cid, url in feeds:
+        if url:
+            routes.append((f"{name}_webhook", url, {}, (200, 204)))
         if cid and DISCORD_BOT_TOKEN:
-            routes.append((label, f"{DISCORD_API}/channels/{cid}/messages", bot_headers, (200, 201)))
+            routes.append((f"{name}_channel", f"{DISCORD_API}/channels/{cid}/messages", bot_headers, (200, 201)))
         elif cid:
-            attempts[label] = "DISCORD_BOT_TOKEN is not set on the API service"
+            attempts[f"{name}_channel"] = "DISCORD_BOT_TOKEN is not set on this service"
+    if env_cid.isdigit() and DISCORD_BOT_TOKEN:
+        routes.append(("env_channel", f"{DISCORD_API}/channels/{env_cid}/messages", bot_headers, (200, 201)))
     if os.getenv("LOG_WEBHOOK_URL"):
         routes.append(("env_webhook", os.getenv("LOG_WEBHOOK_URL"), {}, (200, 204)))
     try:
@@ -107,7 +112,7 @@ async def deliver(source: str, text: str) -> dict:
                 attempts[label] = _redact(err)
     except Exception as exc:
         attempts["session"] = f"{type(exc).__name__}: {exc}"
-    if not routes and "bot_log_feed" not in attempts:
+    if not routes:
         attempts["routes"] = "no delivery route configured"
     logger.error("CRON ERROR REPORT NOT DELIVERED for %s. Routes: %s | Original: %s", source, attempts, _redact(text)[:600])
     return {"ok": False, "via": None, "attempts": attempts}

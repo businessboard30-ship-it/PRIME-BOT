@@ -1,4 +1,4 @@
-"""Tells the owner by DM when a queued /admin broadcast has stopped moving (cron sender not running,
+"""Posts to the #cron-logs channel (never a DM) when a queued /admin broadcast has stopped moving (cron sender not running,
 wrong CRON_SECRET, paused scheduler...). The sender itself can't report that, because it IS what's broken."""
 import logging
 
@@ -45,12 +45,11 @@ class BroadcastWatchdog(commands.Cog):
             if b["id"] in self._alerted:
                 continue
             self._alerted.add(b["id"])
-            for owner_id in config.DISCORD_OWNER_BROADCAST_IDS:
-                try:
-                    user = self.bot.get_user(int(owner_id)) or await self.bot.fetch_user(int(owner_id))
-                    await user.send(stuck_text(b))
-                except (discord.HTTPException, AttributeError):
-                    logger.warning("couldn't DM the owner about stuck broadcast %s", b["id"], exc_info=True)
+            from api.cron_error_alerts import deliver
+            result = await deliver("broadcast watchdog", stuck_text(b))
+            if not result.get("ok"):
+                self._alerted.discard(b["id"])          # try again next tick
+                logger.warning("stuck broadcast %s alert not delivered: %s", b["id"], result.get("attempts"))
 
     @_loop.before_loop
     async def _before(self):

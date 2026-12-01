@@ -13,7 +13,7 @@ import aiohttp
 import discord
 from discord.ext import commands, tasks
 
-from modules import build_info, log_feed, log_feed_store
+from modules import build_info, cron_feed_store, log_feed, log_feed_store
 
 logger = logging.getLogger(__name__)
 MAX_MESSAGES_PER_FLUSH = 3          # a log storm becomes at most 3 messages every 10 s
@@ -25,6 +25,7 @@ class LogChannelCog(commands.Cog):
         self.bot = bot
         self.handler = log_feed.install()
         self._announced = False
+        self._cron_ready = False
         self._channel = None             # main bot: the channel once found/created
         self._gave_up = False            # main bot: auto-setup failed, waiting for the owner's reply
         self._awaiting_id = False
@@ -107,6 +108,32 @@ class LogChannelCog(commands.Cog):
             except Exception:
                 pass
 
+    async def _setup_cron_channel(self):
+        """Main bot: make sure the private #cron-logs channel (cron errors, stuck broadcasts) exists and is saved."""
+        cid, url = await cron_feed_store.get()
+        if cid and url and self.bot.get_channel(cid) is not None:
+            return
+        from config import DISCORD_SUPPORT_SERVER_ID
+        guild = self.bot.get_guild(int(DISCORD_SUPPORT_SERVER_ID or 0))
+        if guild is None:
+            return
+        chan = self.bot.get_channel(cid) if cid else None
+        chan = chan or next((c for c in guild.text_channels if c.name == cron_feed_store.AUTO_NAME), None)
+        if chan is None:
+            overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                          guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                                                embed_links=True, manage_webhooks=True)}
+            for uid in self._owner_ids():
+                member = guild.get_member(uid)
+                if member is not None:
+                    overwrites[member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+            chan = await guild.create_text_channel(cron_feed_store.AUTO_NAME, overwrites=overwrites,
+                                                   topic=cron_feed_store.AUTO_TOPIC, reason="Cron error feed (private)")
+        hook_url = url if (cid == chan.id and url) else await self._make_webhook(chan)
+        await cron_feed_store.save(chan.id, hook_url)
+        await chan.send("✅ Cron alerts will appear here: cron job errors and stuck broadcasts. They are no longer sent by DM.",
+                        allowed_mentions=NONE)
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot:
@@ -173,6 +200,12 @@ class LogChannelCog(commands.Cog):
         try:
             if self._is_main() and log_feed.channel_id() is None:
                 await self._setup_main()
+            if self._is_main() and not self._cron_ready:
+                try:
+                    await self._setup_cron_channel()
+                    self._cron_ready = True
+                except Exception:
+                    pass
             if not self._announced:
                 ok = await self._send(f"✅ Log feed on for **{self._label()}**. WARNING/ERROR lines and AI-tool activity appear here; "
                                       f"type `version` for the running code.\n{build_info.summary(self._label())}")
