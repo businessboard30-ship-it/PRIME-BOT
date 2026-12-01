@@ -8,7 +8,7 @@ database, so it is trivially unit-testable. Every layer (offer gate, execution g
 `check_gates`; a refusal from any one of them is final.
 
 Rules enforced here (plan, "Hard rules" 1, 3, 4):
-  * ONE server: `config.TEST_GUILD_ID`. 0 / empty / unset = the feature is disabled everywhere.
+  * Test servers: `config.TEST_GUILD_ID` plus `config.TEST_EXTRA_GUILD_IDS`. TEST_GUILD_ID 0 / empty / unset = the feature is disabled everywhere.
   * Owner only: the asker must be in `config.DISCORD_CLONE_ADMIN_IDS`.
   * Harness bots only: the main bot, or -- when `config.TEST_CLONE_IDS` is non-empty -- exactly those clones and nobody else (the main bot
     then refuses). Every other clone never runs it. Runs are owned by the bot that started them (database.py).
@@ -33,6 +33,13 @@ def test_guild_id() -> int:
     return _int_or_zero(getattr(config, "TEST_GUILD_ID", 0))
 
 
+def test_guild_ids() -> frozenset:
+    """Every server the harness may run in: TEST_GUILD_ID plus TEST_EXTRA_GUILD_IDS (empty when the feature is off)."""
+    extra = getattr(config, "TEST_EXTRA_GUILD_IDS", ()) or ()
+    ids = {test_guild_id(), *(_int_or_zero(x) for x in extra)}
+    return frozenset(n for n in ids if n > 0)
+
+
 def test_clone_ids() -> frozenset:
     """The clones allowed to run the harness (empty = the main bot is the harness bot)."""
     raw = getattr(config, "TEST_CLONE_IDS", ()) or ()
@@ -49,7 +56,7 @@ def bot_may_run(clone_id, *, test_clones: Optional[Iterable[int]] = None) -> boo
 
 
 def is_enabled() -> bool:
-    return test_guild_id() > 0
+    return bool(test_guild_ids())
 
 
 def check_gates(guild_id, user_id, clone_id=None, *, test_guild: Optional[int] = None,
@@ -58,12 +65,12 @@ def check_gates(guild_id, user_id, clone_id=None, *, test_guild: Optional[int] =
 
     `test_guild` / `admin_ids` exist so tests can inject values; production callers leave them None so the live
     config is read on every call (never cached), which keeps the empty-ID kill switch immediate."""
-    configured = _int_or_zero(test_guild) if test_guild is not None else test_guild_id()
-    if configured <= 0:
+    allowed = frozenset({_int_or_zero(test_guild)} - {0}) if test_guild is not None else test_guild_ids()
+    if not allowed:
         return "harness disabled (TEST_GUILD_ID unset)"
     if not bot_may_run(clone_id, test_clones=test_clones):
         return "this bot is not the harness bot"
-    if guild_id is None or _int_or_zero(guild_id) != configured:
+    if guild_id is None or _int_or_zero(guild_id) not in allowed:
         return "not the test guild"
     admins = set(admin_ids) if admin_ids is not None else set(getattr(config, "DISCORD_CLONE_ADMIN_IDS", ()) or ())
     if user_id is None or user_id not in admins:
@@ -93,12 +100,12 @@ def clamp_minutes(value) -> int:
 def check_guild(guild_id, clone_id=None, *, test_guild: Optional[int] = None, test_clones: Optional[Iterable[int]] = None) -> Optional[str]:
     """Gate for code that has no interaction (the dead-man timer, restart recovery): enabled, the harness bot, test guild.
     There is no asker to check; these paths only ever restore a run the owner already armed."""
-    configured = _int_or_zero(test_guild) if test_guild is not None else test_guild_id()
-    if configured <= 0:
+    allowed = frozenset({_int_or_zero(test_guild)} - {0}) if test_guild is not None else test_guild_ids()
+    if not allowed:
         return "harness disabled (TEST_GUILD_ID unset)"
     if not bot_may_run(clone_id, test_clones=test_clones):
         return "this bot is not the harness bot"
-    if guild_id is None or _int_or_zero(guild_id) != configured:
+    if guild_id is None or _int_or_zero(guild_id) not in allowed:
         return "not the test guild"
     return None
 

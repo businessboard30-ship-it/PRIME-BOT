@@ -255,20 +255,23 @@ class TestHarnessCog(commands.Cog):
 
     async def _tick(self):
         """One pass of the dead-man timer. The first pass after a restart restores EVERY unfinished run."""
-        if not th.is_enabled() or not self._guild_ok(th.test_guild_id()):
+        if not th.is_enabled():
             return
         recovering = not self._recovered
         self._recovered = True
         now = datetime.now(timezone.utc)
-        for run in await db.th_unfinished_runs(th.test_guild_id(), self._clone_id):      # only THIS bot's own runs
-            stale_restore = run["status"] == "restoring" and not self._locks.get(run["guild_id"], asyncio.Lock()).locked()
-            due = run["deadline_at"] <= now
-            if recovering:
-                await self._restore_run(run, why="restart recovery")
-            elif run["status"] in ("armed", "running") and due:
-                await self._restore_run(run, why="dead-man timer")
-            elif stale_restore:
-                await self._restore_run(run, why="resuming an interrupted restore")
+        for gid in sorted(th.test_guild_ids()):
+            if not self._guild_ok(gid):
+                continue
+            for run in await db.th_unfinished_runs(gid, self._clone_id):      # only THIS bot's own runs
+                stale_restore = run["status"] == "restoring" and not self._locks.get(run["guild_id"], asyncio.Lock()).locked()
+                due = run["deadline_at"] <= now
+                if recovering:
+                    await self._restore_run(run, why="restart recovery")
+                elif run["status"] in ("armed", "running") and due:
+                    await self._restore_run(run, why="dead-man timer")
+                elif stale_restore:
+                    await self._restore_run(run, why="resuming an interrupted restore")
 
     @tasks.loop(seconds=30)
     async def _deadman(self):
