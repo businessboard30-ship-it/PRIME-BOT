@@ -36,3 +36,12 @@ def test_templates_point_to_real_presets():
 def test_cog_and_dynamic_item_import():
     from discord_bot.cogs import christmas
     assert christmas.SantaButton.__discord_ui_compiled_template__.match("santa:draw:12")
+
+
+def test_card_renders_with_and_without_badge():
+    from modules import level_card_design as l
+    a = l.placeholder_avatar()
+    plain = l.render_custom_level_card(a, "T", 3, 10, 100, {"background": "christmas"})
+    badged = l.render_custom_level_card(a, "T", 3, 10, 100, {"background": "snowfall"}, badge="Nice List")
+    assert plain[:4] == b"\x89PNG" and badged[:4] == b"\x89PNG"
+    assert l.render_custom_level_card(a, "T", 3, 10, 100, {"background": "christmas"}, badge="Nice List") != plain
