@@ -746,6 +746,8 @@ OWNER_BROADCAST_CHANNEL_ID = 1535782838732066836
 # 0 = the whole feature is OFF everywhere (the tools are not even offered to the AI). Set it to the dedicated
 # bot-testing server's ID. It is never read from user text or from the invoking server.
 TEST_GUILD_ID = 1536047270321979514
+# Additional test servers (same rules as TEST_GUILD_ID: owner-only, harness bots only). The harness is enabled in every id listed here.
+TEST_EXTRA_GUILD_IDS = {1572000939601170432}
 # Which bots may run the test harness. EMPTY = only the main bot. Clone ids (e.g. {11, 12}) = ONLY those clones; the main bot
 # then refuses, and every other clone always refuses. Each run records the bot that started it and only that bot restores it,
 # and the database allows one active run per server, so two harness bots can never test at once. See modules/test_harness.py.
