@@ -15542,6 +15542,15 @@ class Database:
                     recipient_id
                 )
 
+    async def get_owner_broadcast_failures(self, broadcast_id: int) -> List[Dict]:
+        """Failed recipient rows of one broadcast (for the owner's problem alert)."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT clone_id, user_id, recipient_kind, error FROM discord_owner_broadcast_recipients "
+                "WHERE broadcast_id = $1 AND error IS NOT NULL", broadcast_id)
+            return [dict(r) for r in rows]
+
     async def finalize_owner_broadcast_if_done(self, broadcast_id: int) -> None:
         """Flips status to 'completed' once every recipient row has been
         attempted. Cheap to call after every batch since it's a no-op

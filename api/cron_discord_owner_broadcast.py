@@ -31,7 +31,7 @@ from urllib.parse import urlparse, parse_qs
 
 import aiohttp
 
-from config import CRON_SECRET, DISCORD_BOT_TOKEN, DISCORD_OWNER_BRAND_NAME
+from config import CRON_SECRET, DISCORD_BOT_TOKEN, DISCORD_OWNER_BRAND_NAME, DISCORD_OWNER_BROADCAST_IDS
 from database import db
 from utils.crypto import secret_manager
 
@@ -226,6 +226,89 @@ def _format_message(raw_message: str) -> str:
     return f"📢 **Announcement from {DISCORD_OWNER_BRAND_NAME}**\n\n{raw_message}"
 
 
+# ── Owner alerts: tell the owner by DM when a broadcast has problems they can fix ──────────────
+_image_checked: set = set()      # broadcast ids whose image/attachment URL was already checked this process
+
+
+def classify_failures(rows: list) -> dict:
+    """rows: [{"error": str, "recipient_kind": "user"|"channel", "clone_id": int|None, "user_id": int}, ...].
+    Closed DMs / users who left every mutual server are normal and only counted. Everything else is
+    actionable: inactive clones, channel posts that fail (missing access, deleted channel), bad payload
+    (400, e.g. a broken image link), rate limits, server errors and network failures."""
+    out = {"expected": 0, "inactive_clones": {}, "channels": [], "other": {}}
+    for r in rows:
+        err = r.get("error") or ""
+        if not err:
+            continue
+        kind = r.get("recipient_kind") or "user"
+        if err == "clone_inactive_or_missing":
+            out["inactive_clones"][r.get("clone_id")] = out["inactive_clones"].get(r.get("clone_id"), 0) + 1
+        elif kind == "channel":
+            out["channels"].append((r.get("clone_id"), r.get("user_id"), err))
+        elif err in ("open_dm_failed:403", "open_dm_failed:404", "send_failed:403"):
+            out["expected"] += 1
+        else:
+            out["other"][err] = out["other"].get(err, 0) + 1
+    return out
+
+
+def build_alert_text(broadcast: dict, rows: list, image_problem: Optional[str] = None) -> Optional[str]:
+    """Plain-text DM for the owner, or None when there is nothing worth fixing."""
+    c = classify_failures(rows)
+    problems = []
+    if image_problem:
+        problems.append(f"🖼️ **Image / file link problem:** {image_problem}")
+    for cid, n in c["inactive_clones"].items():
+        problems.append(f"🤖 **Clone {'#' + str(cid) if cid is not None else '(main bot)'} is inactive or missing** — {n} recipient(s) skipped. "
+                        "Reactivate it or remove it from the broadcast list.")
+    if c["channels"]:
+        lines = [f"• clone {cid if cid is not None else 'main'} · channel `{ch}` → `{err}`" for cid, ch, err in c["channels"][:10]]
+        more = f"\n…and {len(c['channels']) - 10} more" if len(c["channels"]) > 10 else ""
+        problems.append("📣 **Server channels that didn't get the post** (403 = the bot lost access, 404 = channel deleted):\n"
+                        + "\n".join(lines) + more)
+    for err, n in sorted(c["other"].items(), key=lambda kv: -kv[1])[:6]:
+        hint = {"send_failed:400": " (Discord rejected the message — often a bad image link or message too long)",
+                "send_failed:401": " (bot token rejected)", "open_dm_failed:401": " (bot token rejected)",
+                "send_failed:429": " (rate limited)", "open_dm_failed:429": " (rate limited)"}.get(err, "")
+        problems.append(f"⚠️ `{err}` × {n}{hint}")
+    if not problems:
+        return None
+    return (f"🚨 **Broadcast #{broadcast.get('id')} needs attention**\n"
+            f"Sent: {broadcast.get('sent_count', 0)} · Failed: {broadcast.get('failed_count', 0)} "
+            f"(closed DMs, which are normal: {c['expected']})\n\n" + "\n\n".join(problems)
+            + f"\n\n-# Check details with `/admin broadcast status id:{broadcast.get('id')}`")[:1900]
+
+
+async def _alert_owner(session: aiohttp.ClientSession, text: str) -> None:
+    """DM every configured owner from the main bot. Never raises."""
+    try:
+        token = await _token_for(None)
+        if not token:
+            return
+        for owner_id in DISCORD_OWNER_BROADCAST_IDS:
+            err = await _dm_user(session, token, int(owner_id), text)
+            if err:
+                logger.warning(f"[cron_discord_owner_broadcast] couldn't DM owner alert: {err}")
+    except Exception:
+        logger.warning("[cron_discord_owner_broadcast] owner alert failed", exc_info=True)
+
+
+async def _check_attachment_url(session: aiohttp.ClientSession, url: str) -> Optional[str]:
+    """None when the URL still serves a file, else a short reason."""
+    try:
+        parsed = urlparse(url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            return f"`{url[:120]}` isn't a valid https link."
+        async with session.get(url) as resp:
+            if resp.status == 200:
+                return None
+            if resp.status in (403, 404, 410):
+                return f"the link now returns HTTP {resp.status} (Discord attachment links expire after a while). Re-run the broadcast with a fresh upload."
+            return f"the link returned HTTP {resp.status}."
+    except (aiohttp.ClientError, TimeoutError) as e:
+        return f"couldn't open the link ({type(e).__name__})."
+
+
 async def run_pending_owner_broadcasts() -> dict:
     broadcasts = await db.get_pending_owner_broadcasts()
     totals = {"broadcasts": len(broadcasts), "sent": 0, "failed": 0}
@@ -241,6 +324,12 @@ async def run_pending_owner_broadcasts() -> dict:
                 break
 
             content = _format_message(broadcast["message"])
+            if broadcast.get("image_url") and broadcast["id"] not in _image_checked:
+                _image_checked.add(broadcast["id"])
+                problem = await _check_attachment_url(session, broadcast["image_url"])
+                if problem:
+                    await _alert_owner(session, f"🚨 **Broadcast #{broadcast['id']}** — {problem}\n"
+                                                "Recipients will get the text without the image until it's fixed.")
             recipients = await db.get_owner_broadcast_recipient_batch(broadcast["id"], limit=CLAIM_LIMIT)
 
             # Group this batch by clone_id so we resolve/decrypt each
@@ -296,6 +385,15 @@ async def run_pending_owner_broadcasts() -> dict:
             await db.release_owner_broadcast_recipient_claims(unattempted_ids)
 
             await db.finalize_owner_broadcast_if_done(broadcast["id"])
+            try:
+                done = await db.get_owner_broadcast(broadcast["id"])
+                if done and done.get("status") == "completed":
+                    rows = await db.get_owner_broadcast_failures(broadcast["id"])
+                    text = build_alert_text(done, rows)
+                    if text:
+                        await _alert_owner(session, text)
+            except Exception:
+                logger.warning("[cron_discord_owner_broadcast] failure summary failed", exc_info=True)
 
     return totals
 
