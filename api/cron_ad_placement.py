@@ -43,6 +43,8 @@ from modules.ads_marketplace import get_active_ads, get_autobump_settings, forma
 from modules.ad_links import split_ad_links
 from utils.crypto import secret_manager
 
+from api.cron_error_alerts import report_sync
+
 logger = logging.getLogger(__name__)
 
 DISCORD_API_BASE = "https://discord.com/api/v10"
@@ -337,6 +339,7 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
             logger.error(f"[v0] cron_ad_placement error: {e}")
+            report_sync("cron_ad_placement", e, "ad placement cron endpoint crashed", "cron_ad_placement")
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

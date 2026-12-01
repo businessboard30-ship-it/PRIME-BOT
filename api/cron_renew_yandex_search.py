@@ -26,6 +26,8 @@ from config import CRON_SECRET, IMAGE_SEARCH_YANDEX_DAYS, IMAGE_SEARCH_YANDEX_FE
 from database import db
 from payments import paystack
 
+from api.cron_error_alerts import report_sync
+
 logger = logging.getLogger(__name__)
 
 
@@ -92,6 +94,7 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
             logger.error(f"[v0] cron_renew_yandex_search error: {e}")
+            report_sync("cron_renew_yandex_search", e, "yandex renewal cron crashed", "cron_renew_yandex_search")
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

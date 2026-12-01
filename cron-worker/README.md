@@ -22,15 +22,13 @@ reads the `dev_jobs` table and runs whatever is due on each 5-minute tick (so a 
 allowlisted presets (hourly / daily / weekly, UTC, never closer than 1 hour), at most 5 per person. Owner kill switch: `dev_jobs` in the owner panel.
 Paused jobs (lapsed Developer plan) are deleted after 30 days by `cron_expire_monetization`.
 
-## Owner error DMs
+## Cron error reports (#bot-logs)
 
-The Worker DMs the configured owner when a cron endpoint keeps failing, returns a non-retryable HTTP error, or the Worker itself cannot run a scheduled group. It includes the endpoint, timestamp, HTTP response body or exception/stack, with known credentials redacted. Alerts are rate-limited per endpoint for 15 minutes per running Worker isolate.
+Failures are posted to the shared `#bot-logs` channel, never as DMs. The Worker sends the endpoint, timestamp and HTTP body or stack (credentials redacted) to the backend's `/api/cron_report_error`, which posts through the shared `bot_log_feed` destination. Optional Worker secret `LOG_WEBHOOK_URL` (a webhook for `#bot-logs`) is used only if the backend itself is unreachable. Alerts are rate-limited per endpoint for 15 minutes, and only after a successful delivery.
 
-Set these as **Cloudflare Worker secrets** for `prime-bot-cron` (Workers & Pages → prime-bot-cron → Settings → Variables and Secrets):
+Test it any time (returns which delivery route worked, or the exact reason each one failed):
 
-- `DISCORD_BOT_TOKEN`: the main PRIME-BOT bot token (secret; never put it in `wrangler.toml` or Git).
-- `DISCORD_OWNER_ID`: your Discord user ID, `1534574875274903562`.
+`curl -X POST -H "Authorization: Bearer $CRON_SECRET" "$BACKEND_URL/api/cron_report_error?test=1"`
 
-Keep the existing `CRON_SECRET` secret as-is. The backend also DMs owners with full exception tracebacks for crashes inside the broadcast, scheduled-announcement and Developer-jobs endpoints. Broadcast delivery alerts include Discord's response body where available.
+The backend also needs `DISCORD_BOT_TOKEN` and the same database as the main bot. `DISCORD_OWNER_ID` is no longer used by the Worker.
 
-If the Worker secrets are missing, cron errors still appear in Cloudflare Worker logs, but the Worker cannot DM you about failures that occur before the backend is reached (for example, a wrong `CRON_SECRET`).
