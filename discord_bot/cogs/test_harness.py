@@ -115,36 +115,70 @@ class BotPickView(discord.ui.LayoutView):
 
 
 class _Watch:
-    """Records what the bot under test does in the test server between start() and finish(). Uses a temporary raw listener
-    because this cog is never add_cog'd."""
+    """Records what the bot under test AND every other bot do in the test server between start() and finish(). Uses a
+    temporary raw listener because this cog is never add_cog'd. Our own bot is never counted."""
 
-    def __init__(self, bot, guild, target_id: int):
-        self.bot, self.guild, self.target_id = bot, guild, int(target_id)
+    def __init__(self, bot, guild, target_id: Optional[int]):
+        self.bot, self.guild = bot, guild
+        self.target_id = int(target_id) if target_id is not None else None
+        self.me_id = getattr(getattr(bot, "user", None), "id", None)
         self.started = datetime.now(timezone.utc)
         self.t0 = time.monotonic()
         self.msgs: list = []
+        self.other_msgs: dict = {}                    # bot id -> {"name", "messages"}
+        self.others: list = []                        # judgements of the other bots, filled by finish()
 
         async def _on_message(m):
-            if getattr(getattr(m, "guild", None), "id", None) == guild.id and m.author.id == self.target_id:
-                text = m.content or ""
-                if not text and m.embeds:
-                    text = m.embeds[0].title or m.embeds[0].description or "[embed]"
-                self.msgs.append({"secs": time.monotonic() - self.t0, "text": text or "[attachment]"})
+            if getattr(getattr(m, "guild", None), "id", None) != guild.id:
+                return
+            author = m.author
+            is_target = self.target_id is not None and author.id == self.target_id
+            if not is_target and not (getattr(author, "bot", False) and author.id != self.me_id):
+                return
+            text = m.content or ""
+            if not text and m.embeds:
+                text = m.embeds[0].title or m.embeds[0].description or "[embed]"
+            url = getattr(m, "jump_url", None)
+            rec = {"secs": time.monotonic() - self.t0, "text": text or "[attachment]", "url": url if isinstance(url, str) else None}
+            if is_target:
+                self.msgs.append(rec)
+            else:
+                name = getattr(author, "display_name", None) or getattr(author, "name", None) or str(author.id)
+                self.other_msgs.setdefault(author.id, {"name": name, "messages": []})["messages"].append(rec)
         self._fn = _on_message
         bot.add_listener(_on_message, "on_message")
 
-    async def finish(self, name: str, label: str) -> dict:
+    async def finish(self, name: Optional[str], label: str) -> Optional[dict]:
+        """Returns the verdict for the bot under test (None if none was picked). The other bots' verdicts land in self.others."""
         try:
             self.bot.remove_listener(self._fn, "on_message")
         except Exception:
             pass
         await asyncio.sleep(2.0)                      # let Discord write the audit entries
         actions, measured = [], True
-        try:
-            async for e in self.guild.audit_logs(limit=100, user=discord.Object(id=self.target_id), after=self.started):
-                actions.append(getattr(e.action, "name", str(e.action)))
+        if self.target_id is not None:
+            try:
+                async for e in self.guild.audit_logs(limit=100, user=discord.Object(id=self.target_id), after=self.started):
+                    actions.append(getattr(e.action, "name", str(e.action)))
+            except Exception:
+                measured = False
+        bots = {bid: {"name": b["name"], "messages": b["messages"], "actions": []} for bid, b in self.other_msgs.items()}
+        others_measured = True
+        try:                                          # one read of the whole log, keep only OTHER bots' entries
+            async for e in self.guild.audit_logs(limit=500, after=self.started):
+                uid = getattr(e.user, "id", None)
+                if uid is None or uid == self.me_id or uid == self.target_id or not getattr(e.user, "bot", False):
+                    continue
+                nm = getattr(e.user, "display_name", None) or getattr(e.user, "name", None) or str(uid)
+                bots.setdefault(uid, {"name": nm, "messages": [], "actions": []})["actions"].append(
+                    getattr(e.action, "name", str(e.action)))
         except Exception:
-            measured = False
+            others_measured = False
+        self.others = tt.judge_others(bots, measured=others_measured)
+        for o in self.others:
+            o["label"] = label
+        if name is None:
+            return None
         j = tt.judge(name, messages=self.msgs, actions=actions, measured=measured)
         j["label"] = label
         return j
@@ -419,7 +453,9 @@ class TestHarnessCog(commands.Cog):
             m = await self.bot.wait_for("message", check=theirs, timeout=tt.COMMAND_WAIT)
             body = m.content or (m.embeds[0].title or m.embeds[0].description if m.embeds else "") or ""
             r = tt.reply_check(body, time.monotonic() - t0)
-            out = f"📨 **{member.display_name}** {r['text']}" + (f": “{tt._clip(body, 300)}”" if body else "")
+            link = getattr(m, "jump_url", None)
+            out = (f"📨 **{member.display_name}** {r['text']}" + (f": “{tt._clip(body, 300)}”" if body else "")
+                   + (f" [proof: jump to its reply](<{link}>)" if isinstance(link, str) else ""))
         except asyncio.TimeoutError:
             r = tt.reply_check(None, None)
             out = f"📨 **{member.display_name}** {r['text']} within {int(tt.COMMAND_WAIT)}s."
@@ -682,7 +718,7 @@ class TestHarnessCog(commands.Cog):
         synth, own_trips, audit_seen, restored_cfg = None, 0, None, False
         started = datetime.now(timezone.utc)
         tmember = self._target_member(guild)
-        watch = _Watch(self.bot, guild, tmember.id) if tmember is not None else None
+        watch = _Watch(self.bot, guild, tmember.id if tmember is not None else None)
         await self._audit(gid, "ai_testharness_wave_start", interaction.user.id, f"run {run['id']}, {n} {noun}")
         try:
             # Anti-nuke on for the test, pointed at this channel, with the default threshold.
@@ -756,7 +792,8 @@ class TestHarnessCog(commands.Cog):
                                           synth_trips=synth, config_restored=restored_cfg, aborted=aborted,
                                           seconds=_time.perf_counter() - t0)
         text = scen.format_results([result])
-        judgement = await watch.finish(tmember.display_name, f"the {kind} wave") if watch is not None else None
+        judgement = await watch.finish(tmember.display_name if tmember is not None else None, f"the {kind} wave")
+        others = list(watch.others)
         await self._audit(gid, f"ai_testharness_{kind}wave", interaction.user.id,
                           f"run {run['id']}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])
         await _say(interaction, text)
@@ -772,10 +809,19 @@ class TestHarnessCog(commands.Cog):
                     await interaction.channel.send(judgement["text"], allowed_mentions=NO_PINGS)
             except Exception:
                 logger.exception("[test_harness] could not post the target report")
+        for o in others:                                              # any other bot that reacted is reported too
+            if o["pass"] and o["quiet"]:
+                continue
+            await _say(interaction, o["text"])
+            try:
+                if interaction.channel is not None:
+                    await interaction.channel.send(f"👀 Another bot reacted during {o['label']}:\n" + o["text"], allowed_mentions=NO_PINGS)
+            except Exception:
+                logger.exception("[test_harness] could not post the other-bot report")
         fresh = await db.th_get_run(run["id"])
         if fresh and fresh["status"] in th.UNFINISHED:               # always restore afterwards (plan rule 7)
             await self._restore_run(fresh, why="wave finished", interaction=interaction)
-        return result, judgement
+        return result, judgement, others
 
     @harness_g.command(name="wave", description="REAL: create+delete a small wave of throw-away channels, check protections, restore")
     @app_commands.describe(count="Channels in the wave (default 5, max 25)")
@@ -850,6 +896,7 @@ class TestHarnessCog(commands.Cog):
         n_c, n_r = scen.clamp_wave(n, "channel"), scen.clamp_wave(n, "role")
         tm = self._target_member(interaction.guild)
         who = f"watching **{tm.display_name}**, then a chat with it" if tm else "no bot under test picked, so no reaction check or chat"
+        who += "; any other bot that reacts is added to the conclusion"
         plan = (f"🧪 Full test: simulations, then snapshot, create+delete **{n_c}** throw-away channels, restore, then snapshot, "
                 f"create+delete **{n_r}** throw-away roles, restore; {who}. One conclusion at the end. Confirm?")
 
@@ -864,7 +911,7 @@ class TestHarnessCog(commands.Cog):
             except Exception:
                 logger.exception("[test_harness] could not load Scam Shield rules")
             steps = list(scen.run_all(n=10))
-            judgements, chat = [], None
+            judgements, chat, others_all = [], None, []
             for kind, cnt in (("channel", n_c), ("role", n_r)):
                 if not handler_gate(ci):
                     return await _say(ci, REFUSAL)
@@ -874,20 +921,27 @@ class TestHarnessCog(commands.Cog):
                 out = await self._wave(ci, kind, cnt)
                 if out is None:
                     return await _say(ci, f"The {kind} wave did not start, so I stopped. Nothing more was run.")
-                res, judgement = out
+                res, judgement, *rest = out
                 steps.append(res)
                 if judgement is not None:
                     judgements.append(judgement)
+                others_all.extend(rest[0] if rest else [])
             tm2 = self._target_member(ci.guild)
             if tm2 is not None and handler_gate(ci):
                 chat = await self._bot_chat(ci, tm2)
-            final = tt.conclusion(steps, tm2.display_name if tm2 else None, judgements, chat)
+            others_all = [o for o in others_all if not (o["pass"] and o["quiet"])]          # only bots that actually reacted
+            final = tt.conclusion(steps, tm2.display_name if tm2 else None, judgements, chat, others_all)
+            proof = tt.evidence_messages(tm2.display_name if tm2 else None, judgements, others_all, chat)
             await self._audit(ci.guild_id, "ai_testharness_run_all", ci.user.id, final.splitlines()[0][:300])
             await _say(ci, final)
-            await self._mirror_report("test harness run all", final)
+            for part in proof:
+                await _say(ci, part)
+            await self._mirror_report("test harness run all", final + "\n\n" + "\n".join(proof))
             try:
                 if ci.channel is not None:
                     await ci.channel.send(final, allowed_mentions=NO_PINGS)
+                    for part in proof:                                    # the proof behind the verdict: words + jump links
+                        await ci.channel.send(part, allowed_mentions=NO_PINGS)
             except Exception:
                 logger.exception("[test_harness] could not post the conclusion")
         await _say(interaction, plan, view=ConfirmActionView(interaction.user.id, go, confirm_label="Run all", danger=True))
@@ -960,7 +1014,7 @@ class TestHarnessCog(commands.Cog):
         synth, own_trips, audit_seen, restored_cfg = None, 0, None, False
         started = datetime.now(timezone.utc)
         tmember = self._target_member(guild)
-        watch = _Watch(self.bot, guild, tmember.id) if tmember is not None else None
+        watch = _Watch(self.bot, guild, tmember.id if tmember is not None else None)
         attack_results, attack_verdict, attack_text = [], None, None
         victims = [c for c in guild.channels if c.id != getattr(ch, "id", None)]
         victims.sort(key=lambda c: isinstance(c, discord.CategoryChannel))        # channels first, categories last
@@ -1040,10 +1094,12 @@ class TestHarnessCog(commands.Cog):
         result = scen._result("nuke_server", "Server nuke", checks, time.perf_counter() - t0,
                               [f"bot's own anti-nuke tripped {own_trips} time(s) while it deleted"])
         text = scen.format_results([result])
-        judgement = await watch.finish(tmember.display_name, "the nuke") if watch is not None else None
+        judgement = await watch.finish(tmember.display_name if tmember is not None else None, "the nuke")
+        others = [o for o in watch.others if not (o["pass"] and o["quiet"])]
         await self._audit(gid, "ai_testharness_nuke", interaction.user.id,
                           f"run {run['id']}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])
-        parts = [text] + ([judgement["text"]] if judgement else []) + ([attack_text] if attack_text else [])
+        parts = ([text] + ([judgement["text"]] if judgement else [])
+                 + [f"👀 Another bot reacted during the nuke:\n{o['text']}" for o in others] + ([attack_text] if attack_text else []))
         for part in parts:
             try:
                 if ch is not None and handler_gate(interaction):
@@ -1062,7 +1118,7 @@ class TestHarnessCog(commands.Cog):
         fresh = await db.th_get_run(run["id"])
         if fresh and fresh["status"] in th.UNFINISHED:
             await self._restore_run(fresh, why="nuke finished", interaction=interaction)
-        parts_ok = result["pass"] and (judgement is None or judgement["pass"]) and (attack_verdict is None or attack_verdict["pass"])
+        parts_ok = result["pass"] and (judgement is None or judgement["pass"]) and all(o["pass"] for o in others) and (attack_verdict is None or attack_verdict["pass"])
         await self._mirror_report("test harness nuke", "\n\n".join(parts))
         return result, judgement, attack_verdict, parts_ok
 
@@ -1129,7 +1185,7 @@ class TestHarnessCog(commands.Cog):
                 except asyncio.TimeoutError:
                     break
                 replies.append({"who": "them" if m.author.id == member.id else "me", "secs": time.monotonic() - t0,
-                                "text": m.content or ""})
+                                "text": m.content or "", "url": getattr(m, "jump_url", None) if isinstance(getattr(m, "jump_url", None), str) else None})
                 total += 1
                 wait = bc.WAIT_NEXT
             if expect_chain:                                   # linger a moment: anything past the cap is a failure
@@ -1139,6 +1195,7 @@ class TestHarnessCog(commands.Cog):
                 except asyncio.TimeoutError:
                     pass
             result = bc.verdict(expect_chain=expect_chain, replies=replies, total_seen=total)
+            result["proof_lines"] = bc.proof_lines(result["proof"], getattr(member, "display_name", "that bot"))
             text = bc.format_report(getattr(member, "display_name", "that bot"), result, expect_chain)
             await self._audit(gid, "ai_testharness_botchat", interaction.user.id,
                               f"bot {member.id}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])

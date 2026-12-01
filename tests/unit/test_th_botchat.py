@@ -299,3 +299,11 @@ def test_picker_is_owner_only():
 def test_panel_has_the_bot_chat_button():
     v = HarnessPanel(make_cog([]), OWNER)
     assert "Bot chat" in [b.label for b in v.walk_children() if isinstance(b, discord.ui.Button)]
+
+
+def test_chat_report_shows_proof_of_what_the_other_bot_said():
+    replies = [{"who": "them", "secs": 3.2, "text": "I can help with music!", "url": "https://discord.com/channels/1/2/3"}]
+    result = bc.verdict(expect_chain=False, replies=replies, total_seen=2)
+    text = bc.format_report("Guard", result, False)
+    assert "Proof of what was said" in text and "Guard: “I can help with music!”" in text and "discord.com/channels/1/2/3" in text
+    assert bc.proof_lines(result["proof"], "Guard")[0].startswith("+3.2s Guard")
