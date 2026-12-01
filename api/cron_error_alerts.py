@@ -55,12 +55,12 @@ def build_error_dm(source: str, exc: BaseException, context: str = "") -> str:
     return build_report(source, exc, context)[:1900]
 
 
-def _chunks(source: str, text: str):
+def _chunks(source: str, text: str, label: str = "CRON ERROR"):
     pieces = [text[i:i + 1700] for i in range(0, len(text), 1700)] or ["(empty report)"]
     if len(pieces) > _MAX_CHUNKS:      # keep the start (error) and the end (innermost frames)
         pieces = pieces[:2] + ["…(middle of traceback omitted)…"] + pieces[-(_MAX_CHUNKS - 3):]
     total = len(pieces)
-    return [f"🚨 [PRIME-BOT CRON ERROR] {source} ({i}/{total})\n```\n{p.replace('```', chr(39) * 3)}\n```"[:1990]
+    return [f"🚨 [PRIME-BOT {label}] {source} ({i}/{total})\n```\n{p.replace('```', chr(39) * 3)}\n```"[:1990]
             for i, p in enumerate(pieces, 1)]
 
 
@@ -73,9 +73,9 @@ async def _post_all(session, url, headers, messages, ok_codes):
     return None
 
 
-async def deliver(source: str, text: str) -> dict:
+async def deliver(source: str, text: str, label: str = "CRON ERROR") -> dict:
     """Try every route. Returns {"ok": bool, "via": str|None, "attempts": {route: reason}}. Never raises."""
-    attempts, messages = {}, _chunks(source, text)
+    attempts, messages = {}, _chunks(source, text, label)
     feeds = []   # (name, channel_id, webhook_url): the dedicated #cron-logs first, then the shared #bot-logs
     for name, store in (("cron_feed", cron_feed_store), ("bot_log_feed", log_feed_store)):
         try:

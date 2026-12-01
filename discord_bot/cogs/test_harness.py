@@ -193,6 +193,14 @@ class TestHarnessCog(commands.Cog):
         except Exception:
             logger.exception("[test_harness] audit log failed")
 
+    async def _mirror_report(self, source, text):
+        """Copy a harness report to #cron-logs so every result is in one place. Never fails the run."""
+        try:
+            from api.cron_error_alerts import deliver
+            await deliver(source, text, label="TEST REPORT")
+        except Exception:
+            logger.exception("[test_harness] could not mirror the report")
+
     async def _post_report(self, guild, run, text, result):
         """Post the report in the test server: the channel the run started in (matched through the restore's id map if
         it had to be recreated), else the system channel. Failure to post never fails the restore."""
@@ -205,6 +213,7 @@ class TestHarnessCog(commands.Cog):
                 await ch.send(text, allowed_mentions=NO_PINGS)
         except Exception:
             logger.exception("[test_harness] could not post the report")
+        await self._mirror_report("test harness restore", text)
 
     # ── restore (shared by stop, the dead-man timer and restart recovery) ──
     async def _restore_run(self, run: dict, *, why: str, interaction=None) -> Optional[dict]:
@@ -370,6 +379,7 @@ class TestHarnessCog(commands.Cog):
         await self._audit(interaction.guild_id, "ai_testharness_simulate", interaction.user.id, summary)
         text = scen.format_results(results)
         await _say(interaction, text)
+        await self._mirror_report("test harness simulate", text)
         try:
             if interaction.channel is not None:
                 await interaction.channel.send(text, allowed_mentions=NO_PINGS)     # report posted in the test server
