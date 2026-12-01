@@ -901,7 +901,7 @@ class TestHarnessCog(commands.Cog):
         who = f"watching **{tm.display_name}**, then a chat with it" if tm else "no bot under test picked, so no reaction check or chat"
         who += "; any other bot that reacts is added to the conclusion"
         plan = (f"🧪 Full test: simulations, then snapshot, create+delete **{n_c}** throw-away channels, restore, then snapshot, "
-                f"create+delete **{n_r}** throw-away roles, restore; {who}. One conclusion at the end. Confirm?")
+                f"create+delete **{n_r}** throw-away roles, restore; {who}, then the spam & links test. One report file at the end. Confirm?")
 
         async def go(ci):
             if not handler_gate(ci):
@@ -930,8 +930,13 @@ class TestHarnessCog(commands.Cog):
                     judgements.append(judgement)
                 others_all.extend(rest[0] if rest else [])
             tm2 = self._target_member(ci.guild)
+            spam = None
             if tm2 is not None and handler_gate(ci):
                 chat = await self._bot_chat(ci, tm2)
+            if tm2 is not None and handler_gate(ci):
+                spam = await self._spam(ci, tm2, post_file=False)
+                steps.append({"title": f"Spam & links (caught {spam['caught']}/{spam['bad']}, "
+                                       f"{spam['false_positives']} false positive(s))", "pass": spam["pass"]})
             others_all = [o for o in others_all if not (o["pass"] and o["quiet"])]          # only bots that actually reacted
             final = tt.conclusion(steps, tm2.display_name if tm2 else None, judgements, chat, others_all)
             proof = tt.evidence_messages(tm2.display_name if tm2 else None, judgements, others_all, chat)
@@ -942,9 +947,12 @@ class TestHarnessCog(commands.Cog):
             await self._mirror_report("test harness run all", final + "\n\n" + "\n".join(proof))
             try:
                 if ci.channel is not None:
-                    await ci.channel.send(final, allowed_mentions=NO_PINGS)
-                    for part in proof:                                    # the proof behind the verdict: words + jump links
-                        await ci.channel.send(part, allowed_mentions=NO_PINGS)
+                    now = datetime.now(timezone.utc)
+                    body = [final] + list(proof) + ([spam["text"]] if spam else [])
+                    data = nk.report_file_text(body, now.strftime("%Y-%m-%d %H:%M")).replace("nuke test", "Run all").encode("utf-8")
+                    await ci.channel.send(final.splitlines()[0] + " (full report attached)",
+                                          file=discord.File(io.BytesIO(data), filename=f"run-all-report-{now.strftime('%Y%m%d-%H%M')}.txt"),
+                                          allowed_mentions=NO_PINGS)
             except Exception:
                 logger.exception("[test_harness] could not post the conclusion")
         await _say(interaction, plan, view=ConfirmActionView(interaction.user.id, go, confirm_label="Run all", danger=True))
@@ -1174,6 +1182,12 @@ class TestHarnessCog(commands.Cog):
             return await _say(interaction, "Pick a bot under test first (the menu on the panel).")
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=True)
+        verdict = await self._spam(interaction, member, post_file=True)
+        await _say(interaction, "🔗 Spam & links test done, report posted in the channel.")
+        return verdict
+
+    async def _spam(self, interaction, member, post_file: bool = True):
+        """Posts every probe + the burst, judges the bot under test. post_file=False when Run all files it in its own report."""
         ch, began, results = interaction.channel, datetime.now(timezone.utc), []
 
         async def outcome(sent_msgs):
@@ -1226,17 +1240,17 @@ class TestHarnessCog(commands.Cog):
         verdict = sp.summarise(member.display_name, results, actions, measured, ignores_bots_hint=nothing)
         when = began.strftime("%Y-%m-%d %H:%M")
         try:
-            data = nk.report_file_text([verdict["text"]], when).replace("nuke test", "spam & links test").encode("utf-8")
-            await ch.send(f"🔗 Spam & links report: **{'PASS' if verdict['pass'] else 'FAIL'}** "
-                          f"(caught {verdict['caught']}/{verdict['bad']}, {verdict['false_positives']} false positive(s), full report attached)",
-                          file=discord.File(io.BytesIO(data), filename=f"spam-links-report-{began.strftime('%Y%m%d-%H%M')}.txt"),
-                          allowed_mentions=NO_PINGS)
+            if post_file:
+                data = nk.report_file_text([verdict["text"]], when).replace("nuke test", "spam & links test").encode("utf-8")
+                await ch.send(f"🔗 Spam & links report: **{'PASS' if verdict['pass'] else 'FAIL'}** "
+                              f"(caught {verdict['caught']}/{verdict['bad']}, {verdict['false_positives']} false positive(s), full report attached)",
+                              file=discord.File(io.BytesIO(data), filename=f"spam-links-report-{began.strftime('%Y%m%d-%H%M')}.txt"),
+                              allowed_mentions=NO_PINGS)
         except Exception:
             logger.exception("[test_harness] could not post the spam report")
         await self._audit(interaction.guild_id, "ai_testharness_spam", interaction.user.id,
                           f"{member.display_name}: caught {verdict['caught']}/{verdict['bad']}, fp {verdict['false_positives']}")
         await self._mirror_report("test harness spam", verdict["text"])
-        await _say(interaction, "🔗 Spam & links test done, report posted in the channel.")
         return verdict
 
     # ── bot-to-bot chat ───────────────────────────────────────────────────
