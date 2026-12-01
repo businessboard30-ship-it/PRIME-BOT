@@ -11,6 +11,11 @@ import config
 logger = logging.getLogger(__name__)
 
 KINDS = ("levels", "boost")
+MAX_LEVEL = 1000  # matches the level-role ceiling
+
+
+class _AtMax(Exception):
+    pass
 
 
 def label_for(kind: str, amount: float, days: int = 0) -> str:
@@ -52,7 +57,7 @@ def check_limits(kind: str, amount: float, *, guild_levels: int, guild_boosts: i
     else:
         if guild_boosts + 1 > config.GIFT_GUILD_BOOSTS_PER_30D:
             return f"This server's monthly boost-gift limit ({config.GIFT_GUILD_BOOSTS_PER_30D}) is used up."
-    if source == "owner" and recipient_recent_same_kind > 0:
+    if source == "owner" and config.GIFT_RECIPIENT_COOLDOWN_DAYS > 0 and recipient_recent_same_kind > 0:
         return f"That member already got this kind of gift in the last {config.GIFT_RECIPIENT_COOLDOWN_DAYS} days."
     return None
 
@@ -130,10 +135,17 @@ async def grant(guild, giver_id: int, recipient, kind: str, amount: float, days:
         if kind == "levels":
             row = await db.get_xp(guild.id, recipient.id, clone_id)
             total = int(row.get("total_xp") or 0)
-            target = compute_level(total) + int(amount)
+            cur = compute_level(total)
+            if cur >= MAX_LEVEL:
+                raise _AtMax()
+            target = min(cur + int(amount), MAX_LEVEL)
             await db.add_xp(guild.id, recipient.id, max(1, xp_for_level(target) - total), target, clone_id)
         else:
             await _apply_boost(guild.id, recipient.id, float(amount), int(days), clone_id)
+    except _AtMax:
+        async with pool.acquire() as conn:
+            await conn.execute("UPDATE discord_premium_gifts SET status='failed' WHERE id=$1", gift_id)
+        return False, f"{recipient.mention} is already at the maximum level ({MAX_LEVEL})."
     except Exception:
         logger.exception("premium gift apply failed")
         async with pool.acquire() as conn:

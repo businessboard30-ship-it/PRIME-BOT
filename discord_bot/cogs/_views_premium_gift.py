@@ -12,8 +12,8 @@ from modules import premium_gifts as pg
 
 logger = logging.getLogger(__name__)
 
-LEVEL_CHOICES = [1, 2, 3, 5]
-BOOST_CHOICES = [(1.5, 1), (1.5, 3), (2.0, 1), (2.0, 3), (2.0, 7)]
+LEVEL_CHOICES = [1, 5, 10, 25, 50, 100]
+BOOST_CHOICES = [(1.5, 1), (2.0, 1), (2.0, 7), (3.0, 7), (5.0, 7), (5.0, 14), (5.0, 30)]
 
 
 async def open_gift_panel(interaction: discord.Interaction, clone_id=None):
@@ -54,8 +54,8 @@ class GiftPanel(discord.ui.LayoutView):
             f"-# This month: **{u['levels']}/{config.GIFT_GUILD_LEVELS_PER_30D}** levels · "
             f"**{u['boosts']}/{config.GIFT_GUILD_BOOSTS_PER_30D}** boosts (rolling 30 days)",
             f"-# Limits: up to {config.GIFT_MAX_LEVELS_PER_GIFT} levels or {config.GIFT_MAX_BOOST_MULTIPLIER:g}x for "
-            f"{config.GIFT_MAX_BOOST_DAYS} days per gift · one of each kind per member every "
-            f"{config.GIFT_RECIPIENT_COOLDOWN_DAYS} days",
+            f"{config.GIFT_MAX_BOOST_DAYS} days per gift · "
+            f"{config.GIFT_RECIPIENT_COOLDOWN_DAYS} days" if config.GIFT_RECIPIENT_COOLDOWN_DAYS else "no per-member cooldown",
             f"**Member:** {self.recipient.mention if self.recipient else '*pick below*'}",
         ]
         if self._history:

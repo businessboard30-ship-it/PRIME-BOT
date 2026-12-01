@@ -973,14 +973,15 @@ CARD_LEVELUP_ITEMS_ENABLED = os.getenv("CARD_LEVELUP_ITEMS_ENABLED", "1").strip(
 # These are grants from the server's Premium entitlement: never sold, never
 # transferable, no balance to hold (the XP Wallet was removed for exactly that
 # reason), and every grant is written to discord_premium_gifts.
-GIFT_MAX_LEVELS_PER_GIFT = 5            # levels in one owner gift
-GIFT_MAX_BOOST_MULTIPLIER = 2.0         # highest boost an owner can gift
-GIFT_MAX_BOOST_DAYS = 7                 # longest gifted boost
-GIFT_GUILD_LEVELS_PER_30D = 50          # total levels gifted per server per rolling 30 days
-GIFT_GUILD_BOOSTS_PER_30D = 20          # total boost gifts per server per rolling 30 days
-GIFT_RECIPIENT_LEVELS_PER_30D = 10      # levels one member can receive per rolling 30 days
-GIFT_RECIPIENT_COOLDOWN_DAYS = 3        # one owner gift of each kind per member per N days
-GIFT_GIVEAWAY_MAX_WINNERS = 10          # giveaways with a gift prize: winner cap
+GIFT_MAX_LEVELS_PER_GIFT = 100            # levels in one owner gift
+GIFT_MAX_BOOST_MULTIPLIER = 5.0         # highest boost an owner can gift
+GIFT_MAX_BOOST_DAYS = 30                 # longest gifted boost
+GIFT_GUILD_LEVELS_PER_30D = 5000          # total levels gifted per server per rolling 30 days
+GIFT_GUILD_BOOSTS_PER_30D = 1000          # total boost gifts per server per rolling 30 days
+GIFT_RECIPIENT_LEVELS_PER_30D = 500      # levels one member can receive per rolling 30 days
+GIFT_RECIPIENT_COOLDOWN_DAYS = 0        # one owner gift of each kind per member per N days
+GIFT_GIVEAWAY_MAX_WINNERS = 50          # giveaways with a gift prize: winner cap
+# GIFT_RECIPIENT_COOLDOWN_DAYS = 0 turns the per-member cooldown off.
 # Giveaway prize presets: key -> (kind, levels | multiplier, days)
 GIFT_GIVEAWAY_PRESETS = {
     "lvl1": ("levels", 1, 0),
@@ -988,4 +989,11 @@ GIFT_GIVEAWAY_PRESETS = {
     "b15_1": ("boost", 1.5, 1),
     "b2_1": ("boost", 2.0, 1),
     "b2_3": ("boost", 2.0, 3),
+    "lvl10": ("levels", 10, 0),
+    "lvl25": ("levels", 25, 0),
+    "lvl50": ("levels", 50, 0),
+    "lvl100": ("levels", 100, 0),
+    "b3_7": ("boost", 3.0, 7),
+    "b5_7": ("boost", 5.0, 7),
+    "b5_30": ("boost", 5.0, 30),
 }

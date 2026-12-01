@@ -21,8 +21,8 @@ def test_per_gift_caps():
     assert _v("levels", config.GIFT_MAX_LEVELS_PER_GIFT) is None
     assert _v("levels", config.GIFT_MAX_LEVELS_PER_GIFT + 1)
     assert _v("levels", 0) and _v("levels", 1.5)
-    assert _v("boost", 2.0, 7) is None
-    assert _v("boost", 2.5, 1) and _v("boost", 1.0, 1) and _v("boost", 2.0, 8) and _v("boost", 2.0, 0)
+    assert _v("boost", 5.0, 30) is None
+    assert _v("boost", 5.5, 1) and _v("boost", 1.0, 1) and _v("boost", 2.0, 31) and _v("boost", 2.0, 0)
 
 
 def test_quota_rules():
@@ -31,7 +31,9 @@ def test_quota_rules():
     assert pg.check_limits("levels", 3, **{**ok, "guild_levels": config.GIFT_GUILD_LEVELS_PER_30D - 2})
     assert pg.check_limits("levels", 3, **{**ok, "recipient_levels": config.GIFT_RECIPIENT_LEVELS_PER_30D - 2})
     assert pg.check_limits("boost", 2.0, **{**ok, "guild_boosts": config.GIFT_GUILD_BOOSTS_PER_30D})
-    assert pg.check_limits("levels", 1, **{**ok, "recipient_recent_same_kind": 1})
+    cd = pg.config.GIFT_RECIPIENT_COOLDOWN_DAYS
+    blocked = pg.check_limits("levels", 1, **{**ok, "recipient_recent_same_kind": 1})
+    assert (blocked is not None) == (cd > 0)
     assert pg.check_limits("levels", 1, **{**ok, "recipient_recent_same_kind": 1}, source="giveaway") is None
 
 
