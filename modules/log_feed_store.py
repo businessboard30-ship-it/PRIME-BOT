@@ -51,6 +51,19 @@ async def get(force: bool = False) -> Tuple[Optional[int], Optional[str]]:
     return cid, url
 
 
+async def get_strict() -> Tuple[Optional[int], Optional[str]]:
+    """Like get(force=True) but NEVER hides a database failure: raises it, so callers can report the real reason."""
+    global _cache
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await conn.execute(_DDL)
+        row = await conn.fetchrow("SELECT channel_id, webhook_url FROM bot_log_feed WHERE id = 1")
+    cid = int(row["channel_id"]) if row and row["channel_id"] else None
+    url = row["webhook_url"] if row and valid_webhook_url(row["webhook_url"]) else None
+    _cache = (time.time(), cid, url)
+    return cid, url
+
+
 async def save(channel_id: Optional[int], webhook_url: Optional[str]) -> None:
     """Store the shared destination. A webhook_url that isn't a real Discord webhook is dropped, not stored."""
     global _cache

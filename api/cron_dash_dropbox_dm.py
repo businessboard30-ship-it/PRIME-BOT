@@ -22,6 +22,8 @@ from database import db
 from utils import dash_schema as S
 from api.cron_discord_owner_broadcast import _dm_user
 
+from api.cron_error_alerts import report_sync
+
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 25
@@ -126,7 +128,9 @@ class handler(BaseHTTPRequestHandler):
                 out["msg_notice"] = asyncio.run(run_message_notices())
             except Exception as e:
                 logger.error("[cron_dash_dropbox_dm] message notices failed: %s", type(e).__name__)
+                report_sync("cron_dash_dropbox_dm:message_notices", e, "run_message_notices failed", "dropbox_msg_notices")
             self._send(200, {"status": "ok", **out})
         except Exception as e:
             logger.error("[cron_dash_dropbox_dm] error: %s", e)
+            report_sync("cron_dash_dropbox_dm", e, "dropbox DM cron endpoint crashed", "cron_dash_dropbox_dm")
             self._send(500, {"status": "error", "message": str(e)})

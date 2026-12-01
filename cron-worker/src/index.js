@@ -1,5 +1,5 @@
 // Cloudflare Worker replacing .github/workflows/cron.yml.
-// Needs Worker secrets CRON_SECRET, DISCORD_BOT_TOKEN and DISCORD_OWNER_ID.
+// Needs Worker secret CRON_SECRET (optional: LOG_WEBHOOK_URL, a #bot-logs webhook used only if the backend is unreachable).
 // BACKEND_URL is a plain var in wrangler.toml.
 
 const GROUPS = {
@@ -19,7 +19,7 @@ const ALERT_COOLDOWN_MS = 15 * 60 * 1000;
 
 function safeErrorText(value, env) {
   let text = String(value || "");
-  for (const secret of [env.CRON_SECRET, env.DISCORD_BOT_TOKEN]) {
+  for (const secret of [env.CRON_SECRET, env.DISCORD_BOT_TOKEN, env.LOG_WEBHOOK_URL]) {
     if (secret) text = text.split(secret).join("[REDACTED]");
   }
   return text
@@ -27,45 +27,44 @@ function safeErrorText(value, env) {
     .replace(/([A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{20,})/g, "[REDACTED_DISCORD_TOKEN]");
 }
 
+// Reports go to the shared #bot-logs channel (never a DM): first through the backend's /api/cron_report_error
+// (which reads the shared bot_log_feed destination), and if the backend itself is unreachable, straight to the
+// optional LOG_WEBHOOK_URL Worker secret.
 async function notifyOwner(env, source, detail) {
-  const token = env.DISCORD_BOT_TOKEN;
-  const ownerId = env.DISCORD_OWNER_ID;
-  if (!token || !ownerId) {
-    console.error("Owner error DM unavailable: set DISCORD_BOT_TOKEN and DISCORD_OWNER_ID Worker secrets");
-    return;
-  }
   const key = String(source);
   const now = Date.now();
   if (now - (lastOwnerAlert.get(key) || 0) < ALERT_COOLDOWN_MS) return;
-  lastOwnerAlert.set(key, now);
 
-  const content = safeErrorText(
-    "🚨 PRIME-BOT cron failure\nTask: " + source +
-    "\nTime: " + new Date().toISOString() + "\nExact error:\n" + detail,
-    env,
-  ).slice(0, 1900);
-
+  const text = safeErrorText(detail, env).slice(0, 5500);
+  const base = String(env.BACKEND_URL || "").replace(/\/+$/, "");
+  let delivered = false;
   try {
-    const headers = { Authorization: "Bot " + token, "Content-Type": "application/json" };
-    const channelResponse = await fetch("https://discord.com/api/v10/users/@me/channels", {
-      method: "POST", headers, body: JSON.stringify({ recipient_id: String(ownerId) }),
+    const res = await fetch(base + "/api/cron_report_error", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.CRON_SECRET, "Content-Type": "application/json" },
+      body: JSON.stringify({ source: "cron-worker:" + key, detail: text }),
+      signal: AbortSignal.timeout(30000),
     });
-    if (!channelResponse.ok) {
-      console.error("Owner error DM channel creation failed: HTTP " + channelResponse.status +
-        " " + (await channelResponse.text()).slice(0, 300));
-      return;
-    }
-    const channel = await channelResponse.json();
-    const messageResponse = await fetch("https://discord.com/api/v10/channels/" + channel.id + "/messages", {
-      method: "POST", headers, body: JSON.stringify({ content }),
-    });
-    if (!messageResponse.ok) {
-      console.error("Owner error DM send failed: HTTP " + messageResponse.status +
-        " " + (await messageResponse.text()).slice(0, 300));
-    }
+    delivered = res.ok;
+    if (!res.ok) console.error("Backend error report failed: HTTP " + res.status + " " + (await res.text()).slice(0, 400));
   } catch (error) {
-    console.error("Owner error DM request failed:", safeErrorText(error && (error.stack || error.message) || error, env));
+    console.error("Backend error report unreachable:", safeErrorText(error && (error.stack || error.message) || error, env));
   }
+  if (!delivered && env.LOG_WEBHOOK_URL) {
+    try {
+      const content = ("🚨 [PRIME-BOT CRON WORKER] " + key + "\nTime: " + new Date().toISOString() + "\n```\n" + text + "\n```").slice(0, 1990);
+      const res = await fetch(env.LOG_WEBHOOK_URL, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+      });
+      delivered = res.ok;
+      if (!res.ok) console.error("Fallback log webhook failed: HTTP " + res.status);
+    } catch (error) {
+      console.error("Fallback log webhook unreachable:", safeErrorText(error && error.message || error, env));
+    }
+  }
+  if (delivered) lastOwnerAlert.set(key, now);   // cooldown only after a real delivery
+  else console.error("CRON ERROR NOT DELIVERED to #bot-logs for " + key + ": " + text.slice(0, 500));
 }
 
 async function callEndpoint(env, ep) {
