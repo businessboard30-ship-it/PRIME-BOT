@@ -40,6 +40,11 @@ def test_guild_ids() -> frozenset:
     return frozenset(n for n in ids if n > 0)
 
 
+def all_clones() -> bool:
+    """True when every clone (not the main bot) is a harness bot."""
+    return bool(getattr(config, "TEST_ALL_CLONES", False))
+
+
 def test_clone_ids() -> frozenset:
     """The clones allowed to run the harness (empty = the main bot is the harness bot)."""
     raw = getattr(config, "TEST_CLONE_IDS", ()) or ()
@@ -48,6 +53,8 @@ def test_clone_ids() -> frozenset:
 
 def bot_may_run(clone_id, *, test_clones: Optional[Iterable[int]] = None) -> bool:
     """Is THIS bot one of the bots the harness may run on? clone_id is None for the main bot."""
+    if test_clones is None and all_clones():
+        return clone_id is not None
     wanted = (frozenset(n for n in (_int_or_zero(x) for x in test_clones) if n > 0)
               if test_clones is not None else test_clone_ids())
     if wanted:

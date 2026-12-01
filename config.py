@@ -752,6 +752,9 @@ TEST_EXTRA_GUILD_IDS = {1572000939601170432}
 # then refuses, and every other clone always refuses. Each run records the bot that started it and only that bot restores it,
 # and the database allows one active run per server, so two harness bots can never test at once. See modules/test_harness.py.
 TEST_CLONE_IDS = {11, 12}
+# True = EVERY clone may run the harness (the main bot then refuses, as with TEST_CLONE_IDS). TEST_CLONE_IDS is ignored while this is on.
+# It still only works in the test servers, for the owner, one run per server at a time.
+TEST_ALL_CLONES = True
 # How often the owner server's auto-enabled autopost fires, in hours.
 # Hardcoded (was OWNER_BROADCAST_INTERVAL_HOURS env var) — tuning constant.
 OWNER_BROADCAST_INTERVAL_HOURS = 6

@@ -592,7 +592,7 @@ class TestHarnessCog(commands.Cog):
             return await _say(interaction, "A bot chat is already running here.")
         busy.add(gid)
         try:
-            peers = set(await db.get_harness_peer_ids(th.test_clone_ids()))
+            peers = set(await db.get_harness_peer_ids(th.test_clone_ids(), all_clones=th.all_clones()))
             expect_chain = member.id in peers
             if not handler_gate(interaction):
                 return await _say(interaction, REFUSAL)

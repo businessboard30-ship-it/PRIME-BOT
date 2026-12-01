@@ -26,5 +26,6 @@ def _catch_open_to_all_servers_in_tests(monkeypatch):
     restriction off; tests/unit/test_catch_support_only.py turns it back on explicitly."""
     import config
 
+    monkeypatch.setattr(config, "TEST_ALL_CLONES", False, raising=False)   # harness tests set it themselves when they need it
     monkeypatch.setenv("CATCH_SUPPORT_SERVER_ONLY", "0")
     monkeypatch.setattr(config, "CATCH_SUPPORT_SERVER_ONLY", False, raising=False)
