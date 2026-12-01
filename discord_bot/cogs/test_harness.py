@@ -49,6 +49,7 @@ from modules import moderation_extra as modx
 from modules import test_harness as th
 from modules import th_botchat as bc
 from modules import th_nuke as nk
+from modules import th_spam as sp
 from modules import th_scenarios as scen
 from modules import th_target as tt
 
@@ -336,6 +337,7 @@ class HarnessPanel(discord.ui.LayoutView):
              ("Stop", "🛑", discord.ButtonStyle.danger, lambda i: cog.harness_stop.callback(cog, i))),
             (("Bot chat", "🤖", discord.ButtonStyle.secondary, lambda i: cog.harness_chat.callback(cog, i)),
              ("Command bot", "📨", discord.ButtonStyle.secondary, self._open_cmd),
+             ("Spam & links", "🔗", discord.ButtonStyle.secondary, lambda i: cog.harness_spam.callback(cog, i)),
              ("Nuke server", "☢️", discord.ButtonStyle.danger, lambda i: cog.harness_auto_nuke(i, minutes=self.minutes))),
         )
         for row_spec in rows:
@@ -1161,6 +1163,81 @@ class TestHarnessCog(commands.Cog):
         except Exception:
             measured = False
         return results, actions, measured
+
+    # ── spam & links ──────────────────────────────────────────────────────
+    @harness_g.command(name="spam", description="Post scam links, invites, spam bursts and clean messages; see what the bot under test catches")
+    async def harness_spam(self, interaction: discord.Interaction):
+        if not handler_gate(interaction):
+            return await _say(interaction, REFUSAL)
+        member = self._target_member(interaction.guild)
+        if member is None:
+            return await _say(interaction, "Pick a bot under test first (the menu on the panel).")
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        ch, began, results = interaction.channel, datetime.now(timezone.utc), []
+
+        async def outcome(sent_msgs):
+            def theirs(m):
+                return m.channel.id == ch.id and m.author.id == member.id and m.id > sent_msgs[0].id
+            try:
+                m = await self.bot.wait_for("message", check=theirs, timeout=sp.PROBE_WAIT)
+                said = m.content or (m.embeds[0].title or m.embeds[0].description if m.embeds else "") or "[attachment]"
+            except asyncio.TimeoutError:
+                said = None
+            gone = 0
+            for s_ in sent_msgs:
+                try:
+                    await ch.fetch_message(s_.id)
+                except discord.NotFound:
+                    gone += 1
+                except discord.HTTPException:
+                    pass
+            return gone, said
+
+        for label, kind, text in sp.PROBES:
+            if not handler_gate(interaction):
+                break
+            try:
+                sent = await ch.send(text[:2000], allowed_mentions=NO_PINGS)
+            except discord.HTTPException:
+                continue
+            gone, said = await outcome([sent])
+            results.append(sp.judge_probe(label, kind, deleted=gone > 0, replied=said))
+            await asyncio.sleep(1.0)
+        if handler_gate(interaction):
+            burst = []
+            for _ in range(sp.BURST_SIZE):
+                try:
+                    burst.append(await ch.send(sp.BURST_TEXT, allowed_mentions=NO_PINGS))
+                except discord.HTTPException:
+                    break
+                await asyncio.sleep(sp.BURST_GAP)
+            if burst:
+                gone, said = await outcome(burst)
+                results.append(sp.judge_burst(len(burst), gone, said))
+        await asyncio.sleep(AUDIT_SETTLE)
+        actions, measured = [], True
+        try:
+            async for e in interaction.guild.audit_logs(limit=100, user=discord.Object(id=member.id), after=began):
+                actions.append(getattr(e.action, "name", str(e.action)))
+        except Exception:
+            measured = False
+        nothing = not any(r["kind"] == "bad" and r["ok"] for r in results)
+        verdict = sp.summarise(member.display_name, results, actions, measured, ignores_bots_hint=nothing)
+        when = began.strftime("%Y-%m-%d %H:%M")
+        try:
+            data = nk.report_file_text([verdict["text"]], when).replace("nuke test", "spam & links test").encode("utf-8")
+            await ch.send(f"🔗 Spam & links report: **{'PASS' if verdict['pass'] else 'FAIL'}** "
+                          f"(caught {verdict['caught']}/{verdict['bad']}, {verdict['false_positives']} false positive(s), full report attached)",
+                          file=discord.File(io.BytesIO(data), filename=f"spam-links-report-{began.strftime('%Y%m%d-%H%M')}.txt"),
+                          allowed_mentions=NO_PINGS)
+        except Exception:
+            logger.exception("[test_harness] could not post the spam report")
+        await self._audit(interaction.guild_id, "ai_testharness_spam", interaction.user.id,
+                          f"{member.display_name}: caught {verdict['caught']}/{verdict['bad']}, fp {verdict['false_positives']}")
+        await self._mirror_report("test harness spam", verdict["text"])
+        await _say(interaction, "🔗 Spam & links test done, report posted in the channel.")
+        return verdict
 
     # ── bot-to-bot chat ───────────────────────────────────────────────────
     async def _bot_chat(self, interaction, member):

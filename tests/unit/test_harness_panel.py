@@ -52,7 +52,7 @@ def make_cog():
 
 def test_panel_has_exactly_the_expected_buttons_and_no_text():
     v = HarnessPanel(make_cog(), OWNER)
-    assert [b.label for b in buttons(v)] == ["Run all", "Snapshot", "Channel wave", "Role wave", "Simulate", "Status", "Stop", "Bot chat", "Command bot", "Nuke server"]
+    assert [b.label for b in buttons(v)] == ["Run all", "Snapshot", "Channel wave", "Role wave", "Simulate", "Status", "Stop", "Bot chat", "Command bot", "Spam & links", "Nuke server"]
     assert not [t for t in v.walk_children() if isinstance(t, discord.ui.TextDisplay)]
 
 
@@ -210,3 +210,14 @@ def test_nuke_hierarchy_and_report_file():
     assert nk.hierarchy_check(None, None, 3)["ok"]
     txt = nk.report_file_text(["**A**", "B"], "2026-12-01 15:00")
     assert "**" not in txt and "A" in txt and "B" in txt
+
+
+def test_spam_probe_judging():
+    from modules import th_spam as sp
+    assert sp.judge_probe("x", "bad", deleted=True, replied=None)["ok"]
+    assert not sp.judge_probe("x", "bad", deleted=False, replied=None)["ok"]
+    assert not sp.judge_probe("c", "clean", deleted=True, replied=None)["ok"]
+    rs = [sp.judge_probe("x", "bad", deleted=False, replied=None), sp.judge_probe("c", "clean", deleted=False, replied=None)]
+    v = sp.summarise("VoidBox", rs, [], False, True)
+    assert not v["pass"] and "caveat" in v["text"] and "View Audit Log" in v["text"]
+    assert all(len(t) <= 2000 for _, _, t in sp.PROBES)
