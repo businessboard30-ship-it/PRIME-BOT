@@ -15542,6 +15542,21 @@ class Database:
                     recipient_id
                 )
 
+    async def get_stuck_owner_broadcasts(self, minutes: int = 15) -> List[Dict]:
+        """Pending broadcasts older than `minutes` with no recipient attempted in the last `minutes`
+        (the cron sender isn't running, the token/secret is wrong, etc.)."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT b.* FROM discord_owner_broadcasts b
+                WHERE b.status = 'pending' AND b.created_at < NOW() - make_interval(mins => $1)
+                  AND NOT EXISTS (SELECT 1 FROM discord_owner_broadcast_recipients r
+                                  WHERE r.broadcast_id = b.id AND r.sent_at > NOW() - make_interval(mins => $1))
+                ORDER BY b.id
+                """, minutes)
+            return [dict(r) for r in rows]
+
     async def get_owner_broadcast_failures(self, broadcast_id: int) -> List[Dict]:
         """Failed recipient rows of one broadcast (for the owner's problem alert)."""
         pool = await get_pool()

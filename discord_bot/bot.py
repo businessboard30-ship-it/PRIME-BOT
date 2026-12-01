@@ -348,6 +348,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.verification")
         await self.load_extension("discord_bot.cogs.giveaways")
         await self.load_extension("discord_bot.cogs.christmas")
+        await self.load_extension("discord_bot.cogs.broadcast_watchdog")
         await self.load_extension("discord_bot.cogs.referral_giveaway_post")
         await self.load_extension("discord_bot.cogs.schedule")
         # admin MUST load before welcome/bump/feedback/clone_admin/lookup: they
