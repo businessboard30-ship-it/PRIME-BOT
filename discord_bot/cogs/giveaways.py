@@ -56,7 +56,7 @@ def _clone_id_of(interaction: discord.Interaction):
 
 
 def _giveaway_embed(prize: str, winner_count: int, ends_at: datetime, host: discord.abc.User, entrant_count: int,
-                     ended: bool = False, role_requirement_id: int = None) -> discord.Embed:
+                     ended: bool = False, role_requirement_id: int = None, color=None) -> discord.Embed:
     requirement_line = f"**Requires role:** <@&{role_requirement_id}>\n" if role_requirement_id else ""
     embed = discord.Embed(
         title=f"🎉 Giveaway: {prize}",
@@ -67,7 +67,7 @@ def _giveaway_embed(prize: str, winner_count: int, ends_at: datetime, host: disc
             f"**Ends:** <t:{int(ends_at.timestamp())}:R>\n"
             f"**Entries:** {entrant_count}"
         ),
-        color=discord.Color.gold() if not ended else discord.Color.dark_grey(),
+        color=(color or discord.Color.gold()) if not ended else discord.Color.dark_grey(),
     )
     embed.set_footer(text=f"Hosted by {host.display_name}")
     return embed
