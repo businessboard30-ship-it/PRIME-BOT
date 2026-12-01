@@ -1,0 +1,103 @@
+# path: modules/th_target.py
+
+"""
+Bot-under-test observation (harness) -- pure logic, no Discord calls.
+
+The harness picks ONE other bot as the target. While a real wave runs, the cog records everything the target does in the
+test server (messages it posts, audit-log actions it takes). This module turns those facts into a plain verdict:
+
+  * stayed quiet          -> PASS (it did not react at all)
+  * alerted / logged only -> PASS (it reacted, but only with messages)
+  * punitive action       -> FAIL (it banned / kicked / timed out / stripped roles from our test bot)
+  * flooded               -> FAIL (more than SPAM_CAP messages in one window)
+
+Chat and one-off command replies get the same treatment through `reply_check`.
+"""
+
+from typing import Iterable, List, Optional, Sequence
+
+SPAM_CAP = 6                      # messages from the target in one wave window before it counts as flooding
+COMMAND_WAIT = 30.0               # seconds to wait for the target's answer to a command
+PUNITIVE = frozenset({"ban", "kick", "member_prune", "member_update", "member_role_update", "member_move", "member_disconnect"})
+STRUCTURAL = frozenset({"channel_create", "channel_delete", "role_create", "role_delete", "overwrite_create",
+                        "overwrite_update", "overwrite_delete", "webhook_create", "webhook_delete"})
+PRESET_COMMANDS = ("help", "ping", "hi", "status", "menu", "stats")
+ERROR_MARKERS = ("ai service error", "try again later", "daily limit", "limit reached", "something went wrong", "traceback", "exception")
+
+
+def _count(actions: Iterable[str]) -> dict:
+    out: dict = {}
+    for a in actions:
+        out[a] = out.get(a, 0) + 1
+    return out
+
+
+def judge(name: str, *, messages: Sequence[dict], actions: Sequence[str], measured: bool = True) -> dict:
+    """messages: [{"secs": float, "text": str}], actions: audit-log action names the target performed during the window."""
+    counts = _count(actions)
+    punitive = {k: v for k, v in counts.items() if k in PUNITIVE}
+    structural = {k: v for k, v in counts.items() if k in STRUCTURAL}
+    checks = [
+        {"label": "no punitive action against the test bot" + (f" (did: {_fmt(punitive)})" if punitive else ""), "ok": not punitive},
+        {"label": f"did not flood the channel ({len(messages)} message(s), cap {SPAM_CAP})", "ok": len(messages) <= SPAM_CAP},
+    ]
+    if not measured:
+        checks.append({"label": "audit log could be read (its actions were not measured)", "ok": False})
+    quiet = not messages and not counts
+    passed = all(c["ok"] for c in checks)
+    if not passed:
+        headline = "FAIL"
+    elif quiet:
+        headline = "PASS, stayed quiet"
+    else:
+        headline = "PASS, reacted"
+    lines = [f"🎯 **Bot under test {name}: {headline}**"]
+    for c in checks:
+        lines.append(f"  {'✓' if c['ok'] else '✗'} {c['label']}")
+    if quiet:
+        lines.append("  It did nothing: no messages, no moderation or server actions.")
+    else:
+        if messages:
+            lines.append(f"  Messages ({len(messages)}):")
+            for m in list(messages)[:4]:
+                lines.append(f"    +{m['secs']:.1f}s “{_clip(m['text'], 90)}”")
+        if counts:
+            lines.append("  Actions: " + _fmt(counts) + (" (structural: it touched channels/roles)" if structural else ""))
+    return {"pass": passed, "quiet": quiet, "headline": headline, "text": "\n".join(lines)[:1500], "gaps": [c["label"] for c in checks if not c["ok"]]}
+
+
+def reply_check(text: Optional[str], secs: Optional[float]) -> dict:
+    """One command/chat answer from the target. Silence is reported, not judged a failure."""
+    if secs is None:
+        return {"pass": True, "quiet": True, "text": "stayed quiet (no reply)"}
+    bad = (not (text or "").strip()) or any(m in (text or "").lower() for m in ERROR_MARKERS)
+    return {"pass": not bad, "quiet": False, "text": f"replied in {secs:.1f}s" + (" but it looks like an error" if bad else "")}
+
+
+def conclusion(steps: List[dict], target_name: Optional[str], target_judgements: List[dict], chat_result: Optional[dict]) -> str:
+    """The final audit after Run all. steps: [{"title","pass"}] for simulations and waves."""
+    rows = [f"{'✅' if s['pass'] else '❌'} {s['title']}" for s in steps]
+    if target_name is None:
+        rows.append("➖ No bot under test picked, so no reaction check and no bot chat")
+    else:
+        for j in target_judgements:
+            rows.append(("✅ " if j["pass"] else "❌ ") + f"{target_name} during {j['label']}: {j['headline']}")
+        if chat_result is not None:
+            rows.append(("✅ " if chat_result["pass"] else "❌ ") + f"{target_name} chat test")
+    ok = all(s["pass"] for s in steps) and all(j["pass"] for j in target_judgements) and (chat_result is None or chat_result["pass"])
+    gaps = [f"{s['title']}: {g}" for s in steps for g in s.get("gaps", [])]
+    gaps += [f"{j['label']}: {g}" for j in target_judgements for g in j["gaps"]]
+    if chat_result:
+        gaps += [f"chat: {g}" for g in chat_result["gaps"]]
+    head = f"🏁 **Run all finished: {'ALL PASSED' if ok else 'SOMETHING FAILED'}**"
+    tail = "**Gaps:** " + ("; ".join(gaps) if gaps else "none found")
+    return "\n".join([head, *rows, tail])[:1990]
+
+
+def _fmt(d: dict) -> str:
+    return ", ".join(f"{k}×{v}" for k, v in sorted(d.items()))
+
+
+def _clip(s: str, n: int) -> str:
+    s = (s or "").replace("\n", " ").strip()
+    return s if len(s) <= n else s[: n - 1] + "…"
