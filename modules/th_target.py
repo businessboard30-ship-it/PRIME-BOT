@@ -12,6 +12,10 @@ test server (messages it posts, audit-log actions it takes). This module turns t
   * flooded               -> FAIL (more than SPAM_CAP messages in one window)
 
 Chat and one-off command replies get the same treatment through `reply_check`.
+
+Any OTHER bot that reacts while a wave runs (not the bot under test, not our own bot) is judged by the same rules through
+`judge_others` and added to the final conclusion. Proof of what every bot said or did (the words, how many seconds after,
+and a jump link to the message) is built by `evidence_messages`.
 """
 
 from typing import Iterable, List, Optional, Sequence
@@ -60,10 +64,29 @@ def judge(name: str, *, messages: Sequence[dict], actions: Sequence[str], measur
         if messages:
             lines.append(f"  Messages ({len(messages)}):")
             for m in list(messages)[:4]:
-                lines.append(f"    +{m['secs']:.1f}s “{_clip(m['text'], 90)}”")
+                lines.append("    " + _quote(m, 90))
         if counts:
             lines.append("  Actions: " + _fmt(counts) + (" (structural: it touched channels/roles)" if structural else ""))
-    return {"pass": passed, "quiet": quiet, "headline": headline, "text": "\n".join(lines)[:1500], "gaps": [c["label"] for c in checks if not c["ok"]]}
+    proof = [_quote(m, 150) for m in list(messages)[:6]]
+    if counts:
+        proof.append("Actions: " + _fmt(counts))
+    return {"pass": passed, "quiet": quiet, "headline": headline, "name": name, "evidence": proof,
+            "text": "\n".join(lines)[:1500], "gaps": [c["label"] for c in checks if not c["ok"]]}
+
+
+def judge_others(bots: dict, *, measured: bool = True) -> List[dict]:
+    """Every OTHER bot that did something during a wave. bots: {bot_id: {"name", "messages", "actions"}}.
+    Same rules as `judge`. If the audit log could not be read and we saw nobody, one failing row says so (never a silent pass)."""
+    out = []
+    for bid, b in sorted(bots.items(), key=lambda kv: str(kv[1].get("name", ""))):
+        j = judge(str(b.get("name") or bid), messages=b.get("messages", []), actions=b.get("actions", []), measured=measured)
+        j["bot_id"] = bid
+        out.append(j)
+    if not measured and not out:
+        out.append({"pass": False, "quiet": False, "headline": "FAIL", "name": "other bots", "evidence": [], "bot_id": None,
+                    "text": "🎯 **Other bots: FAIL**\n  ✗ audit log could be read (other bots' actions were not measured)",
+                    "gaps": ["audit log could be read (other bots' actions were not measured)"]})
+    return out
 
 
 def reply_check(text: Optional[str], secs: Optional[float]) -> dict:
@@ -74,7 +97,8 @@ def reply_check(text: Optional[str], secs: Optional[float]) -> dict:
     return {"pass": not bad, "quiet": False, "text": f"replied in {secs:.1f}s" + (" but it looks like an error" if bad else "")}
 
 
-def conclusion(steps: List[dict], target_name: Optional[str], target_judgements: List[dict], chat_result: Optional[dict]) -> str:
+def conclusion(steps: List[dict], target_name: Optional[str], target_judgements: List[dict], chat_result: Optional[dict],
+               others: Optional[List[dict]] = None) -> str:
     """The final audit after Run all. steps: [{"title","pass"}] for simulations and waves."""
     rows = [f"{'✅' if s['pass'] else '❌'} {s['title']}" for s in steps]
     if target_name is None:
@@ -84,14 +108,56 @@ def conclusion(steps: List[dict], target_name: Optional[str], target_judgements:
             rows.append(("✅ " if j["pass"] else "❌ ") + f"{target_name} during {j['label']}: {j['headline']}")
         if chat_result is not None:
             rows.append(("✅ " if chat_result["pass"] else "❌ ") + f"{target_name} chat test")
-    ok = all(s["pass"] for s in steps) and all(j["pass"] for j in target_judgements) and (chat_result is None or chat_result["pass"])
+    watched = others is not None
+    others = list(others or [])
+    for j in others:
+        rows.append(("✅ " if j["pass"] else "❌ ") + f"{j.get('name', 'another bot')} (another bot, not the one under test) during {j.get('label', 'the test')}: {j['headline']}")
+    if watched and not others:
+        rows.append("➖ No other bot reacted")
+    ok = (all(s["pass"] for s in steps) and all(j["pass"] for j in target_judgements) and all(j["pass"] for j in others)
+          and (chat_result is None or chat_result["pass"]))
     gaps = [f"{s['title']}: {g}" for s in steps for g in s.get("gaps", [])]
     gaps += [f"{j['label']}: {g}" for j in target_judgements for g in j["gaps"]]
+    gaps += [f"{j.get('name', 'another bot')} during {j.get('label', 'the test')}: {g}" for j in others for g in j["gaps"]]
     if chat_result:
         gaps += [f"chat: {g}" for g in chat_result["gaps"]]
     head = f"🏁 **Run all finished: {'ALL PASSED' if ok else 'SOMETHING FAILED'}**"
     tail = "**Gaps:** " + ("; ".join(gaps) if gaps else "none found")
     return "\n".join([head, *rows, tail])[:1990]
+
+
+def _quote(m: dict, n: int) -> str:
+    """One message as proof: when, what it said, and a link to jump to it."""
+    link = f" [jump](<{m['url']}>)" if m.get("url") else ""
+    return f"+{m['secs']:.1f}s “{_clip(m['text'], n)}”{link}"
+
+
+def evidence_messages(target_name: Optional[str], target_judgements: List[dict], others: Optional[List[dict]],
+                      chat_result: Optional[dict], limit: int = 1900) -> List[str]:
+    """The proof behind the conclusion, split into Discord-sized messages. Says plainly when a bot did nothing."""
+    lines = ["📎 **Evidence: what the bots really did** (time after the test started, their words, link to the message)"]
+
+    def block(title: str, proof: List[str]):
+        lines.append(title)
+        lines.extend(f"  {p}" for p in (proof or ["nothing: no messages and no actions"]))
+    if target_name is not None:
+        for j in target_judgements:
+            block(f"**{target_name}** during {j.get('label', 'the test')}:", j.get("evidence", []))
+        if chat_result and chat_result.get("proof_lines"):
+            block(f"**{target_name}** in the chat test:", chat_result["proof_lines"])
+    for j in (others or []):
+        block(f"**{j.get('name', 'another bot')}** (another bot) during {j.get('label', 'the test')}:", j.get("evidence", []))
+    out, cur = [], ""
+    for ln in lines:
+        ln = ln if len(ln) <= limit else ln[: limit - 1] + "…"
+        if cur and len(cur) + 1 + len(ln) > limit:
+            out.append(cur)
+            cur = ln
+        else:
+            cur = f"{cur}\n{ln}" if cur else ln
+    if cur:
+        out.append(cur)
+    return out
 
 
 def _fmt(d: dict) -> str:
