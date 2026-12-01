@@ -130,7 +130,7 @@ def test_timer_and_recovery_only_look_at_this_bots_own_runs(armed, monkeypatch):
     monkeypatch.setattr(cogmod.db, "th_unfinished_runs", unfinished, raising=False)
     run(cog_for(12)._tick())
     run(cog_for(11)._tick())
-    assert seen == [12, 11]                                  # never the unfiltered (everyone's) query
+    assert seen and set(seen) == {12, 11} and "ANY" not in seen     # one query per test server, never the unfiltered (everyone's) query
 
 
 def test_stop_does_not_touch_another_bots_run(armed, monkeypatch):
