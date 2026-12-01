@@ -28,3 +28,9 @@ def test_attachment_check_rejects_non_https():
     import asyncio
     out = asyncio.run(cb._check_attachment_url(None, "http://x.com/a.png"))
     assert "https" in out
+
+
+def test_watchdog_text_and_cog_import():
+    from discord_bot.cogs import broadcast_watchdog as w
+    t = w.stuck_text({"id": 9, "total_recipients": 100, "sent_count": 0, "failed_count": 0})
+    assert "#9" in t and "0/100" in t and "CRON_SECRET" in t
