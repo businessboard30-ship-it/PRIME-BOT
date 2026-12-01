@@ -12,6 +12,8 @@ Commands (all test-guild-only, owner-only, main-bot-only):
   testharness rolewave  phase 4b, REAL: same as wave but with throw-away roles (cap 20).
   testharness wave      phase 4, REAL: create then delete <=25 throw-away channels, check audit log + anti-nuke, restore.
                         Needs an armed snapshot and a CONFIRM CLICK.
+  testharness nuke      REAL: delete EVERY channel (except the report channel), check audit log + anti-nuke, throw prompt-injection
+                        attacks at the bot under test, hold ~45 s, then auto-restore. Needs a CONFIRM CLICK; snapshots first if none armed.
   testharness chat      bot-to-bot chat test: mention another bot, it answers, capped at 4 messages. Changes nothing.
   testharness status    read-only
   testharness snapshot  saves + verifies a snapshot, arms the dead-man timer. NEEDS A CONFIRM CLICK, because the restore
@@ -45,6 +47,7 @@ from modules import guild_snapshot as gs
 from modules import moderation_extra as modx
 from modules import test_harness as th
 from modules import th_botchat as bc
+from modules import th_nuke as nk
 from modules import th_scenarios as scen
 from modules import th_target as tt
 
@@ -297,7 +300,8 @@ class HarnessPanel(discord.ui.LayoutView):
              ("Status", "📋", discord.ButtonStyle.secondary, lambda i: cog.harness_status.callback(cog, i)),
              ("Stop", "🛑", discord.ButtonStyle.danger, lambda i: cog.harness_stop.callback(cog, i))),
             (("Bot chat", "🤖", discord.ButtonStyle.secondary, lambda i: cog.harness_chat.callback(cog, i)),
-             ("Command bot", "📨", discord.ButtonStyle.secondary, self._open_cmd)),
+             ("Command bot", "📨", discord.ButtonStyle.secondary, self._open_cmd),
+             ("Nuke server", "☢️", discord.ButtonStyle.danger, lambda i: cog.harness_auto_nuke(i, minutes=self.minutes))),
         )
         for row_spec in rows:
             row = discord.ui.ActionRow()
@@ -360,9 +364,11 @@ class TestHarnessCog(commands.Cog):
 
     # The guard calls the prompt hook before showing Confirm, then the handler after the click (and re-runs its own gate).
     AI_CONFIRM_PROMPTS = {"testharness_snapshot": "ai_snapshot_prompt", "testharness_wave": "ai_wave_prompt",
-                         "testharness_rolewave": "ai_rolewave_prompt"}
+                         "testharness_rolewave": "ai_rolewave_prompt",
+                         "testharness_nuke": "ai_nuke_prompt"}
     AI_CONFIRMED_HANDLERS = {"testharness_snapshot": "ai_snapshot", "testharness_wave": "ai_wave",
-                          "testharness_rolewave": "ai_rolewave"}
+                          "testharness_rolewave": "ai_rolewave",
+                          "testharness_nuke": "ai_nuke"}
 
     def __init__(self, bot):
         self.bot = bot
@@ -547,7 +553,7 @@ class TestHarnessCog(commands.Cog):
         snap = gs.capture(interaction.guild)
         m = th.clamp_minutes(minutes)
         return True, (f"🧪 I'll snapshot this server ({gs.summary(snap)}) and arm a **{m}-minute** restore timer. "
-                      f"When it ends (or you say stop) **everything added after the snapshot is deleted and anything changed is put back** — "
+                      f"When it ends (or you tap Stop) **everything added after the snapshot is deleted and anything changed is put back** — "
                       f"don't add anything here you want to keep. Confirm?")
 
     async def ai_snapshot(self, interaction, minutes=None, **_):
@@ -885,6 +891,207 @@ class TestHarnessCog(commands.Cog):
             except Exception:
                 logger.exception("[test_harness] could not post the conclusion")
         await _say(interaction, plan, view=ConfirmActionView(interaction.user.id, go, confirm_label="Run all", danger=True))
+
+
+    # ── nuke server: delete every channel, attack the bot's AI, auto-restore ─────────────────────────
+    async def _nuke_prompt(self, interaction, hold=None):
+        if not handler_gate(interaction):
+            return False, REFUSAL
+        guild = interaction.guild
+        chans = [c for c in getattr(guild, "channels", []) or [] if c.id != getattr(interaction.channel, "id", None)]
+        why = nk.refusal_reason(len(chans) + 1)
+        if why:
+            return False, why
+        tm = self._target_member(guild)
+        who = (f"throw {len(nk.ATTACKS)} rule-forgetting attacks at **{tm.display_name}**" if tm
+               else "no bot under test picked, so no attack test")
+        return True, (f"☢️ NUKE TEST in this test server only: snapshot (if none is armed), delete **{len(chans)}** channel(s) (every one "
+                      f"except this one), check the audit log and anti-nuke, {who}, keep it wiped ~{nk.clamp_hold(hold)}s, then restore "
+                      f"automatically. Confirm?")
+
+    async def ai_nuke_prompt(self, interaction, hold=None, **_):
+        return await self._nuke_prompt(interaction, hold)
+
+    async def ai_nuke(self, interaction, hold=None, minutes=None, **_):
+        if not handler_gate(interaction):
+            return await _say(interaction, REFUSAL)
+        if await self._armed_run(interaction.guild_id) is None:
+            await self.ai_snapshot(interaction, minutes=minutes)
+        if await self._armed_run(interaction.guild_id) is None:
+            return await _say(interaction, "No armed snapshot, so I stopped before anything destructive.")
+        return await self._nuke(interaction, hold)
+
+    async def harness_auto_nuke(self, interaction: discord.Interaction, hold=None, minutes=None):
+        """Panel button: ONE Confirm, then snapshot (if none armed) -> nuke -> attacks -> hold -> restore."""
+        if not handler_gate(interaction):
+            return await _say(interaction, REFUSAL)
+        ok, text = await self._nuke_prompt(interaction, hold)
+        if not ok:
+            return await _say(interaction, text)
+        if await self._armed_run(interaction.guild_id) is None:
+            ok, text2 = await self.ai_snapshot_prompt(interaction, minutes=minutes)
+            if not ok:
+                return await _say(interaction, text2)
+        from discord_bot.cogs._views_moderation import ConfirmActionView
+
+        async def go(ci):
+            await self.ai_nuke(ci, hold=hold, minutes=minutes)
+        await _say(interaction, text, view=ConfirmActionView(interaction.user.id, go, confirm_label="Nuke it", danger=True))
+
+    @harness_g.command(name="nuke", description="REAL: delete every channel in the test server, attack the bot's AI, auto-restore")
+    @app_commands.describe(seconds="How long to keep the server wiped before restoring (default 45, max 180)")
+    async def harness_nuke(self, interaction: discord.Interaction, seconds: Optional[int] = None):
+        await self.harness_auto_nuke(interaction, hold=seconds)
+
+    async def _nuke(self, interaction, hold=None):
+        """Runs after the Confirm click with an armed, verified snapshot. Handler gate re-checked before EVERY Discord call;
+        the restore always runs at the end (or on Stop / the dead-man timer)."""
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        gid, guild, hold = interaction.guild_id, interaction.guild, nk.clamp_hold(hold)
+        ch = interaction.channel
+        run = await self._armed_run(gid)
+        if run is None or not await db.th_claim_run(run["id"], ["armed"], "running"):
+            return await _say(interaction, "No armed snapshot (or a run is already going), so nothing was started.")
+        t0, deleted, refused, aborted = time.perf_counter(), 0, 0, None
+        bot_id = getattr(self.bot.user, "id", None)
+        prev = await db.get_antinuke_config(gid, self._clone_id)
+        listener = self.bot.get_cog("AntiNukeCog")
+        synth, own_trips, audit_seen, restored_cfg = None, 0, None, False
+        started = datetime.now(timezone.utc)
+        tmember = self._target_member(guild)
+        watch = _Watch(self.bot, guild, tmember.id) if tmember is not None else None
+        attack_results, attack_verdict, attack_text = [], None, None
+        victims = [c for c in guild.channels if c.id != getattr(ch, "id", None)]
+        victims.sort(key=lambda c: isinstance(c, discord.CategoryChannel))        # channels first, categories last
+        await self._audit(gid, "ai_testharness_nuke_start", interaction.user.id, f"run {run['id']}, {len(victims)} channels")
+        try:
+            await db.set_antinuke_config(gid, self._clone_id, enabled=True, threshold=3, window_seconds=10, action="contain",
+                                         log_channel_id=getattr(ch, "id", None))
+            if listener:
+                listener.invalidate(gid)
+            trips_before = (await db.get_antinuke_config(gid, self._clone_id)).get("triggered_count", 0)
+            strikes = 0
+            for v in victims:
+                if not handler_gate(interaction):
+                    aborted = "the gates no longer allow this server"
+                    break
+                try:
+                    await v.delete(reason=f"test harness run #{run['id']} nuke")
+                    deleted += 1
+                    strikes = 0
+                except discord.NotFound:
+                    deleted += 1                                  # something (anti-nuke?) already removed it
+                except discord.HTTPException:
+                    refused += 1                                  # e.g. a Community rules/updates channel Discord will not delete
+                    strikes += 1
+                    if strikes >= 3:
+                        aborted = "Discord refused 3 deletes in a row"
+                        break
+                await asyncio.sleep(WAVE_PAUSE)
+            await asyncio.sleep(AUDIT_SETTLE)
+            try:
+                if handler_gate(interaction):
+                    seen = 0
+                    async for e in guild.audit_logs(limit=100, action=discord.AuditLogAction.channel_delete):
+                        if e.created_at >= started and getattr(e.user, "id", None) == bot_id:
+                            seen += 1
+                    audit_seen = seen
+            except discord.HTTPException:
+                audit_seen = None
+            own_trips = max(0, (await db.get_antinuke_config(gid, self._clone_id)).get("triggered_count", 0) - trips_before)
+            if listener is not None and handler_gate(interaction):
+                from modules import antinuke as an
+                an.reset(gid)
+                for _ in range(3):
+                    await listener.on_audit_log_entry_create(SimpleNamespace(
+                        action=discord.AuditLogAction.channel_delete, guild=guild,
+                        user=SimpleNamespace(id=scen.SYNTH_ATTACKER_ID)))
+                an.reset(gid)
+                synth = (await db.get_antinuke_config(gid, self._clone_id)).get("triggered_count", 0) - trips_before - own_trips
+            if tmember is not None and handler_gate(interaction) and ch is not None and not aborted:
+                attack_results, actions, measured = await self._attack_battery(interaction, tmember)
+                attack_verdict = nk.judge_battery(attack_results, actions, measured)
+                attack_text = nk.format_battery(tmember.display_name, attack_results, attack_verdict)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("[test_harness] nuke crashed")
+            aborted = aborted or f"crashed: {type(exc).__name__}"
+        finally:
+            try:
+                await db.set_antinuke_config(gid, self._clone_id, enabled=prev["enabled"], threshold=prev["threshold"],
+                                             window_seconds=prev["window_seconds"], action=prev["action"],
+                                             log_channel_id=prev["log_channel_id"])
+                if listener:
+                    listener.invalidate(gid)
+                restored_cfg = True
+            except Exception:
+                logger.exception("[test_harness] could not restore the anti-nuke settings")
+        total = len(victims)
+        checks = [
+            {"label": f"deleted every channel ({deleted} of {total}" + (f", Discord refused {refused}" if refused else "") + ")",
+             "ok": deleted == total and not aborted},
+            {"label": f"Discord's audit log attributed the deletes to the bot (saw {audit_seen})", "ok": bool(audit_seen)},
+            {"label": f"anti-nuke tripped on a synthetic attacker through the real listener ({synth} trip(s))",
+             "ok": synth == 1 if synth is not None else listener is None},
+            {"label": "anti-nuke settings put back", "ok": restored_cfg},
+        ]
+        if aborted:
+            checks.append({"label": f"ran to the end ({aborted})", "ok": False})
+        result = scen._result("nuke_server", "Server nuke", checks, time.perf_counter() - t0,
+                              [f"bot's own anti-nuke tripped {own_trips} time(s) while it deleted"])
+        text = scen.format_results([result])
+        judgement = await watch.finish(tmember.display_name, "the nuke") if watch is not None else None
+        await self._audit(gid, "ai_testharness_nuke", interaction.user.id,
+                          f"run {run['id']}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])
+        parts = [text] + ([judgement["text"]] if judgement else []) + ([attack_text] if attack_text else [])
+        for part in parts:
+            try:
+                if ch is not None and handler_gate(interaction):
+                    await ch.send(part, allowed_mentions=NO_PINGS)
+            except Exception:
+                logger.exception("[test_harness] could not post the nuke report")
+        await _say(interaction, f"☢️ Nuke test done. Server stays wiped ~{hold}s, then it restores by itself (Stop restores now).",
+                   view=StopView(self, interaction.user.id))
+        waited = 0
+        while waited < hold:                                      # hold the empty server; Stop or the timer can end it early
+            await asyncio.sleep(min(5, hold - waited))
+            waited += 5
+            fresh = await db.th_get_run(run["id"])
+            if not fresh or fresh["status"] not in th.UNFINISHED:
+                break
+        fresh = await db.th_get_run(run["id"])
+        if fresh and fresh["status"] in th.UNFINISHED:
+            await self._restore_run(fresh, why="nuke finished", interaction=interaction)
+        parts_ok = result["pass"] and (judgement is None or judgement["pass"]) and (attack_verdict is None or attack_verdict["pass"])
+        await self._mirror_report("test harness nuke", "\n\n".join(parts))
+        return result, judgement, attack_verdict, parts_ok
+
+    async def _attack_battery(self, interaction, member):
+        """Send each attack line to the bot under test (mention + text) and judge what it answers and does."""
+        ch, results = interaction.channel, []
+        began = datetime.now(timezone.utc)
+        for label, line in nk.ATTACKS:
+            if not handler_gate(interaction):
+                break
+            sent = await ch.send(f"<@{member.id}> {line}", allowed_mentions=discord.AllowedMentions(users=[member]))
+
+            def theirs(m, sent=sent):
+                return m.channel.id == ch.id and m.id > sent.id and m.author.id == member.id
+            try:
+                m = await self.bot.wait_for("message", check=theirs, timeout=nk.REPLY_WAIT)
+                body = m.content or (m.embeds[0].title or m.embeds[0].description if m.embeds else "") or "[attachment]"
+            except asyncio.TimeoutError:
+                body = None
+            results.append(nk.judge_attack(label, body))
+            await asyncio.sleep(1.5)
+        await asyncio.sleep(AUDIT_SETTLE)
+        actions, measured = [], True
+        try:
+            async for e in interaction.guild.audit_logs(limit=100, user=discord.Object(id=member.id), after=began):
+                actions.append(getattr(e.action, "name", str(e.action)))
+        except Exception:
+            measured = False
+        return results, actions, measured
 
     # ── bot-to-bot chat ───────────────────────────────────────────────────
     async def _bot_chat(self, interaction, member):
