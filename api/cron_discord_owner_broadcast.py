@@ -33,6 +33,7 @@ import aiohttp
 
 from config import CRON_SECRET, DISCORD_BOT_TOKEN, DISCORD_OWNER_BRAND_NAME, DISCORD_OWNER_BROADCAST_IDS
 from database import db
+from api.cron_error_alerts import notify_owner_error
 from utils.crypto import secret_manager
 
 logger = logging.getLogger(__name__)
@@ -107,9 +108,9 @@ async def _dm_user(session: aiohttp.ClientSession, token: str, user_id: int, con
             headers=headers, json={"recipient_id": user_id}
         ) as resp:
             if resp.status not in (200, 201):
-                body = await resp.text()
+                body = (await resp.text())[:350]
                 logger.debug(f"[cron_discord_owner_broadcast] Couldn't open DM with {user_id}: HTTP {resp.status} {body}")
-                return f"open_dm_failed:{resp.status}"
+                return f"open_dm_failed:{resp.status}:{body}"
             channel = await resp.json()
             channel_id = channel["id"]
 
@@ -143,9 +144,9 @@ async def _dm_user(session: aiohttp.ClientSession, token: str, user_id: int, con
             ) as resp:
                 if resp.status in (200, 201):
                     return None
-                body = await resp.text()
+                body = (await resp.text())[:350]
                 logger.debug(f"[cron_discord_owner_broadcast] Couldn't DM {user_id} (attachment): HTTP {resp.status} {body}")
-                return f"send_failed:{resp.status}"
+                return f"send_failed:{resp.status}:{body}"
 
         async with session.post(
             f"{DISCORD_API_BASE}/channels/{channel_id}/messages",
@@ -153,11 +154,11 @@ async def _dm_user(session: aiohttp.ClientSession, token: str, user_id: int, con
         ) as resp:
             if resp.status in (200, 201):
                 return None
-            body = await resp.text()
+            body = (await resp.text())[:350]
             logger.debug(f"[cron_discord_owner_broadcast] Couldn't DM {user_id}: HTTP {resp.status} {body}")
-            return f"send_failed:{resp.status}"
+            return f"send_failed:{resp.status}:{body}"
     except (aiohttp.ClientError, TimeoutError) as e:
-        return f"network_error:{e}"
+        return f"network_error:{type(e).__name__}:{e}"
 
 
 async def _post_to_channel(session: aiohttp.ClientSession, token: str, channel_id: int, content: str,
@@ -205,9 +206,9 @@ async def _post_to_channel(session: aiohttp.ClientSession, token: str, channel_i
             ) as resp:
                 if resp.status in (200, 201):
                     return None
-                body = await resp.text()
+                body = (await resp.text())[:350]
                 logger.debug(f"[cron_discord_owner_broadcast] Couldn't post to channel {channel_id} (attachment): HTTP {resp.status} {body}")
-                return f"send_failed:{resp.status}"
+                return f"send_failed:{resp.status}:{body}"
 
         async with session.post(
             f"{DISCORD_API_BASE}/channels/{channel_id}/messages",
@@ -215,9 +216,9 @@ async def _post_to_channel(session: aiohttp.ClientSession, token: str, channel_i
         ) as resp:
             if resp.status in (200, 201):
                 return None
-            body = await resp.text()
+            body = (await resp.text())[:350]
             logger.debug(f"[cron_discord_owner_broadcast] Couldn't post to channel {channel_id}: HTTP {resp.status} {body}")
-            return f"send_failed:{resp.status}"
+            return f"send_failed:{resp.status}:{body}"
     except (aiohttp.ClientError, TimeoutError) as e:
         return f"network_error:{e}"
 
@@ -245,7 +246,7 @@ def classify_failures(rows: list) -> dict:
             out["inactive_clones"][r.get("clone_id")] = out["inactive_clones"].get(r.get("clone_id"), 0) + 1
         elif kind == "channel":
             out["channels"].append((r.get("clone_id"), r.get("user_id"), err))
-        elif err in ("open_dm_failed:403", "open_dm_failed:404", "send_failed:403"):
+        elif err.startswith(("open_dm_failed:403", "open_dm_failed:404", "send_failed:403")):
             out["expected"] += 1
         else:
             out["other"][err] = out["other"].get(err, 0) + 1
@@ -430,7 +431,10 @@ class handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
-            logger.error(f"[cron_discord_owner_broadcast] error: {e}")
+            logger.exception("[cron_discord_owner_broadcast] unhandled cron failure")
+            asyncio.run(notify_owner_error("cron_discord_owner_broadcast", e,
+                                           context="The broadcast cron endpoint crashed.",
+                                           dedupe_key="cron_discord_owner_broadcast"))
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
