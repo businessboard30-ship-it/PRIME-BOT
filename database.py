@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "148"
+SCHEMA_VERSION = "149"
 # "146" -> "147" adds discord_leveling_config.leaderboard_last_levelup_at (when someone last levelled up; the daily XP leaderboard post only fires if it is newer than the last post). ADD COLUMN IF NOT EXISTS only.
 # "145" -> "146" adds test_harness_runs.clone_id (which bot owns a run; NULL = the main bot) so two harness bots never touch each other's run. ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "144" -> "145" adds discord_antinuke_config (anti-nuke v1: per-server opt-in, threshold/window/action). CREATE TABLE / CREATE UNIQUE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -3289,6 +3289,42 @@ class Database:
             "ALTER TABLE discord_giveaways ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
         await conn.execute(
             "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
+
+        # Christmas: advent calendar claims + Secret Santa events.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_advent_claims (
+                guild_id BIGINT NOT NULL,
+                clone_id INTEGER,
+                user_id BIGINT NOT NULL,
+                year INTEGER NOT NULL,
+                day INTEGER NOT NULL,
+                claimed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS discord_advent_claims_key "
+            "ON discord_advent_claims (guild_id, (COALESCE(clone_id, -1)), user_id, year, day)")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_secret_santa (
+                id BIGSERIAL PRIMARY KEY,
+                guild_id BIGINT NOT NULL,
+                clone_id INTEGER,
+                channel_id BIGINT NOT NULL,
+                message_id BIGINT,
+                host_id BIGINT NOT NULL,
+                gift_json TEXT,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_secret_santa_members (
+                santa_id BIGINT NOT NULL,
+                user_id BIGINT NOT NULL,
+                giftee_id BIGINT,
+                PRIMARY KEY (santa_id, user_id)
+            )
+        """)
 
         # discord_giveaway_drafts: transient state for the /giveaway setup
         # wizard while it's being filled in — unlike the other five wizards,
