@@ -102,8 +102,15 @@ async def run_due_jobs() -> dict:
                     totals["paused"] += 1
                     continue
                 ok, status, count, stop = await run_job(job, session)
-            except Exception as e:                               # type only: an exception message could carry request data
-                logger.error("[dev jobs] job %s crashed: %s", job["id"], type(e).__name__)
+            except Exception as e:
+                logger.exception("[dev jobs] job %s crashed", job["id"])
+                from api.cron_error_alerts import notify_owner_error
+                await notify_owner_error(
+                    "cron_dev_scheduled",
+                    e,
+                    context=f"Developer scheduled job id={job['id']} kind={job.get('kind', 'unknown')}",
+                    dedupe_key=f"dev_job:{job['id']}",
+                )
                 ok, status, count, stop = False, "crashed", True, False
             totals["ran"] += 1
             if stop:
@@ -143,5 +150,12 @@ class handler(BaseHTTPRequestHandler):
         try:
             self._send(200, {"status": "ok", **asyncio.run(run_due_jobs())})
         except Exception as e:
-            logger.error("[cron_dev_scheduled] error: %s", type(e).__name__)
-            self._send(500, {"status": "error", "message": "internal error"})
+            logger.exception("[cron_dev_scheduled] unhandled cron failure")
+            from api.cron_error_alerts import notify_owner_error
+            asyncio.run(notify_owner_error(
+                "cron_dev_scheduled",
+                e,
+                context="The developer scheduled-jobs cron endpoint crashed.",
+                dedupe_key="cron_dev_scheduled",
+            ))
+            self._send(500, {"status": "error", "message": f"{type(e).__name__}: {e}"})

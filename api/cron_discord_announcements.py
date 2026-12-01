@@ -28,6 +28,7 @@ import aiohttp
 
 from config import CRON_SECRET, DISCORD_BOT_TOKEN
 from database import db
+from api.cron_error_alerts import notify_owner_error
 from utils.crypto import secret_manager
 
 logger = logging.getLogger(__name__)
@@ -114,7 +115,10 @@ class handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
-            logger.error(f"[v0] cron_discord_announcements error: {e}")
+            logger.exception("[cron_discord_announcements] unhandled cron failure")
+            asyncio.run(notify_owner_error("cron_discord_announcements", e,
+                                           context="The scheduled-announcements cron endpoint crashed.",
+                                           dedupe_key="cron_discord_announcements"))
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
