@@ -299,6 +299,8 @@ if __name__ == "__main__":
             from api.cron_error_alerts import deliver
             r = asyncio.run(deliver("startup self-test", "✅ API service started. If you can read this, cron error reports will reach #bot-logs."))
             logging.getLogger(__name__).info("startup log self-test: %s", r)
+            from modules import backend_url_notice
+            logging.getLogger(__name__).info("backend url notice: %s", asyncio.run(backend_url_notice.notify_if_changed()))
         except Exception:
             logging.getLogger(__name__).exception("startup log self-test crashed")
     import threading as _t
