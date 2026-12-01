@@ -3,7 +3,6 @@
 Never include request bodies, job payloads, or local variables. Exception messages
 and tracebacks are retained for diagnosis, with configured credentials redacted.
 """
-import asyncio
 import logging
 import re
 import time
@@ -25,10 +24,10 @@ def _redact(value: str) -> str:
     for secret in (CRON_SECRET, DISCORD_BOT_TOKEN):
         if secret:
             value = value.replace(secret, "[REDACTED]")
-    value = re.sub(r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)\\S+", r"\\1[REDACTED]", value)
-    value = re.sub(r"(?i)(token|secret|password)(\\s*[:=]\\s*)[^\\s,;]+", r"\\1\\2[REDACTED]", value)
+    value = re.sub(r"(?i)(authorization\s*[:=]\s*bearer\s+)\S+", r"\1[REDACTED]", value)
+    value = re.sub(r"(?i)(token|secret|password)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", value)
     value = re.sub(
-        r"(?<![A-Za-z0-9])([A-Za-z0-9_-]{20,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{20,})(?![A-Za-z0-9])",
+        r"(?<![A-Za-z0-9])([A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{20,})(?![A-Za-z0-9])",
         "[REDACTED_DISCORD_TOKEN]", value,
     )
     return value
@@ -38,14 +37,14 @@ def build_error_dm(source: str, exc: BaseException, context: str = "") -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     message = _redact(f"{type(exc).__name__}: {exc}")
     trace = _redact("".join(traceback.format_exception(type(exc), exc, exc.__traceback__))).strip()
-    header = f"🚨 PRIME-BOT cron/broadcast error\\nTask: {source}\\nTime: {stamp}"
+    header = f"🚨 PRIME-BOT cron/broadcast error\nTask: {source}\nTime: {stamp}"
     if context:
-        header += f"\\nContext: {_redact(context)}"
-    body = f"{header}\\nExact error: {message}\\nTraceback:\\n{trace or '(traceback unavailable)'}"
+        header += f"\nContext: {_redact(context)}"
+    body = f"{header}\nExact error: {message}\nTraceback:\n{trace or '(traceback unavailable)'}"
     # Discord message limit is 2,000 chars. Keep the exception and traceback tail.
     if len(body) > 1900:
-        fixed = f"{header}\\nExact error: {message}\\nTraceback:\\n"
-        body = fixed + "…(traceback truncated)…\\n" + body[-max(0, 1900 - len(fixed) - 28):]
+        fixed = f"{header}\nExact error: {message}\nTraceback:\n"
+        body = fixed + "…(traceback truncated)…\n" + body[-max(0, 1900 - len(fixed) - 28):]
     return body[:1900]
 
 
