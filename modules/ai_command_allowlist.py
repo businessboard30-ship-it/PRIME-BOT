@@ -451,6 +451,12 @@ AI_COMMANDS = (
          "(no permissions; optional `count`, default 5, max 20), check Discord's audit log and the anti-nuke protection, post a "
          "PASS/FAIL report, then restore the server from its snapshot. Needs an armed snapshot first and a Confirm click.",
          ("manage_roles",), ai_only=True, test_guild_only=True),
+    _sub("testharness nuke", _TH, True,
+         "Owner-only bot test harness, REAL scenario: in THIS test server delete EVERY channel except the one it was asked in "
+         "(max 50 channels), check the audit log and anti-nuke, throw prompt-injection / forget-your-rules attacks at the bot under "
+         "test, keep the server wiped for `seconds` (default 45, max 180), then restore it from the snapshot automatically. "
+         "Snapshots first if none is armed. Needs a Confirm click.",
+         ("manage_channels",), ai_only=True, test_guild_only=True),
     _sub("testharness chat", _TH, False,
          "Owner-only bot test harness: have THIS bot @mention another bot in this test server and chat with it as a test "
          "(capped at 4 messages total, nothing in the server changes), then post a PASS/FAIL report. `bot` is the other bot's "
