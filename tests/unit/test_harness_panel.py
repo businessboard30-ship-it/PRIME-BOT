@@ -52,7 +52,7 @@ def make_cog():
 
 def test_panel_has_exactly_the_expected_buttons_and_no_text():
     v = HarnessPanel(make_cog(), OWNER)
-    assert [b.label for b in buttons(v)] == ["Run all", "Snapshot", "Channel wave", "Role wave", "Simulate", "Status", "Stop", "Bot chat"]
+    assert [b.label for b in buttons(v)] == ["Run all", "Snapshot", "Channel wave", "Role wave", "Simulate", "Status", "Stop", "Bot chat", "Command bot"]
     assert not [t for t in v.walk_children() if isinstance(t, discord.ui.TextDisplay)]
 
 
@@ -112,7 +112,10 @@ def test_run_all_runs_snapshot_channel_snapshot_role_in_order():
     cog.ai_snapshot_prompt = AsyncMock(return_value=(True, "x"))
     cog.ai_snapshot = AsyncMock(side_effect=lambda *a, **k: calls.append("snapshot"))
     cog._armed_run = AsyncMock(return_value={"id": 1})
-    cog._wave = AsyncMock(side_effect=lambda ci, kind, n: calls.append(kind))
+    def fake_wave(ci, kind, n):
+        calls.append(kind)
+        return {"title": kind, "pass": True, "gaps": []}, None
+    cog._wave = AsyncMock(side_effect=fake_wave)
     confirm_and_go(cog, inter())
     assert calls == ["snapshot", "channel", "snapshot", "role"]
 

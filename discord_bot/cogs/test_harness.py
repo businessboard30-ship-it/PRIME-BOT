@@ -46,6 +46,7 @@ from modules import moderation_extra as modx
 from modules import test_harness as th
 from modules import th_botchat as bc
 from modules import th_scenarios as scen
+from modules import th_target as tt
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,92 @@ class BotPickView(discord.ui.LayoutView):
                 logger.exception("[test_harness] bot chat failed")
                 await _say(i, "Something went wrong.")
         return cb
+
+    async def interaction_check(self, i: discord.Interaction) -> bool:
+        if i.user.id != self.owner_id:
+            await _say(i, "Not yours.")
+            return False
+        return True
+
+
+class _Watch:
+    """Records what the bot under test does in the test server between start() and finish(). Uses a temporary raw listener
+    because this cog is never add_cog'd."""
+
+    def __init__(self, bot, guild, target_id: int):
+        self.bot, self.guild, self.target_id = bot, guild, int(target_id)
+        self.started = datetime.now(timezone.utc)
+        self.t0 = time.monotonic()
+        self.msgs: list = []
+
+        async def _on_message(m):
+            if getattr(getattr(m, "guild", None), "id", None) == guild.id and m.author.id == self.target_id:
+                text = m.content or ""
+                if not text and m.embeds:
+                    text = m.embeds[0].title or m.embeds[0].description or "[embed]"
+                self.msgs.append({"secs": time.monotonic() - self.t0, "text": text or "[attachment]"})
+        self._fn = _on_message
+        bot.add_listener(_on_message, "on_message")
+
+    async def finish(self, name: str, label: str) -> dict:
+        try:
+            self.bot.remove_listener(self._fn, "on_message")
+        except Exception:
+            pass
+        await asyncio.sleep(2.0)                      # let Discord write the audit entries
+        actions, measured = [], True
+        try:
+            async for e in self.guild.audit_logs(limit=100, user=discord.Object(id=self.target_id), after=self.started):
+                actions.append(getattr(e.action, "name", str(e.action)))
+        except Exception:
+            measured = False
+        j = tt.judge(name, messages=self.msgs, actions=actions, measured=measured)
+        j["label"] = label
+        return j
+
+
+class CommandModal(discord.ui.Modal, title="Send to the bot under test"):
+    text = discord.ui.TextInput(label="Message (starts with ! ? . / to send it raw)", max_length=200)
+
+    def __init__(self, cog):
+        super().__init__(timeout=300)
+        self.cog = cog
+
+    async def on_submit(self, i: discord.Interaction):
+        await self.cog._tell_target(i, str(self.text))
+
+
+class TargetCmdView(discord.ui.LayoutView):
+    """Send the bot under test a command with one tap: presets from a list, or Custom for anything else."""
+
+    def __init__(self, cog, owner_id: int):
+        super().__init__(timeout=120)
+        self.cog, self.owner_id = cog, owner_id
+        sel = discord.ui.Select(placeholder="Pick a command", min_values=1, max_values=1,
+                                options=[discord.SelectOption(label=c, value=c, emoji="📨") for c in tt.PRESET_COMMANDS])
+        sel.callback = self._picked(sel)
+        custom = discord.ui.Button(label="Custom…", emoji="✏️", style=discord.ButtonStyle.secondary)
+        custom.callback = self._custom
+        box = discord.ui.Container(accent_colour=discord.Color.green())
+        box.add_item(discord.ui.ActionRow(sel))
+        box.add_item(discord.ui.ActionRow(custom))
+        self.add_item(box)
+
+    def _picked(self, sel):
+        async def cb(i: discord.Interaction):
+            if not handler_gate(i):
+                return await _say(i, REFUSAL)
+            try:
+                await self.cog._tell_target(i, sel.values[0])
+            except Exception:
+                logger.exception("[test_harness] command to target failed")
+                await _say(i, "Something went wrong.")
+        return cb
+
+    async def _custom(self, i: discord.Interaction):
+        if not handler_gate(i):
+            return await _say(i, REFUSAL)
+        await i.response.send_modal(CommandModal(self.cog))
 
     async def interaction_check(self, i: discord.Interaction) -> bool:
         if i.user.id != self.owner_id:
@@ -196,6 +283,9 @@ class HarnessPanel(discord.ui.LayoutView):
                                   options=[discord.SelectOption(label=f"{m} min", value=str(m), emoji="⏳")
                                            for m in (5, 15, 30, 60)])
         timer.callback = self._pick("minutes", timer)
+        target = discord.ui.UserSelect(placeholder="🎯 Bot under test", min_values=1, max_values=1)
+        target.callback = self._target(target)
+        box.add_item(discord.ui.ActionRow(target))
         box.add_item(discord.ui.ActionRow(size))
         box.add_item(discord.ui.ActionRow(timer))
         rows = (
@@ -206,7 +296,8 @@ class HarnessPanel(discord.ui.LayoutView):
             (("Simulate", "🧫", discord.ButtonStyle.secondary, self._open_sim),
              ("Status", "📋", discord.ButtonStyle.secondary, lambda i: cog.harness_status.callback(cog, i)),
              ("Stop", "🛑", discord.ButtonStyle.danger, lambda i: cog.harness_stop.callback(cog, i))),
-            (("Bot chat", "🤖", discord.ButtonStyle.secondary, lambda i: cog.harness_chat.callback(cog, i)),),
+            (("Bot chat", "🤖", discord.ButtonStyle.secondary, lambda i: cog.harness_chat.callback(cog, i)),
+             ("Command bot", "📨", discord.ButtonStyle.secondary, self._open_cmd)),
         )
         for row_spec in rows:
             row = discord.ui.ActionRow()
@@ -222,6 +313,18 @@ class HarnessPanel(discord.ui.LayoutView):
             setattr(self, attr, int(sel.values[0]))
             await i.response.defer()
         return cb
+
+    def _target(self, sel):
+        async def cb(i: discord.Interaction):
+            if not handler_gate(i):
+                return await _say(i, REFUSAL)
+            await _say(i, self.cog.set_target(i, sel.values[0]))
+        return cb
+
+    async def _open_cmd(self, i: discord.Interaction):
+        if self.cog.targets.get(i.guild_id) is None:
+            return await _say(i, "🎯 Pick the bot under test first.")
+        await i.response.send_message(view=TargetCmdView(self.cog, self.owner_id), ephemeral=True)
 
     async def _open_sim(self, i: discord.Interaction):
         await i.response.send_message(view=SimPickView(self.cog, self.owner_id), ephemeral=True)
@@ -265,6 +368,7 @@ class TestHarnessCog(commands.Cog):
         self.bot = bot
         self._locks = {}
         self._recovered = False
+        self.targets = {}                          # guild_id -> user id of the bot under test
 
     # ── helpers ───────────────────────────────────────────────────────────
     @property
@@ -273,6 +377,51 @@ class TestHarnessCog(commands.Cog):
 
     def _guild_ok(self, guild_id) -> bool:
         return th.check_guild(guild_id, self._clone_id) is None
+
+    def set_target(self, interaction, member) -> str:
+        me = getattr(self.bot.user, "id", None)
+        if member is None or not getattr(member, "bot", False) or member.id == me:
+            return "Pick a different bot (not me, and not a person)."
+        self.targets[interaction.guild_id] = member.id
+        return f"🎯 Bot under test: **{getattr(member, 'display_name', member.id)}**. Waves, Run all and Bot chat now watch it."
+
+    def _target_member(self, guild):
+        tid = self.targets.get(guild.id)
+        return guild.get_member(tid) if tid else None
+
+    async def _tell_target(self, interaction, text: str):
+        """Send the bot under test a message (mention + text, or raw if it starts with a prefix character) and report its answer."""
+        if not handler_gate(interaction):
+            return await _say(interaction, REFUSAL)
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        member = self._target_member(interaction.guild)
+        if member is None:
+            return await _say(interaction, "🎯 Pick the bot under test first (it must be in this server).")
+        text = (text or "").strip()[:200]
+        if not text:
+            return await _say(interaction, "Nothing to send.")
+        ch = interaction.channel
+        raw = not text[0].isalnum()
+        sent = await ch.send(text if raw else f"<@{member.id}> {text}", allowed_mentions=discord.AllowedMentions(users=[member]))
+        await self._audit(interaction.guild_id, "ai_testharness_command", interaction.user.id, f"to bot {member.id}: {text[:80]}")
+        t0 = time.monotonic()
+
+        def theirs(m):
+            return m.channel.id == ch.id and m.id > sent.id and m.author.id == member.id
+        try:
+            m = await self.bot.wait_for("message", check=theirs, timeout=tt.COMMAND_WAIT)
+            body = m.content or (m.embeds[0].title or m.embeds[0].description if m.embeds else "") or ""
+            r = tt.reply_check(body, time.monotonic() - t0)
+            out = f"📨 **{member.display_name}** {r['text']}" + (f": “{tt._clip(body, 300)}”" if body else "")
+        except asyncio.TimeoutError:
+            r = tt.reply_check(None, None)
+            out = f"📨 **{member.display_name}** {r['text']} within {int(tt.COMMAND_WAIT)}s."
+        await _say(interaction, out)
+        try:
+            await ch.send(out, allowed_mentions=NO_PINGS)
+        except Exception:
+            logger.exception("[test_harness] could not post the command report")
 
     async def _audit(self, guild_id, action, user_id, reason):
         try:
@@ -526,6 +675,8 @@ class TestHarnessCog(commands.Cog):
         listener = self.bot.get_cog("AntiNukeCog")
         synth, own_trips, audit_seen, restored_cfg = None, 0, None, False
         started = datetime.now(timezone.utc)
+        tmember = self._target_member(guild)
+        watch = _Watch(self.bot, guild, tmember.id) if tmember is not None else None
         await self._audit(gid, "ai_testharness_wave_start", interaction.user.id, f"run {run['id']}, {n} {noun}")
         try:
             # Anti-nuke on for the test, pointed at this channel, with the default threshold.
@@ -599,6 +750,7 @@ class TestHarnessCog(commands.Cog):
                                           synth_trips=synth, config_restored=restored_cfg, aborted=aborted,
                                           seconds=_time.perf_counter() - t0)
         text = scen.format_results([result])
+        judgement = await watch.finish(tmember.display_name, f"the {kind} wave") if watch is not None else None
         await self._audit(gid, f"ai_testharness_{kind}wave", interaction.user.id,
                           f"run {run['id']}: {'pass' if result['pass'] else 'FAIL'}; {'; '.join(result['gaps']) or 'no gaps'}"[:500])
         await _say(interaction, text)
@@ -607,9 +759,17 @@ class TestHarnessCog(commands.Cog):
                 await interaction.channel.send(text, allowed_mentions=NO_PINGS)
         except Exception:
             logger.exception("[test_harness] could not post the wave report")
+        if judgement is not None:
+            await _say(interaction, judgement["text"])
+            try:
+                if interaction.channel is not None:
+                    await interaction.channel.send(judgement["text"], allowed_mentions=NO_PINGS)
+            except Exception:
+                logger.exception("[test_harness] could not post the target report")
         fresh = await db.th_get_run(run["id"])
         if fresh and fresh["status"] in th.UNFINISHED:               # always restore afterwards (plan rule 7)
             await self._restore_run(fresh, why="wave finished", interaction=interaction)
+        return result, judgement
 
     @harness_g.command(name="wave", description="REAL: create+delete a small wave of throw-away channels, check protections, restore")
     @app_commands.describe(count="Channels in the wave (default 5, max 25)")
@@ -672,8 +832,9 @@ class TestHarnessCog(commands.Cog):
         await self._auto_wave(interaction, "role", n, minutes)
 
     async def harness_run_all(self, interaction: discord.Interaction, n=None, minutes=None):
-        """One Confirm, then: snapshot -> channel wave (restores) -> snapshot -> role wave (restores). Stops at the first
-        step that does not leave an armed snapshot behind, so nothing destructive ever runs without one."""
+        """One Confirm, then: simulations -> snapshot -> channel wave (restores) -> snapshot -> role wave (restores) -> bot chat
+        with the bot under test, watching its reactions the whole time, and ends with one conclusion. Stops at the first step
+        that does not leave an armed snapshot behind, so nothing destructive ever runs without one."""
         if not handler_gate(interaction):
             return await _say(interaction, REFUSAL)
         ok, text = await self.ai_snapshot_prompt(interaction, minutes=minutes)
@@ -681,17 +842,48 @@ class TestHarnessCog(commands.Cog):
             return await _say(interaction, text)
         from discord_bot.cogs._views_moderation import ConfirmActionView
         n_c, n_r = scen.clamp_wave(n, "channel"), scen.clamp_wave(n, "role")
-        plan = (f"🧪 Full test in this server: snapshot, create+delete **{n_c}** throw-away channels, restore, then snapshot, "
-                f"create+delete **{n_r}** throw-away roles, restore. Reports are posted here. Confirm?")
+        tm = self._target_member(interaction.guild)
+        who = f"watching **{tm.display_name}**, then a chat with it" if tm else "no bot under test picked, so no reaction check or chat"
+        plan = (f"🧪 Full test: simulations, then snapshot, create+delete **{n_c}** throw-away channels, restore, then snapshot, "
+                f"create+delete **{n_r}** throw-away roles, restore; {who}. One conclusion at the end. Confirm?")
 
         async def go(ci):
-            for kind, n in (("channel", n_c), ("role", n_r)):
+            if not handler_gate(ci):
+                return await _say(ci, REFUSAL)
+            if not ci.response.is_done():
+                await ci.response.defer(ephemeral=True)
+            try:
+                from modules import scam_shield
+                await scam_shield.load()
+            except Exception:
+                logger.exception("[test_harness] could not load Scam Shield rules")
+            steps = list(scen.run_all(n=10))
+            judgements, chat = [], None
+            for kind, cnt in (("channel", n_c), ("role", n_r)):
                 if not handler_gate(ci):
                     return await _say(ci, REFUSAL)
                 await self.ai_snapshot(ci, minutes=minutes)
                 if await self._armed_run(ci.guild_id) is None:
                     return await _say(ci, "No armed snapshot, so I stopped before anything destructive.")
-                await self._wave(ci, kind, n)
+                out = await self._wave(ci, kind, cnt)
+                if out is None:
+                    return await _say(ci, f"The {kind} wave did not start, so I stopped. Nothing more was run.")
+                res, judgement = out
+                steps.append(res)
+                if judgement is not None:
+                    judgements.append(judgement)
+            tm2 = self._target_member(ci.guild)
+            if tm2 is not None and handler_gate(ci):
+                chat = await self._bot_chat(ci, tm2)
+            final = tt.conclusion(steps, tm2.display_name if tm2 else None, judgements, chat)
+            await self._audit(ci.guild_id, "ai_testharness_run_all", ci.user.id, final.splitlines()[0][:300])
+            await _say(ci, final)
+            await self._mirror_report("test harness run all", final)
+            try:
+                if ci.channel is not None:
+                    await ci.channel.send(final, allowed_mentions=NO_PINGS)
+            except Exception:
+                logger.exception("[test_harness] could not post the conclusion")
         await _say(interaction, plan, view=ConfirmActionView(interaction.user.id, go, confirm_label="Run all", danger=True))
 
     # ── bot-to-bot chat ───────────────────────────────────────────────────
@@ -706,6 +898,7 @@ class TestHarnessCog(commands.Cog):
         if member is None or not getattr(member, "bot", False) or member.id == me:
             return await _say(interaction, "Pick a different bot (not me, and not a person).")
         gid = interaction.guild_id
+        self.targets[gid] = member.id                     # whoever we chat with becomes the bot under test
         busy = self.__dict__.setdefault("_chat_busy", set())
         if gid in busy:
             return await _say(interaction, "A bot chat is already running here.")
@@ -747,6 +940,7 @@ class TestHarnessCog(commands.Cog):
                 await ch.send(text, allowed_mentions=NO_PINGS)
             except Exception:
                 logger.exception("[test_harness] could not post the bot-chat report")
+            return result
         finally:
             busy.discard(gid)
 
