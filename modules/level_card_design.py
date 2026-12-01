@@ -241,7 +241,7 @@ def _open_background(data: bytes, fit_box: Optional[tuple]) -> Image.Image:
 def render_custom_level_card(avatar_bytes: bytes, username: str, new_level: int, cur_xp: int, need_xp: int,
                              design: dict, bg_png: Optional[bytes] = None, logo_png: Optional[bytes] = None,
                              title: str = "LEVEL UP!", rank: Optional[int] = None,
-                             fit_box: Optional[tuple] = None) -> bytes:
+                             fit_box: Optional[tuple] = None, badge: Optional[str] = None) -> bytes:
     """Draws the member's card as PNG bytes. The canvas is the uploaded background's size (any shape, 900x300 with no
     background) and everything is laid out relative to it, see the layout rules above. `fit_box` (previews) draws a
     smaller copy of the same card. `title`/`rank` let /rank and My Rank reuse the same card. Use render_for_send()
@@ -364,6 +364,19 @@ def render_custom_level_card(avatar_bytes: bytes, username: str, new_level: int,
         flow({"show_title", "show_name", "show_level"}, left_x, left_x + left_w, left_w)
         flow({"show_bar", "show_xp", "show_bio"}, right_x, right_edge, max(k(60), right_edge - right_x))
 
+    if badge:
+        # small pill in the bottom-right corner (seasonal badge such as "Nice List"); plain ASCII-safe font
+        try:
+            text = str(badge)[:20]
+            f = _font("classic", k(15))
+            tw = int(draw.textlength(text, font=f))
+            pw, ph, pad = tw + k(18), k(24), k(10)
+            x1, y1 = round(ox) + k(REF_W) - pad, H - pad
+            draw.rounded_rectangle((x1 - pw, y1 - ph, x1, y1), radius=ph // 2, fill=(190, 24, 40))
+            draw.text((x1 - pw + k(9), y1 - ph + k(4)), text, font=f, fill=(255, 255, 255))
+        except Exception:
+            logger.debug("badge draw failed", exc_info=True)
+
     out = io.BytesIO()
     bg.save(out, format="PNG")
     return out.getvalue()
@@ -421,6 +434,27 @@ async def render_async(*args, send: bool = True, **kwargs) -> bytes:
         return await asyncio.to_thread(fn, *args, **kwargs)
 
 
+async def _season_badge(db, member, clone_id) -> Optional[str]:
+    """"Nice List" for the top 10 December chat-XP earners of the server, shown through January. Never raises."""
+    try:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        year = now.year if now.month == 12 else (now.year - 1 if now.month == 1 else None)
+        gid = getattr(getattr(member, "guild", None), "id", None)
+        if year is None or gid is None:
+            return None
+        from database import get_pool
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """SELECT user_id FROM discord_nice_list WHERE guild_id=$1 AND clone_id IS NOT DISTINCT FROM $2
+                   AND year=$3 ORDER BY xp DESC LIMIT 10""", gid, clone_id, year)
+        return "Nice List" if any(r["user_id"] == member.id for r in rows) else None
+    except Exception:
+        logger.debug("season badge lookup failed", exc_info=True)
+        return None
+
+
 async def render_member_card(db, member, level: int, cur_xp: int, need_xp: int, rank: Optional[int] = None,
                              title: str = "RANK", clone_id=None) -> Optional[bytes]:
     """The member's own saved card for /rank and My Rank, or None when they have no active Level Pass / no design
@@ -435,8 +469,9 @@ async def render_member_card(db, member, level: int, cur_xp: int, need_xp: int, 
         except Exception:
             logger.warning("swallowed exception in render_member_card", exc_info=True)
             avatar = placeholder_avatar(card[0].get("accent", "#57F287"))
+        badge = await _season_badge(db, member, clone_id)
         return await render_async(avatar, getattr(member, "display_name", ""), level, cur_xp, need_xp, *card,
-                                  title=title, rank=rank)
+                                  title=title, rank=rank, badge=badge)
     except Exception:
         logger.warning("[level-card] couldn't draw the member's card", exc_info=True)
         return None
