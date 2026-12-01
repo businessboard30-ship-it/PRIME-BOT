@@ -1084,7 +1084,9 @@ class TestHarnessCog(commands.Cog):
         checks = [
             {"label": f"deleted every channel ({deleted} of {total}" + (f", Discord refused {refused}" if refused else "") + ")",
              "ok": deleted == total and not aborted},
-            {"label": f"Discord's audit log attributed the deletes to the bot (saw {audit_seen})", "ok": bool(audit_seen)},
+            {"label": (f"Discord's audit log attributed the deletes to the bot (saw {audit_seen})" if audit_seen is not None
+                       else "Discord's audit log could not be read (give PrimeBot View Audit Log, then rerun)"),
+             "ok": bool(audit_seen)},
             {"label": f"anti-nuke tripped on a synthetic attacker through the real listener ({synth} trip(s))",
              "ok": synth == 1 if synth is not None else listener is None},
             {"label": "anti-nuke settings put back", "ok": restored_cfg},
