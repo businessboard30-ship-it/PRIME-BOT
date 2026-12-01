@@ -4,6 +4,7 @@ Never include request bodies, job payloads, or local variables. Exception messag
 and tracebacks are retained for diagnosis, with configured credentials redacted.
 """
 import logging
+import os
 import re
 import time
 import traceback
@@ -48,6 +49,27 @@ def build_error_dm(source: str, exc: BaseException, context: str = "") -> str:
     return body[:1900]
 
 
+
+async def _post_owner_log(session, headers, source, content):
+    """Post the full redacted traceback to the private owner log channel."""
+    channel_id = (os.getenv("LOG_CHANNEL_ID") or "").strip()
+    if not channel_id.isdigit():
+        logger.warning("Owner error log channel unavailable: LOG_CHANNEL_ID is not set on this service")
+        return
+    chunks = [content[i:i + 1800] for i in range(0, len(content), 1800)]
+    for index, chunk in enumerate(chunks, 1):
+        message = f"[PRIME-BOT CRON ERROR] {source} ({index}/{len(chunks)})\n{chunk}"
+        async with session.post(
+            f"{DISCORD_API}/channels/{channel_id}/messages",
+            headers=headers,
+            json={"content": message[:1990]},
+        ) as response:
+            if response.status not in (200, 201):
+                logger.error("Owner log channel post failed: HTTP %s %s",
+                             response.status, (await response.text())[:300])
+                return
+
+
 async def notify_owner_error(source: str, exc: BaseException, context: str = "",
                              dedupe_key: str = "") -> None:
     """DM configured owners; failures here are logged and never mask the cron error."""
@@ -62,12 +84,22 @@ async def notify_owner_error(source: str, exc: BaseException, context: str = "",
         return
 
     content = build_error_dm(source, exc, context)
+    full_trace = _redact("".join(traceback.format_exception(type(exc), exc, exc.__traceback__))).strip()
+    log_content = (
+        f"Task: {source}\nTime: {datetime.now(timezone.utc).isoformat()}\n"
+        f"Exact error: {type(exc).__name__}: {_redact(str(exc))}\n"
+        f"Context: {_redact(context)}\n\nFULL TRACEBACK\n{full_trace or '(traceback unavailable)'}"
+    )
     timeout = aiohttp.ClientTimeout(total=8)
     try:
         async with aiohttp.ClientSession(timeout=timeout) as session:
+            headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+            try:
+                await _post_owner_log(session, headers, source, log_content)
+            except Exception:
+                logger.exception("Failed to post cron traceback to owner log channel")
             for owner_id in DISCORD_OWNER_BROADCAST_IDS:
                 try:
-                    headers = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
                     async with session.post(
                         f"{DISCORD_API}/users/@me/channels",
                         headers=headers,
