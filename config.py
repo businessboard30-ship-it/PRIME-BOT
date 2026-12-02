@@ -1004,3 +1004,8 @@ GIFT_GIVEAWAY_PRESETS = {
     "b5_7": ("boost", 5.0, 7),
     "b5_30": ("boost", 5.0, 30),
 }
+
+
+# Backend URL DM (modules/backend_url_notice.py): the API DMs the owner its public URL when it changes.
+# To get the DM again without a URL change, edit this text to anything new and redeploy; it is sent once per new value.
+BACKEND_URL_RESEND_TOKEN = "2026-12-02-a"
