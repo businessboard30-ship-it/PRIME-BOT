@@ -145,9 +145,17 @@ class HealthView(PanelView):
         a = allowed_sections(self.owner_id)
         return [
             _btn("Refresh", S, self._refresh, "🔄"),
+            _btn("AI usage", S, self._ai_usage, "🤖"),
             _btn("Log tail", S, self._logs, "📋", disabled="logs" not in a),
             _btn("Back", S, self._back, "⬅️"),
         ]
+
+    async def _ai_usage(self, i: discord.Interaction):
+        from discord_bot.cogs._views_admin_panel_aiusage import AIUsageView
+        view = AIUsageView(self.cog, self.owner_id)
+        await view.load()
+        audit(i, "aiusage.open")
+        await self.go(i, view)
 
     async def _refresh(self, i: discord.Interaction):
         await i.response.defer()
