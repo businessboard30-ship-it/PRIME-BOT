@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "150"
+SCHEMA_VERSION = "151"
+# "150" -> "151" adds discord_automod_config.filter_actions (per-filter automod action overrides, JSONB). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "146" -> "147" adds discord_leveling_config.leaderboard_last_levelup_at (when someone last levelled up; the daily XP leaderboard post only fires if it is newer than the last post). ADD COLUMN IF NOT EXISTS only.
 # "145" -> "146" adds test_harness_runs.clone_id (which bot owns a run; NULL = the main bot) so two harness bots never touch each other's run. ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "144" -> "145" adds discord_antinuke_config (anti-nuke v1: per-server opt-in, threshold/window/action). CREATE TABLE / CREATE UNIQUE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -2020,6 +2021,11 @@ class Database:
         )
         await conn.execute(
             "ALTER TABLE discord_automod_config ADD COLUMN IF NOT EXISTS modlog_wizard_invoker_id BIGINT"
+        )
+        # filter_actions: per-filter override of the single `action` (JSON object, e.g. {"word_filter": "warn", "spam": "timeout"}).
+        # A filter with no entry uses `action`. Keys are automod.VALID_FILTERS.
+        await conn.execute(
+            "ALTER TABLE discord_automod_config ADD COLUMN IF NOT EXISTS filter_actions JSONB NOT NULL DEFAULT '{}'"
         )
 
         # discord_media_storage_config: one row per (guild, clone) pointing
@@ -8790,7 +8796,7 @@ class Database:
     # ─────────────────────────────────────────────────────────────────────
 
     _AUTOMOD_DEFAULTS = {
-        "action": "delete", "timeout_minutes": 10, "log_channel_id": None,
+        "action": "delete", "timeout_minutes": 10, "log_channel_id": None, "filter_actions": {},
         "word_filter_enabled": False, "banned_words": [],
         "anti_invite_enabled": False,
         "anti_mention_enabled": False, "anti_mention_threshold": 5,
@@ -8857,6 +8863,8 @@ class Database:
         c = dict(config)
         if isinstance(c.get("banned_words"), list):
             c["banned_words"] = list(c["banned_words"])
+        if isinstance(c.get("filter_actions"), dict):
+            c["filter_actions"] = dict(c["filter_actions"])
         return c
 
     def _automod_stat(self, name: str, n: float = 1) -> None:
@@ -8903,6 +8911,8 @@ class Database:
             for row in rows:
                 d = dict(row)
                 d["banned_words"] = json.loads(d["banned_words"]) if isinstance(d["banned_words"], str) else d["banned_words"]
+                fa = d.get("filter_actions")
+                d["filter_actions"] = json.loads(fa) if isinstance(fa, str) else (fa or {})
                 by_guild[d["guild_id"]] = d
             now = time.monotonic()
             loaded = 0
@@ -8941,8 +8951,10 @@ class Database:
         if row:
             d = dict(row)
             d["banned_words"] = json.loads(d["banned_words"]) if isinstance(d["banned_words"], str) else d["banned_words"]
+            fa = d.get("filter_actions")
+            d["filter_actions"] = json.loads(fa) if isinstance(fa, str) else (fa or {})
         else:
-            d = {"guild_id": guild_id, "clone_id": clone_id, **self._AUTOMOD_DEFAULTS}
+            d = {"guild_id": guild_id, "clone_id": clone_id, **self._AUTOMOD_DEFAULTS, "filter_actions": {}}
         total = t2 - t0
         self._automod_stat("fetches")
         self._automod_stat("fetch_total_s", total)
@@ -9082,9 +9094,9 @@ class Database:
                          log_server_enabled, log_channels_enabled, log_roles_enabled,
                          log_members_enabled, log_moderation_enabled, log_voice_enabled,
                          log_invites_enabled, modlog_wizard_channel_id, modlog_wizard_message_id,
-                         modlog_wizard_invoker_id, updated_at)
+                         modlog_wizard_invoker_id, filter_actions, updated_at)
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
-                            $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, NOW())
+                            $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, NOW())
                     ON CONFLICT (guild_id, (COALESCE(clone_id, -1))) DO UPDATE SET
                         action = $3, timeout_minutes = $4, log_channel_id = $5,
                         word_filter_enabled = $6, banned_words = $7, anti_invite_enabled = $8,
@@ -9097,7 +9109,7 @@ class Database:
                         log_server_enabled = $23, log_channels_enabled = $24, log_roles_enabled = $25,
                         log_members_enabled = $26, log_moderation_enabled = $27, log_voice_enabled = $28,
                         log_invites_enabled = $29, modlog_wizard_channel_id = $30, modlog_wizard_message_id = $31,
-                        modlog_wizard_invoker_id = $32,
+                        modlog_wizard_invoker_id = $32, filter_actions = $33,
                         updated_at = NOW()
                     """,
                     guild_id, clone_id, merged["action"], merged["timeout_minutes"], merged["log_channel_id"],
@@ -9111,7 +9123,7 @@ class Database:
                     merged["log_server_enabled"], merged["log_channels_enabled"], merged["log_roles_enabled"],
                     merged["log_members_enabled"], merged["log_moderation_enabled"], merged["log_voice_enabled"],
                     merged["log_invites_enabled"], merged["modlog_wizard_channel_id"], merged["modlog_wizard_message_id"],
-                    merged["modlog_wizard_invoker_id"],
+                    merged["modlog_wizard_invoker_id"], json.dumps(merged.get("filter_actions") or {}),
                 )
         finally:
             # also on failure: a timeout can land after the commit, so never leave a possibly-old copy cached

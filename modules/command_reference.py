@@ -34,6 +34,9 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
 
     # --- Server configuration (admin) ---
     ("/automod", "/automod ...", "Configure auto-moderation for this server", "manage_guild"),
+    ("/automod action", "/automod action action:<delete|warn|timeout|kick|default> [filter:<word filter|invite links|mass mentions|spam/flooding|all filters>] [timeout_minutes:<n>]",
+     "Set what happens when an auto-mod filter triggers, for all filters or for ONE filter (e.g. warn for bad words but timeout for spam). "
+     "'default' makes one filter follow the server-wide action again. Auto-mod can delete, warn, timeout or kick; it never bans", "manage_guild"),
     ("/automod bannedword", "/automod bannedword ...", "Manage the blocked word/phrase list", "manage_guild"),
     ("/welcome", "/welcome ...", "Configure welcome cards for new members", "manage_guild"),
     ("/reactionrole", "/reactionrole ...", "Self-assignable role panels", "manage_roles"),
