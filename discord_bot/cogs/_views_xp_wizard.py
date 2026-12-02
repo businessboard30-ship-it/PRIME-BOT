@@ -74,6 +74,7 @@ class XPWizardState:
         self.clan_total = 0
         self.clan_lines: list = []
         self.guild = None
+        self.is_admin = False       # Manage Server: shows the Adjust XP button (set by _state_from from the click itself)
 
     # ---- data ----
     async def load(self) -> None:
@@ -188,9 +189,12 @@ class XPWizardState:
                 from discord_bot.cogs._views_leveling_wallet import BuyBoostSelect
                 box.add_item(discord.ui.ActionRow(BuyBoostSelect(g, c)))
             # The card hub lives one click away from every tab (no slash command, no extra leaderboard button: that page
-            # is already at Discord's component ceiling). It opens in this same private message.
+            # is already at Discord's component ceiling; admins also get Adjust XP here for the same reason). It opens in this same private message.
             from discord_bot.cogs._views_card_hub import HubButton
-            box.add_item(discord.ui.ActionRow(HubButton("home", c, g, "", "Card Hub", "🎴")))
+            last_row = [HubButton("home", c, g, "", "Card Hub", "🎴")]
+            if self.is_admin:                       # admins only: opens the /xp panel (set level / set XP / reduce XP)
+                last_row.append(XPAdjustButton(g, c))
+            box.add_item(discord.ui.ActionRow(*last_row))
         view.add_item(box)
         return view
 
@@ -208,6 +212,8 @@ class XPWizardState:
 def _state_from(interaction: discord.Interaction, g, c, tab="boost", clan=None, page=0) -> XPWizardState:
     st = XPWizardState(g, c, interaction.user.id, tab, clan, page)
     st.guild = interaction.guild
+    perms = getattr(interaction, "permissions", None)
+    st.is_admin = bool(perms and (perms.manage_guild or perms.administrator))
     return st
 
 
@@ -232,6 +238,22 @@ class XPTabButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^xpw:tab
     async def callback(self, interaction: discord.Interaction):
         # a boost may have just been bought: always show the fresh state
         await _redraw(interaction, _state_from(interaction, self.guild_id, self.clone_id, self.tab), reload=True)
+
+
+class XPAdjustButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^xpw:adjust:(\d+):(-|\d+)$"):
+    """Admin shortcut to the /xp panel. Only drawn for people with Manage Server; the panel checks the permission again."""
+    def __init__(self, guild_id: int, clone_id):
+        self.guild_id, self.clone_id = guild_id, clone_id
+        super().__init__(discord.ui.Button(label="Adjust XP", emoji="⚖️", style=discord.ButtonStyle.secondary,
+                                           custom_id=f"xpw:adjust:{guild_id}:{_cp(clone_id)}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(int(match.group(1)), _cf(match.group(2)))
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_xp_admin import open_xp_admin
+        await open_xp_admin(interaction, self.clone_id)
 
 
 class XPCloseButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^xpw:close$"):
@@ -305,7 +327,7 @@ class XPPageButton(discord.ui.DynamicItem[discord.ui.Button],
         await _redraw(interaction, st, reload=True)
 
 
-DYNAMIC_ITEMS = (XPTabButton, XPCloseButton, XPPingToggle, XPClanSelect, XPPageButton)
+DYNAMIC_ITEMS = (XPTabButton, XPCloseButton, XPAdjustButton, XPPingToggle, XPClanSelect, XPPageButton)
 
 
 async def open_xp_wizard(interaction: discord.Interaction, guild_id: int, clone_id, tab: str = "boost") -> None:

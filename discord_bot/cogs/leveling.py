@@ -878,6 +878,12 @@ class LevelingCog(GuildOnlyCog):
     # the existing /leveling setup wizard instead (see
     # _views_leveling_wizard.py's "Step 5" ChannelSelect) — no new command
     # was added for it at all.
+    @app_commands.command(name="xp", description="[Admin] Set a member's level or XP, or reduce it")
+    @app_commands.guild_only()
+    async def xp_admin(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_xp_admin import open_xp_admin
+        await open_xp_admin(interaction, _clone_id_of(interaction))
+
     @app_commands.command(name="leaderboard", description="Show this server's XP leaderboard")
     @app_commands.guild_only()
     async def leaderboard(self, interaction: discord.Interaction):
