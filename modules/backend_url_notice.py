@@ -20,7 +20,7 @@ def current_url() -> str:
 async def notify_if_changed() -> str:
     """Returns what happened (for logs). Never raises."""
     try:
-        from config import DISCORD_BOT_TOKEN, DISCORD_OWNER_BROADCAST_IDS, BACKEND_URL_RESEND_TOKEN
+        from config import DISCORD_BOT_TOKEN, DISCORD_OWNER_BROADCAST_IDS, BACKEND_URL_RESEND_TOKEN, PUBLIC_BASE_URL
         from database import get_pool
         from api.cron_discord_owner_broadcast import _dm_user
         url = current_url()
@@ -33,10 +33,17 @@ async def notify_if_changed() -> str:
             await conn.execute(_DDL)
             await conn.execute(_DDL2)
             row = await conn.fetchrow("SELECT url, resend_token FROM backend_url_seen WHERE id = 1")
-        force = bool(row) and row["resend_token"] != BACKEND_URL_RESEND_TOKEN     # config.BACKEND_URL_RESEND_TOKEN changed
+        configured = str(PUBLIC_BASE_URL or "").strip().rstrip("/")                # what the bot uses for payment callbacks etc.
+        stamp = f"{BACKEND_URL_RESEND_TOKEN}|{configured}"                         # new token OR new configured URL => DM again
+        force = bool(row) and row["resend_token"] != stamp
         if row and row["url"] == url and not force:
             return "url unchanged"
-        text = (f"🔗 **PRIME-BOT backend URL**\n{url}\n\n"
+        warn = ""
+        if configured != url:
+            warn = (f"⚠️ **MISMATCH:** the bot is configured (config.py PUBLIC_BASE_URL) to use\n{configured}\n"
+                    "for payment confirmation, webhooks and OAuth, but the API service is really at the URL below. "
+                    "Those calls go to the wrong host until you change PUBLIC_BASE_URL to it.\n\n")
+        text = (warn + f"🔗 **PRIME-BOT backend URL**\n{url}\n\n"
                 "The Cloudflare cron worker's `BACKEND_URL` (cron-worker/wrangler.toml) must be exactly this, "
                 f"or broadcasts and cron jobs will not run:\n`BACKEND_URL = \"{url}\"`")
         sent = False
@@ -48,7 +55,7 @@ async def notify_if_changed() -> str:
                     logger.warning("backend url DM failed: %s", err)
         if sent:                                    # remember only after a real delivery, so a failed DM retries next start
             async with pool.acquire() as conn:
-                await conn.execute("INSERT INTO backend_url_seen (id, url, resend_token) VALUES (1, $1, $2) ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, resend_token = EXCLUDED.resend_token, updated_at = NOW()", url, BACKEND_URL_RESEND_TOKEN)
+                await conn.execute("INSERT INTO backend_url_seen (id, url, resend_token) VALUES (1, $1, $2) ON CONFLICT (id) DO UPDATE SET url = EXCLUDED.url, resend_token = EXCLUDED.resend_token, updated_at = NOW()", url, stamp)
         return "dm sent" if sent else "dm failed"
     except Exception:
         logger.exception("backend url notice failed")
