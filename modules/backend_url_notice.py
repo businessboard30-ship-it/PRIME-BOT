@@ -31,11 +31,12 @@ async def notify_if_changed() -> str:
         async with pool.acquire() as conn:
             await conn.execute(_DDL)
             row = await conn.fetchrow("SELECT url FROM backend_url_seen WHERE id = 1")
-        if row and row["url"] == url:
+        force = (os.getenv("BACKEND_URL_NOTICE_FORCE") or "").strip() == "1"     # set to 1, redeploy, get the DM again
+        if row and row["url"] == url and not force:
             return "url unchanged"
         text = (f"🔗 **PRIME-BOT backend URL**\n{url}\n\n"
                 "The Cloudflare cron worker's `BACKEND_URL` (cron-worker/wrangler.toml) must be exactly this, "
-                "or broadcasts and cron jobs will not run.")
+                f"or broadcasts and cron jobs will not run:\n`BACKEND_URL = \"{url}\"`")
         sent = False
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
             for owner_id in DISCORD_OWNER_BROADCAST_IDS:
