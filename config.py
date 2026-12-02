@@ -1009,3 +1009,6 @@ GIFT_GIVEAWAY_PRESETS = {
 # Backend URL DM (modules/backend_url_notice.py): the API DMs the owner its public URL when it changes.
 # To get the DM again without a URL change, edit this text to anything new and redeploy; it is sent once per new value.
 BACKEND_URL_RESEND_TOKEN = "2026-12-02-a"
+
+# API watchdog (discord_bot/cogs/api_watch.py): DM the owner once each time the main bot starts, with the API's status.
+API_WATCH_BOOT_DM = True
