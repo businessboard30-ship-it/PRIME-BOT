@@ -1011,4 +1011,4 @@ GIFT_GIVEAWAY_PRESETS = {
 BACKEND_URL_RESEND_TOKEN = "2026-12-02-a"
 
 # API watchdog (discord_bot/cogs/api_watch.py): DM the owner once each time the main bot starts, with the API's status.
-API_WATCH_BOOT_DM = True
+API_WATCH_BOOT_DM = False
