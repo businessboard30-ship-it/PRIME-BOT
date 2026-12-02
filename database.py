@@ -9728,6 +9728,26 @@ class Database:
                             """, guild_id, clone_id, user_id, _now.year, amount)
                 return dict(row)
 
+    async def set_xp(self, guild_id: int, user_id: int, total_xp: int, level: int,
+                     clone_id: Optional[int] = None) -> Dict:
+        """Admin override (/xp panel): writes a member's total_xp and level exactly, creating the row if they have none.
+        last_xp_at is left alone so the per-message cooldown is not disturbed. Returns the row as it was BEFORE the write
+        (zeros when there was none) so the caller can log old -> new."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            async with conn.transaction():
+                before = await conn.fetchrow(
+                    "SELECT total_xp, level FROM discord_xp WHERE guild_id = $1 AND user_id = $2 "
+                    "AND clone_id IS NOT DISTINCT FROM $3 FOR UPDATE", guild_id, user_id, clone_id)
+                await conn.execute(
+                    """
+                    INSERT INTO discord_xp (guild_id, clone_id, user_id, total_xp, level)
+                    VALUES ($1, $2, $3, $4, $5)
+                    ON CONFLICT (guild_id, (COALESCE(clone_id, -1)), user_id) DO UPDATE
+                        SET total_xp = EXCLUDED.total_xp, level = EXCLUDED.level
+                    """, guild_id, clone_id, user_id, int(total_xp), int(level))
+        return {"total_xp": int(before["total_xp"]) if before else 0, "level": int(before["level"]) if before else 0}
+
     async def get_xp(self, guild_id: int, user_id: int, clone_id: Optional[int] = None) -> Dict:
         pool = await get_pool()
         async with pool.acquire() as conn:

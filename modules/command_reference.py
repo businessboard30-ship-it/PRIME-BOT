@@ -80,6 +80,8 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
     # --- Leveling ---
     ("/rank", "/rank [member:@user]", "Show your (or someone's) level and XP", None),
     ("/leaderboard", "/leaderboard", "Show this server's top XP earners", None),
+    ("/xp", "/xp", "[Admin] Opens a panel to set a member's level, set their total XP, or reduce their XP, and optionally "
+                   "fix their level-reward roles to match. Also reachable from the Adjust XP button on /leaderboard", "manage_guild"),
 
     # --- AI tools ---
     ("/aichat", "/aichat message:<text>", "Chat with the AI (anime questions, recommendations, or anything)", None),
