@@ -42,16 +42,24 @@ class ApiWatchCog(commands.Cog):
         text = self.watch.step(ok, time.time(), detail)
         if not text:
             return
-        from api.cron_discord_owner_broadcast import _dm_user
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
-            for owner_id in config.DISCORD_OWNER_BROADCAST_IDS:
-                err = await _dm_user(s, config.DISCORD_BOT_TOKEN, int(owner_id), text)
-                if err:
-                    logger.warning("[api-watch] DM failed: %s", err)
+        await self._dm_owners(text)
+
+    async def _dm_owners(self, text: str):
+        """DM through the bot's OWN live login (no DISCORD_BOT_TOKEN env var needed)."""
+        for owner_id in config.DISCORD_OWNER_BROADCAST_IDS:
+            try:
+                user = await self.bot.fetch_user(int(owner_id))
+                await user.send(text[:1900])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[api-watch] could not DM owner %s: %s: %s", owner_id, type(exc).__name__, exc)
 
     @tick.before_loop
     async def _wait(self):
         await self.bot.wait_until_ready()
+        if getattr(config, "API_WATCH_BOOT_DM", True):          # proof the DM path works; set False in config.py to silence
+            ok, detail = await self._check()
+            await self._dm_owners(f"👀 **API watchdog is on.** First check: {'✅ API is up' if ok else '🚨 API is DOWN'}"
+                                  f"{'' if ok else chr(10) + detail}\nChecking {getattr(config, 'PUBLIC_BASE_URL', '')}/health every minute.")
 
     @tick.error
     async def _err(self, exc):

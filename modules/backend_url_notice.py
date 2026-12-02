@@ -26,7 +26,9 @@ async def notify_if_changed() -> str:
         url = current_url()
         if not url:
             return "no RAILWAY_PUBLIC_DOMAIN on this service"
-        if not DISCORD_BOT_TOKEN or not DISCORD_OWNER_BROADCAST_IDS:
+        from config import BOT_TOKEN
+        token = DISCORD_BOT_TOKEN or (BOT_TOKEN if BOT_TOKEN != "your_token_here" else "")
+        if not token or not DISCORD_OWNER_BROADCAST_IDS:
             return "no bot token or owner id configured"
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -49,7 +51,7 @@ async def notify_if_changed() -> str:
         sent = False
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as session:
             for owner_id in DISCORD_OWNER_BROADCAST_IDS:
-                err = await _dm_user(session, DISCORD_BOT_TOKEN, int(owner_id), text)
+                err = await _dm_user(session, token, int(owner_id), text)
                 sent = sent or err is None
                 if err:
                     logger.warning("backend url DM failed: %s", err)
