@@ -430,10 +430,13 @@ class handler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
             logger.exception("[cron_discord_owner_broadcast] unhandled cron failure")
-            asyncio.run(notify_owner_error("cron_discord_owner_broadcast", e,
-                                           context="The broadcast cron endpoint crashed.",
-                                           dedupe_key="cron_discord_owner_broadcast"))
+            try:                                   # reporting must never hide the real error behind a second crash
+                asyncio.run(notify_owner_error("cron_discord_owner_broadcast", e,
+                                               context="The broadcast cron endpoint crashed.",
+                                               dedupe_key="cron_discord_owner_broadcast"))
+            except Exception:
+                logger.exception("[cron_discord_owner_broadcast] could not report the crash")
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode())
+            self.wfile.write(json.dumps({"status": "error", "message": f"{type(e).__name__}: {e}"[:600]}).encode())
