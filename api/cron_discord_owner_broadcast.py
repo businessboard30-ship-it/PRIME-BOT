@@ -67,11 +67,21 @@ async def _token_for(clone_id):
     token, since only a clone's own token can DM someone who only ever
     interacted with that clone (they may not share the main bot at all)."""
     if clone_id is None:
-        return DISCORD_BOT_TOKEN
+        return DISCORD_BOT_TOKEN or _main_token_fallback()
     clone = await db.get_discord_clone(clone_id)
     if not clone or clone.get("status") != "active":
         return None
-    return secret_manager.decrypt(clone["bot_token_encrypted"])
+    try:
+        return secret_manager.decrypt(clone["bot_token_encrypted"])
+    except Exception:                      # wrong/changed ENCRYPTION_KEY or corrupt row: skip this clone, never crash the run
+        logger.warning("[cron_discord_owner_broadcast] could not decrypt the token of clone %s", clone_id, exc_info=True)
+        return None
+
+
+def _main_token_fallback() -> str:
+    """The main bot's own token (SINOBANED2_BOT_TOKEN) when the separate DISCORD_BOT_TOKEN variable is empty."""
+    from config import BOT_TOKEN
+    return "" if BOT_TOKEN == "your_token_here" else (BOT_TOKEN or "")
 
 
 async def _dm_user(session: aiohttp.ClientSession, token: str, user_id: int, content: str,
