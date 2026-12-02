@@ -180,7 +180,7 @@ AI_COMMANDS = (
     # ── Auto-moderation ─────────────────────────────────────────────────
     _sub("automod status", "discord_bot.cogs.automod", False, "Show current auto-moderation settings"),
     _sub("automod toggle", "discord_bot.cogs.automod", True, "Turn an auto-mod filter on or off", ("manage_guild",)),
-    _sub("automod action", "discord_bot.cogs.automod", True, "Set what happens when an auto-mod filter triggers", ("manage_guild",)),
+    _sub("automod action", "discord_bot.cogs.automod", True, "Set what happens when an auto-mod filter triggers: for all filters, or one filter (word filter, invites, mass mentions, spam). Actions: delete, warn, timeout, kick (never ban)", ("manage_guild",)),
     _sub("automod mentionthreshold", "discord_bot.cogs.automod", True, "Set how many mentions in one message count as spam", ("manage_guild",)),
     _sub("automod minaccountage", "discord_bot.cogs.automod", True, "Set the minimum account age for new joiners", ("manage_guild",)),
     _sub("automod bannedword list", "discord_bot.cogs.automod", False, "List blocked words and phrases"),

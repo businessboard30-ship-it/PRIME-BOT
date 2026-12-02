@@ -41,6 +41,7 @@ import time
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 
 import discord
 from modules.text_styles import plain_name as _plain_name
@@ -116,6 +117,16 @@ def find_banned_word(content: str, words):
 
 VALID_ACTIONS = {"delete", "warn", "timeout", "kick"}
 VALID_FILTERS = {"word_filter", "anti_invite", "anti_mention", "spam"}
+FILTER_LABELS = {"word_filter": "word filter", "anti_invite": "invite links", "anti_mention": "mass mentions", "spam": "spam/flooding"}
+
+
+def effective_action(config: dict, filter_key: str = None) -> str:
+    """The action that applies to a violation of `filter_key`: its own override if set and valid, else the server-wide action."""
+    own = (config.get("filter_actions") or {}).get(filter_key) if filter_key else None
+    if own in VALID_ACTIONS:
+        return own
+    base = config.get("action")
+    return base if base in VALID_ACTIONS else "delete"
 
 
 def _require_perm(interaction: discord.Interaction, perm: str) -> bool:
@@ -612,9 +623,10 @@ class AutomodCog(GuildOnlyCog):
             pass
 
     # ── enforcement ──────────────────────────────────────────────────────
-    async def _enforce(self, message: discord.Message, config: dict, reason: str):
-        """Apply config['action'] to a violating message/member."""
-        action = config.get("action") or "delete"
+    async def _enforce(self, message: discord.Message, config: dict, reason: str, filter_key: str = None):
+        """Apply the action for this filter to a violating message/member: the filter's own entry in
+        config['filter_actions'] if the admin set one, otherwise the server-wide config['action']."""
+        action = effective_action(config, filter_key)
         t0 = time.monotonic()
         try:
             # Mark this id BEFORE deleting so the on_message_delete listener
@@ -685,20 +697,20 @@ class AutomodCog(GuildOnlyCog):
                            message.id, message.guild.id, fetch_s)
 
         if config.get("anti_invite_enabled") and INVITE_RE.search(message.content or ""):
-            await self._enforce(message, config, "Posted a Discord invite link")
+            await self._enforce(message, config, "Posted a Discord invite link", filter_key="anti_invite")
             return
 
         if config.get("anti_mention_enabled"):
             threshold = int(config.get("anti_mention_threshold") or 5)
             mention_count = len(message.mentions) + len(message.role_mentions)
             if mention_count >= threshold:
-                await self._enforce(message, config, f"Mass mention ({mention_count} mentions)")
+                await self._enforce(message, config, f"Mass mention ({mention_count} mentions)", filter_key="anti_mention")
                 return
 
         if config.get("word_filter_enabled"):
             matched = find_banned_word(message.content or "", config.get("banned_words", []))
             if matched:
-                await self._enforce(message, config, f"Used a blocked word/phrase (\"{matched}\")")
+                await self._enforce(message, config, f"Used a blocked word/phrase (\"{matched}\")", filter_key="word_filter")
                 return
 
         # Flood tracking is always recorded (cheap, and needed so a
@@ -711,7 +723,7 @@ class AutomodCog(GuildOnlyCog):
             count = await modx.count_recent_flood_events(message.guild.id, member.id, window_seconds=window)
             if count >= flood_threshold:
                 await modx.clear_flood_events(message.guild.id, member.id)
-                await self._enforce(message, config, f"Flooding ({count} messages in {window}s)")
+                await self._enforce(message, config, f"Flooding ({count} messages in {window}s)", filter_key="spam")
                 return
 
     # ── raid protection: minimum account age on join ───────────────────
@@ -797,6 +809,9 @@ class AutomodCog(GuildOnlyCog):
         not_set = await tr("not set", lang)
         action_label = await tr("Action on violation", lang)
         action_value = f"{s.get('action', 'delete')}" + (f" ({s.get('timeout_minutes', 10)}min)" if s.get("action") == "timeout" else "")
+        overrides = {f: a for f, a in (s.get("filter_actions") or {}).items() if f in VALID_FILTERS and a in VALID_ACTIONS}
+        if overrides:
+            action_value += "\n" + ", ".join(f"{FILTER_LABELS[f]}: {a}" for f, a in sorted(overrides.items()))
         word_filter_label = await tr("Word filter", lang)
         word_filter_value = ("✅" if s.get("word_filter_enabled") else "❌") + f" ({len(s.get('banned_words', []))} word(s))"
         invite_label = await tr("Invite link filter", lang)
@@ -873,17 +888,46 @@ class AutomodCog(GuildOnlyCog):
         msg = await tr("✅ {filter} {state}.", lang, filter=filter.value, state=state)
         await interaction.followup.send(msg, ephemeral=True)
 
-    @group.command(name="action", description="Set what happens when a filter is triggered")
-    @app_commands.choices(action=[app_commands.Choice(name=a, value=a) for a in sorted(VALID_ACTIONS)])
-    async def action(self, interaction: discord.Interaction, action: app_commands.Choice[str], timeout_minutes: app_commands.Range[int, 1, 40320] = 10):
+    @group.command(name="action", description="Set what happens when a filter is triggered (all filters, or just one)")
+    @app_commands.describe(action="What to do. 'default' on a single filter makes it follow the server-wide action again",
+                           timeout_minutes="Only used when the action is timeout",
+                           filter="Which filter this is for. Leave empty to set ALL filters to this action")
+    @app_commands.choices(
+        action=[app_commands.Choice(name=a, value=a) for a in sorted(VALID_ACTIONS)] + [app_commands.Choice(name="default", value="default")],
+        filter=[app_commands.Choice(name="all filters", value="all")]
+               + [app_commands.Choice(name=FILTER_LABELS[f], value=f) for f in sorted(VALID_FILTERS)])
+    async def action(self, interaction: discord.Interaction, action: app_commands.Choice[str],
+                     timeout_minutes: app_commands.Range[int, 1, 40320] = 10,
+                     filter: Optional[app_commands.Choice[str]] = None):
         await interaction.response.defer(ephemeral=True)
         lang = await get_lang(interaction)
         if not _require_perm(interaction, "manage_guild"):
             await _deny(interaction, "Manage Server", lang)
             return
-        await db.set_automod_config(interaction.guild_id, clone_id=_clone_id_of(interaction), action=action.value, timeout_minutes=timeout_minutes)
-        await refresh_automod_wizard(interaction.client, interaction.guild_id, clone_id=_clone_id_of(interaction))
-        msg = await tr("✅ Violations now trigger: **{action}**.", lang, action=action.value)
+        clone_id = _clone_id_of(interaction)
+        which = filter.value if filter is not None else "all"
+        if which == "all":
+            if action.value == "default":
+                await interaction.followup.send("❌ 'default' only makes sense for one filter. Pick a filter, or pick a real action.", ephemeral=True)
+                return
+            # server-wide: also clears every per-filter override so nothing keeps an older, different action
+            await db.set_automod_config(interaction.guild_id, clone_id=clone_id, action=action.value,
+                                        timeout_minutes=timeout_minutes, filter_actions={})
+            msg = await tr("✅ Violations now trigger: **{action}**.", lang, action=action.value)
+        else:
+            current = dict((await db.get_automod_config(interaction.guild_id, clone_id=clone_id, fresh=True)).get("filter_actions") or {})
+            fields = {}
+            if action.value == "default":
+                current.pop(which, None)
+            else:
+                current[which] = action.value
+                if action.value == "timeout":
+                    fields["timeout_minutes"] = timeout_minutes
+            await db.set_automod_config(interaction.guild_id, clone_id=clone_id, filter_actions=current, **fields)
+            label = FILTER_LABELS[which]
+            msg = (f"✅ **{label}** now follows the server-wide action again." if action.value == "default"
+                   else f"✅ **{label}** violations now trigger: **{action.value}**.")
+        await refresh_automod_wizard(interaction.client, interaction.guild_id, clone_id=clone_id)
         await interaction.followup.send(msg, ephemeral=True)
 
     @group.command(name="mentionthreshold", description="Set how many mentions in one message counts as spam")
