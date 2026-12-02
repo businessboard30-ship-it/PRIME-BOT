@@ -85,7 +85,6 @@ def test_worst_case_page_never_exceeds_ceiling(build, mode):
 def test_over_ceiling_page_falls_back_to_compact_with_headroom(build):
     v = build("local")
     assert _count(v) <= CEILING - 2
-    assert [c for c in v.walk_children() if isinstance(c, discord.ui.Button) and c.label == "Dashboard"]
 
 
 def test_typical_page_fits_with_headroom(build, monkeypatch):
@@ -106,22 +105,11 @@ def test_top_level_has_xp_wizard_my_card_dashboard_and_no_wallet_select(build):
         assert not any(str(i).startswith(old) for i in ids)
 
 
-@pytest.mark.parametrize("mode,frag", [("local", "/#/me/rank"), ("global", "/#/me/leaderboard")])
-def test_dashboard_link_button_url_per_mode(build, mode, frag):
-    v = build(mode)
-    links = [c for c in v.walk_children()
-             if isinstance(c, discord.ui.Button) and c.label == "Dashboard"]
-    assert len(links) == 1
-    assert links[0].style == discord.ButtonStyle.link
-    assert links[0].url == "https://dash.example" + frag
-
-
 @pytest.mark.parametrize("mode", ["local", "global"])
-def test_clone_gets_dashboard_button_pointing_at_its_server_dashboard(build, mode):
-    v = build(mode, clone_id=3)
-    links = [c for c in v.walk_children() if isinstance(c, discord.ui.Button) and c.label == "Dashboard"]
-    assert len(links) == 1 and links[0].style == discord.ButtonStyle.link
-    assert re.fullmatch(r"https://dash\.example/#/c/3/g/\d+", links[0].url)
+@pytest.mark.parametrize("clone_id", [None, 3])
+def test_leaderboard_has_no_dashboard_button(build, mode, clone_id):
+    v = build(mode, clone_id=clone_id) if clone_id else build(mode)
+    assert not [c for c in v.walk_children() if isinstance(c, discord.ui.Button) and c.label == "Dashboard"]
     assert _count(v) <= CEILING
 
 

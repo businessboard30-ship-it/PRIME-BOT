@@ -445,9 +445,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         boost_row.add_item(LeaderboardCardButton(guild.id, clone_id))
         if is_prem:
             boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))
-        dash_btn = _dashboard_link_button(clone_id, mode, guild.id)
-        if dash_btn is not None:
-            boost_row.add_item(dash_btn)
         container.add_item(boost_row)
 
         # Go Premium footer — only show if guild isn't already premium.
