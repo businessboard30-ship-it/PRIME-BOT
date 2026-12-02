@@ -191,6 +191,20 @@ def _get_handler_class(path):
     return _handler_classes[route]
 
 
+def _error_body(handler, exc) -> bytes:
+    """Generic 500 body. A request carrying the CRON_SECRET (our own Cloudflare cron worker) also gets the exception type and
+    message, so the cron log names the real cause. Nobody else ever sees internals."""
+    import json
+    detail = "Internal server error"
+    try:
+        from config import CRON_SECRET
+        if CRON_SECRET and handler.headers.get("Authorization", "") == f"Bearer {CRON_SECRET}" and exc is not None:
+            detail = f"{type(exc).__name__}: {exc}"[:500]
+    except Exception:
+        pass
+    return json.dumps({"status": "error", "message": detail}).encode()
+
+
 class Dispatcher(BaseHTTPRequestHandler):
     def _dispatch(self, method):
         path = urlparse(self.path).path
@@ -220,7 +234,7 @@ class Dispatcher(BaseHTTPRequestHandler):
             return
         try:
             cls = _get_handler_class(path)
-        except Exception:
+        except Exception as load_exc:
             logger.exception("Failed to load handler module for %s", path)
             self.send_response(500)
             self.send_header("Content-Type", "application/json")
@@ -228,7 +242,7 @@ class Dispatcher(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.end_headers()
-            self.wfile.write(b'{"status": "error", "message": "Internal server error"}')
+            self.wfile.write(_error_body(self, load_exc))
             return
         if cls is None:
             self.send_response(404)
@@ -255,7 +269,7 @@ class Dispatcher(BaseHTTPRequestHandler):
         fn = getattr(self, f"do_{method}")
         try:
             fn()
-        except Exception:
+        except Exception as run_exc:
             logger.exception("Unhandled error in %s for %s", cls.__module__, path)
             try:
                 self.send_response(500)
@@ -264,7 +278,7 @@ class Dispatcher(BaseHTTPRequestHandler):
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                 self.send_header("Access-Control-Allow-Headers", "Content-Type")
                 self.end_headers()
-                self.wfile.write(b'{"status": "error", "message": "Internal server error"}')
+                self.wfile.write(_error_body(self, run_exc))
             except Exception:
                 logger.debug("swallowed exception in Dispatcher._dispatch", exc_info=True)
                 pass  # headers already sent
