@@ -459,7 +459,7 @@ PREMIUM_REMINDER_DAYS = 3
 # Longer Premium plans (one-time payments, per server, same perks as monthly).
 # Yearly = $16 (about 78% off 12 x the $5.99 monthly price). Lifetime is stored as a
 # far-future expiry (100 years), so no schema change and reminders never fire.
-PREMIUM_YEARLY_FEE_USD = 16
+PREMIUM_YEARLY_FEE_USD = 15
 PREMIUM_YEARLY_DAYS = 365
 PREMIUM_LIFETIME_FEE_USD = 99.99
 PREMIUM_LIFETIME_DAYS = 36500
