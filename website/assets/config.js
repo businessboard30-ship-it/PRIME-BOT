@@ -13,5 +13,5 @@ window.SITE_CONFIG = {
   DTHINGS_URL: "https://discordthings.com/bot/1539561247299604610",
   DTHINGS_VOTE_URL: "https://discordthings.com/bot/1539561247299604610",
   // Public JSON endpoint (api/public_stats.py): {"servers":123}. Feeds the stats strip and the status page.
-  STATS_API_URL: "https://web-production-7c6ac3fb.up.railway.app/api/public_stats"
+  STATS_API_URL: "https://web-production-6ab6d926.up.railway.app/api/public_stats"
 };
