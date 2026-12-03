@@ -70,6 +70,11 @@ function render(d) {
   if (d.tagline) header.append(el("p", d.tagline));
   header.append(el("div", d.members.toLocaleString() + " members", "muted"));
   if (d.join_url) header.append(link("Join server", d.join_url, "btn"));
+  if (d.socials && d.socials.length) {
+    const row = el("nav", "", "socials");
+    row.append(...d.socials.map((s) => link(s.label, s.url, "social s-" + s.id)));
+    header.append(row);
+  }
   const parts = [header];
 
   if (d.about) parts.push(section("About", el("p", d.about, "pre")));
@@ -86,6 +91,14 @@ function render(d) {
     const box = el("div", "", "links");
     box.append(...d.links.map((l) => link(l.label, l.url)));
     parts.push(section("Links", box));
+  }
+  if (d.extra_body) parts.push(section(d.extra_title || "More", el("p", d.extra_body, "pre")));
+  if (d.terms) {
+    const box = el("details");
+    box.append(el("summary", "Terms and rules"), el("p", d.terms, "pre"));
+    const s = el("section");
+    s.append(box);
+    parts.push(s);
   }
   parts.push(el("footer", "My Server Site · powered by PRIME-BOT"));
   page.replaceChildren(...parts);

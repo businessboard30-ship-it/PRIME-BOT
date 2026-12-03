@@ -127,7 +127,8 @@ def test_public_payload_is_a_whitelist():
         assert secret not in flat, secret
     assert out["name"] == "My Server" and out["join_url"] == "https://discord.gg/abc123" and out["members"] == 1234
     assert out["theme"]["id"] == "aurora" and out["posts"][0]["pinned"] is True and out["posts"][0]["at"].startswith("2026-01-02")
-    assert set(out) == {"slug", "name", "tagline", "about", "icon", "members", "theme", "animation", "join_url", "links", "posts"}
+    assert set(out) == {"slug", "name", "tagline", "about", "icon", "members", "theme", "animation", "join_url", "links", "socials", "terms",
+                        "extra_title", "extra_body", "posts"}
 
 
 def test_public_payload_drops_bad_values():
@@ -252,7 +253,7 @@ def test_site_screens_build_within_discord_limits():
     page = {**PAGE, "animation": {"effect": "custom"}}
 
     async def build():
-        for cls in (vs.SiteView, vs.AnimationView, vs.PostsView, vs.JoinView):
+        for cls in (vs.SiteView, vs.AnimationView, vs.PostsView, vs.JoinView, vs.SocialsView):
             view = cls(1, None, 2, {"page": page, "posts": posts})
             assert len(list(view.walk_children())) <= 40, cls.__name__
             view.to_components()
@@ -267,3 +268,19 @@ def test_static_site_never_renders_html_and_matches_api_base():
     import json
     base = json.loads((site / "config.json").read_text())["api_base"]
     assert base in (site / "_headers").read_text()
+
+
+@pytest.mark.parametrize("platform,raw,expected", [
+    ("youtube", "@my.channel", "https://youtube.com/@my.channel"),
+    ("telegram", "mygroup", "https://t.me/mygroup"),
+    ("instagram", "www.instagram.com/me", "https://www.instagram.com/me"),
+    ("tiktok", "https://www.tiktok.com/@me", "https://www.tiktok.com/@me"),
+    ("youtube", "https://evil.com/youtube.com", None),
+    ("youtube", "https://notyoutube.com/x", None),
+    ("x", "javascript:alert(1)", None),
+    ("whatsapp", "mynumber", None),
+    ("website", "example.com", "https://example.com"),
+    ("myspace", "me", None),
+])
+def test_clean_social(platform, raw, expected):
+    assert sp.clean_social(platform, raw) == expected

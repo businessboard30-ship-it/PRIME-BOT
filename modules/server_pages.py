@@ -137,6 +137,59 @@ def clean_animation(raw) -> Dict:
     return out
 
 
+# ── social buttons ───────────────────────────────────────────────────────
+# id -> (label, allowed hosts, address built from a bare @handle or None when a full link is required)
+SOCIALS = {
+    "youtube": ("YouTube", ("youtube.com", "youtu.be"), "https://youtube.com/@{}"),
+    "tiktok": ("TikTok", ("tiktok.com",), "https://tiktok.com/@{}"),
+    "telegram": ("Telegram", ("t.me", "telegram.me"), "https://t.me/{}"),
+    "instagram": ("Instagram", ("instagram.com",), "https://instagram.com/{}"),
+    "x": ("X", ("x.com", "twitter.com"), "https://x.com/{}"),
+    "facebook": ("Facebook", ("facebook.com", "fb.com", "fb.gg"), "https://facebook.com/{}"),
+    "twitch": ("Twitch", ("twitch.tv",), "https://twitch.tv/{}"),
+    "kick": ("Kick", ("kick.com",), "https://kick.com/{}"),
+    "reddit": ("Reddit", ("reddit.com",), "https://reddit.com/r/{}"),
+    "github": ("GitHub", ("github.com",), "https://github.com/{}"),
+    "snapchat": ("Snapchat", ("snapchat.com",), "https://snapchat.com/add/{}"),
+    "whatsapp": ("WhatsApp", ("wa.me", "whatsapp.com"), None),
+    "spotify": ("Spotify", ("spotify.com",), None),
+    "website": ("Website", (), None),
+}
+MAX_TERMS, MAX_EXTRA_TITLE, MAX_EXTRA_BODY = 3000, 60, 2000
+
+
+def clean_social(platform: str, value: Optional[str]) -> Optional[str]:
+    """A full https link on that platform's own domain, or a bare handle turned into one. Anything else -> None."""
+    if platform not in SOCIALS or not isinstance(value, str):
+        return None
+    _, hosts, template = SOCIALS[platform]
+    value = value.strip()
+    handle = value.lstrip("@")
+    # A dot alone is ambiguous (handles may contain one), so "name.com/..." style input is treated as a link.
+    looks_like_link = "/" in value or any(value.lower().startswith(h) or value.lower().startswith("www." + h) for h in hosts)
+    if template and not looks_like_link and re.fullmatch(r"[A-Za-z0-9_.-]{2,64}", handle) and handle.strip("."):
+        return template.format(handle)
+    if "://" not in value:
+        value = "https://" + value
+    url = clean_link(value)
+    if url is None:
+        return None
+    host = (urlsplit(url).hostname or "").lower()
+    if hosts and not any(host == h or host.endswith("." + h) for h in hosts):
+        return None
+    return url
+
+
+def clean_socials(raw) -> Dict[str, str]:
+    raw = raw if isinstance(raw, dict) else {}
+    out = {}
+    for platform in SOCIALS:
+        url = clean_social(platform, raw.get(platform))
+        if url:
+            out[platform] = url
+    return out
+
+
 # ── text and links ───────────────────────────────────────────────────────
 
 def clean_text(value: Optional[str], maxlen: int, multiline: bool = False) -> str:
@@ -224,6 +277,10 @@ def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
         "animation": clean_animation(page.get("animation")),
         "join_url": f"https://discord.gg/{code}" if valid_invite_code(code) else "",
         "links": clean_links(page.get("links") if isinstance(page.get("links"), list) else []),
+        "socials": [{"id": k, "label": SOCIALS[k][0], "url": v} for k, v in clean_socials(page.get("socials")).items()],
+        "terms": clean_text(page.get("terms"), MAX_TERMS, multiline=True),
+        "extra_title": clean_text(page.get("extra_title"), MAX_EXTRA_TITLE),
+        "extra_body": clean_text(page.get("extra_body"), MAX_EXTRA_BODY, multiline=True),
         "posts": [{"title": clean_text(p.get("title"), MAX_POST_TITLE), "body": clean_text(p.get("body"), MAX_POST_BODY, multiline=True),
                    "pinned": bool(p.get("pinned")), "at": p["created_at"].isoformat() if p.get("created_at") else None}
                   for p in posts],
