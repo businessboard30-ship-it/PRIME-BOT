@@ -45,6 +45,11 @@ PREMIUM_THEMES: Dict[str, Dict[str, str]] = {
 }
 ALL_THEMES: Dict[str, Dict[str, str]] = {**THEMES, **PREMIUM_THEMES}
 DEFAULT_THEME = "midnight"
+# The light look from the design mockup. Free; new pages start on it (existing pages keep what they picked).
+THEMES["showcase"] = {"name": "Showcase", "bg": "#f4f4f6", "surface": "#ffffff", "text": "#111113", "muted": "#66666e",
+                      "accent": "#111113", "font": "Inter, system-ui, sans-serif"}
+ALL_THEMES = {"showcase": THEMES["showcase"], **{k: v for k, v in ALL_THEMES.items() if k != "showcase"}}      # Showcase listed first
+NEW_PAGE_THEME = "showcase"
 
 # ── animations (picked from fixed lists: admins never supply CSS or JavaScript) ──
 EFFECTS = {"none": "None", "stars": "Twinkling stars", "snow": "Snow", "rain": "Rain", "bubbles": "Bubbles",

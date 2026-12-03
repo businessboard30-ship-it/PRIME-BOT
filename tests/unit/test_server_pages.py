@@ -44,7 +44,7 @@ def test_valid_slug(slug, ok):
 # ── themes ───────────────────────────────────────────────────────────────
 
 def test_every_theme_is_readable():
-    assert len(sp.THEMES) == 8
+    assert len(sp.THEMES) == 9
     for tid, t in sp.THEMES.items():
         assert sp.contrast(t["text"], t["bg"]) >= 7, tid
         assert sp.contrast(t["text"], t["surface"]) >= 7, tid
@@ -315,7 +315,7 @@ def test_slug_cooldown():
 
 
 def test_premium_themes_are_readable_and_gated():
-    assert len(sp.THEMES) == 8 and set(sp.PREMIUM_THEMES) == {"ocean", "gold", "crimson", "paper"}
+    assert len(sp.THEMES) == 9 and "showcase" in sp.THEMES and set(sp.PREMIUM_THEMES) == {"ocean", "gold", "crimson", "paper"}
     for tid, t in sp.PREMIUM_THEMES.items():
         assert sp.contrast(t["text"], t["bg"]) >= 7 and sp.contrast(t["text"], t["surface"]) >= 7, tid
         assert sp.accent_ok(t["accent"], tid), tid
@@ -432,3 +432,12 @@ def test_static_site_has_redirect_branding_and_copy_link():
     js = (ROOT / "server-pages" / "app.js").read_text()
     assert '"moved"' in js and "replaceState" in js and "d.branding !== false" in js and "clipboard" in js
     assert "innerHTML" not in js
+
+
+def test_new_pages_start_on_the_light_showcase_theme():
+    t = sp.THEMES["showcase"]
+    assert sp.NEW_PAGE_THEME == "showcase" and list(sp.ALL_THEMES)[0] == "showcase"
+    assert sp.contrast(t["text"], t["bg"]) >= 7 and sp.contrast(t["text"], t["surface"]) >= 7 and sp.accent_ok(t["accent"], "showcase")
+    assert (ROOT / "server-pages" / "fonts" / "inter.woff2").stat().st_size > 10_000      # Inter, self-hosted (CSP allows only 'self')
+    css = (ROOT / "server-pages" / "style.css").read_text()
+    assert "/fonts/inter.woff2" in css and "http" not in css and "style=" not in (ROOT / "server-pages" / "index.html").read_text()
