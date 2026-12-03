@@ -72,9 +72,9 @@ async def ensure_page(guild_id: int, clone_id: Optional[int], name: str, icon_ur
             for slug in sp.slug_candidates(sp.slugify(name), guild_id):
                 try:
                     await c.execute(
-                        "INSERT INTO server_pages (guild_id, clone_id, slug, guild_name, icon_url, member_count, synced_at) "
-                        "VALUES ($1, $2, $3, $4, $5, $6, NOW()) ON CONFLICT DO NOTHING",
-                        guild_id, clone_id, slug, sp.clean_text(name, 100), icon, member_count)
+                        "INSERT INTO server_pages (guild_id, clone_id, slug, guild_name, icon_url, member_count, synced_at, theme) "
+                        "VALUES ($1, $2, $3, $4, $5, $6, NOW(), $7) ON CONFLICT DO NOTHING",
+                        guild_id, clone_id, slug, sp.clean_text(name, 100), icon, member_count, sp.NEW_PAGE_THEME)
                 except asyncpg.UniqueViolationError:
                     continue                                   # slug taken by another server: try the next candidate
                 if await c.fetchval("SELECT 1 FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",

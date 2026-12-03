@@ -16,6 +16,10 @@ const ICONS = {
   doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6",
   star: "M12 2l3 7 7 .6-5.300 4.700 1.600 7.200L12 17.800 5.700 21.500l1.600-7.200L2 9.600 9 9z",
   check: "M5 12l5 5 9-10",
+  pad: "M6 7h12a4 4 0 0 1 4 4v1a4 4 0 0 1-4 4h-1l-2-2h-6l-2 2H6a4 4 0 0 1-4-4v-1a4 4 0 0 1 4-4zM7 10v4M5 12h4M16 11h.01M18 13h.01",
+  shield: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6z",
+  bolt: "M13 2L4 14h7l-1 8 9-12h-7z",
+  globe: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18",
 };
 
 function el(tag, text, cls) {
@@ -63,12 +67,20 @@ function state(message) {
 
 function mountains() {
   const svg = document.createElementNS(NS, "svg");
-  svg.setAttribute("viewBox", "0 0 430 210");
+  svg.setAttribute("viewBox", "0 0 460 230");
   svg.setAttribute("class", "mtn");
   svg.setAttribute("aria-hidden", "true");
-  const p = document.createElementNS(NS, "path");
-  p.setAttribute("d", "M0 210L90 150l50-30 60-90 40 50 30-20 70 80 60 40v50z");
-  svg.append(p);
+  const layers = [
+    ["M0 230L40 176l38-26 34 18 52-70 30 24 46-84 40 62 34-30 56 74 40-20 50 56 40 20v50z", "ridge back"],
+    ["M0 230L60 190l44-34 40 22 60-92 36 40 50-70 56 86 44-28 60 76 40 30v50z", "ridge mid"],
+    ["M0 230L30 206l50-20 46 24 64-58 40 36 62-54 52 62 46-26 70 40v46z", "ridge front"],
+  ];
+  layers.forEach(([d, cls]) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    p.setAttribute("class", cls);
+    svg.append(p);
+  });
   return svg;
 }
 
@@ -168,7 +180,27 @@ function render(d) {
   // Main column
   const main = el("div", "", "col");
   main.append(hero);
-  if (d.about) main.append(card("about", titled("users", "About Us"), el("p", d.about, "pre about")));
+  if (d.about) {
+    const hl = el("div", "", "hl");
+    [["pad", "Great Community", "Meet amazing people from all around the world."], ["shield", "Active Moderation", "A safe and respectful space for everyone."],
+     ["bolt", "Regular Events", "Games, giveaways, and more."], ["star", "All Are Welcome", "New or experienced, there's a place for you."]].forEach(([ic, title, sub]) => {
+      const item = el("div");
+      const round = el("span", "", "round");
+      round.append(icon(ic));
+      item.append(round, el("b", title), el("small", sub));
+      hl.append(item);
+    });
+    main.append(card("about", titled("users", "About Us"), el("p", d.about, "pre about"), hl));
+  }
+  const featured = () => {
+    const box = el("div", "", "feat");
+    d.links.forEach((l) => {
+      const a = link("", l.url);
+      a.append(icon("link"), el("span", l.label), icon("arrow"));
+      box.append(a);
+    });
+    return [titled("link", "Featured Links"), box];
+  };
   if (d.posts.length) {
     const grid = el("div", "", "ann");
     d.posts.forEach((post) => {
@@ -177,16 +209,15 @@ function render(d) {
       a.append(el("h3", (post.pinned ? "📌 " : "") + post.title), el("p", post.body, "pre"));
       grid.append(a);
     });
-    main.append(card("news", titled("mega", "Latest Announcements"), grid));
-  }
-  if (d.links.length) {
-    const box = el("div", "", "feat");
-    d.links.forEach((l) => {
-      const a = link("", l.url);
-      a.append(icon("link"), el("span", l.label), icon("arrow"));
-      box.append(a);
-    });
-    main.append(card("links", titled("link", "Featured Links"), box));
+    const parts = [titled("mega", "Latest Announcements"), grid];
+    if (d.links.length) {
+      const rule = el("div", "", "rule");
+      rule.id = "links";
+      parts.push(rule, ...featured());
+    }
+    main.append(card("news", ...parts));
+  } else if (d.links.length) {
+    main.append(card("links", ...featured()));
   }
   if (d.extra_body) main.append(card("", titled("info", d.extra_title || "More"), el("p", d.extra_body, "pre")));
   if (d.terms) {
@@ -200,17 +231,24 @@ function render(d) {
   const join = el("section", "", "join");
   join.append(icon("discord", "big"), el("h2", "Join Our Discord"), el("p", "Connect with our community, get the latest updates and be part of the journey."), joinButton(d, "Join Now", "white"));
   side.append(join);
-  if (d.socials && d.socials.length) {
+  const quick = [];
+  if (d.join_url) quick.push(["Discord Invite", "Join our server", d.join_url, "discord", "s-discord"]);
+  (d.socials || []).forEach((x) => quick.push([x.label, "Follow us for updates", x.url, x.label.charAt(0), "s-" + x.id]));
+  if (quick.length) {
     const list = el("div", "", "ql");
-    d.socials.forEach((s) => {
-      const a = link("", s.url);
-      a.append(el("b", s.label.charAt(0), "dot s-" + s.id), el("span", s.label), icon("chev"));
+    quick.forEach(([label, sub, url, mark, cls]) => {
+      const a = link("", url);
+      const dot = el("span", "", "dot " + cls);
+      if (mark === "discord") dot.append(icon("discord")); else dot.textContent = mark;
+      const words = el("span", "", "words");
+      words.append(el("b", label), el("small", sub));
+      a.append(dot, words, icon("chev"));
       list.append(a);
     });
     side.append(card("", titled("link", "Quick Links"), list));
   }
   const stats = el("div", "", "stats");
-  [[d.members.toLocaleString(), "Members"], [String(d.posts.length), "Announcements"], [String(d.links.length + (d.socials ? d.socials.length : 0)), "Links"]].forEach(([n, l]) => {
+  [[d.members.toLocaleString(), "Total Members"], [String(d.posts.length), "Announcements"], [String(d.links.length), "Featured Links"], [String((d.socials || []).length), "Social Links"]].forEach(([n, l]) => {
     const s = el("div");
     s.append(el("strong", n), el("small", l));
     stats.append(s);
@@ -220,8 +258,12 @@ function render(d) {
   const body = el("main", "", "grid");
   body.append(main, side);
   const foot = el("footer");
-  foot.append(el("span", d.name));
-  if (d.branding !== false) foot.append(el("small", "My Server Site · powered by PRIME-BOT"));
+  const left = el("div", "", "foot-brand");
+  const words = el("span", "", "words");
+  words.append(el("b", d.name), el("small", d.tagline || ""));
+  left.append(iconBox(d, "mini"), words);
+  const right = el("small", "© " + new Date().getFullYear() + " " + d.name + ". All rights reserved." + (d.branding !== false ? " · My Server Site, powered by PRIME-BOT" : ""));
+  foot.append(left, right);
   page.replaceChildren(bar, body, foot);
   animate(d.animation);
 }
