@@ -906,6 +906,8 @@ TURNSTILE_ENABLED = bool(TURNSTILE_SECRET_KEY and TURNSTILE_PAGES_URL and VERIFY
 # Read from this file ONLY: the DASH_PAGES_URL / DASH_OAUTH_REDIRECT_URI variables on Railway are ignored, so nothing
 # has to be (or can be mistyped) there. If Cloudflare gives the project a different pages.dev name, change it here.
 DASH_PAGES_URL = "https://prime-bot-dash.pages.dev"
+# My Server Site (server-pages/ on Cloudflare Pages): public pages live at <this>/s/<slug>.
+SERVER_PAGES_URL = "https://my-server-site.pages.dev"
 DASH_OAUTH_REDIRECT_URI = f"{PUBLIC_BASE_URL}/api/dash"
 DASH_SESSION_MINUTES = int(os.getenv("DASH_SESSION_MINUTES", "720"))
 # Owner area (Phase 0): shorter sessions, step-up window, and an env-driven owner list.

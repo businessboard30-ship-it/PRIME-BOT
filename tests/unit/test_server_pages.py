@@ -127,7 +127,7 @@ def test_public_payload_is_a_whitelist():
         assert secret not in flat, secret
     assert out["name"] == "My Server" and out["join_url"] == "https://discord.gg/abc123" and out["members"] == 1234
     assert out["theme"]["id"] == "aurora" and out["posts"][0]["pinned"] is True and out["posts"][0]["at"].startswith("2026-01-02")
-    assert set(out) == {"slug", "name", "tagline", "about", "icon", "members", "theme", "join_url", "links", "posts"}
+    assert set(out) == {"slug", "name", "tagline", "about", "icon", "members", "theme", "animation", "join_url", "links", "posts"}
 
 
 def test_public_payload_drops_bad_values():
@@ -234,3 +234,36 @@ def test_api_serves_only_public_pages(monkeypatch):
 def test_api_route_is_registered_and_cog_loaded():
     assert '"/api/server_page": "api.server_page"' in (ROOT / "api_server.py").read_text()
     assert "discord_bot.cogs.server_pages" in (ROOT / "discord_bot/bot.py").read_text()
+
+
+# ── My Server Site: animations, panel screens, static site ───────────────
+
+def test_clean_animation_only_allows_known_values():
+    assert sp.clean_animation(None) == sp.DEFAULT_ANIMATION
+    out = sp.clean_animation({"effect": "url(x)", "motion": ["a"], "speed": 99, "amount": "nope", "symbol": " \n", "css": "x"})
+    assert out == {**sp.DEFAULT_ANIMATION, "speed": 5}
+    out = sp.clean_animation({"effect": "custom", "symbol": "🔥", "motion": "rise", "speed": "2"})
+    assert (out["effect"], out["symbol"], out["motion"], out["speed"]) == ("custom", "🔥", "rise", 2)
+
+
+def test_site_screens_build_within_discord_limits():
+    from discord_bot.cogs import _views_server_site as vs
+    posts = [{"id": 1, "title": "News", "pinned": True}]
+    page = {**PAGE, "animation": {"effect": "custom"}}
+
+    async def build():
+        for cls in (vs.SiteView, vs.AnimationView, vs.PostsView, vs.JoinView):
+            view = cls(1, None, 2, {"page": page, "posts": posts})
+            assert len(list(view.walk_children())) <= 40, cls.__name__
+            view.to_components()
+    asyncio.run(build())
+    assert vs.parse_links("Site | https://example.com\nbad line\nX | http://no.com") == [{"label": "Site", "url": "https://example.com"}]
+
+
+def test_static_site_never_renders_html_and_matches_api_base():
+    site = ROOT / "server-pages"
+    js = (site / "app.js").read_text()
+    assert "innerHTML" not in js and "insertAdjacentHTML" not in js and "eval(" not in js
+    import json
+    base = json.loads((site / "config.json").read_text())["api_base"]
+    assert base in (site / "_headers").read_text()
