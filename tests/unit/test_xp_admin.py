@@ -71,3 +71,68 @@ def test_xp_panel_renders_and_gates():
         view.amount = 5
         assert not view._ready()                                     # still no member
     asyncio.run(go())
+
+
+def _fake_interaction(owner_id=1, user_id=1, perms_manage=True):
+    import types
+    from unittest.mock import AsyncMock, MagicMock
+    perms = types.SimpleNamespace(manage_guild=perms_manage, administrator=False)
+    i = MagicMock()
+    i.guild = types.SimpleNamespace(id=7, owner_id=owner_id)
+    i.user = types.SimpleNamespace(id=user_id)
+    i.permissions = perms
+    i.response.is_done = MagicMock(return_value=False)
+    i.response.defer = AsyncMock()
+    i.response.send_message = AsyncMock()
+    i.followup.send = AsyncMock()
+    return i
+
+
+def test_adjust_xp_on_a_non_premium_server_shows_the_pay_options(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from discord_bot.cogs import _views_xp_admin as v
+    from discord_bot.cogs import _views_premium as prem
+    monkeypatch.setattr(v.db, "is_guild_premium_active", AsyncMock(return_value=False))
+    pitch = AsyncMock()
+    monkeypatch.setattr(prem, "send_premium_pitch", pitch)
+    i = _fake_interaction()
+    asyncio.run(v.open_xp_admin(i, None))
+    pitch.assert_awaited_once()
+    assert pitch.await_args.args[1] == 7
+
+
+def test_adjust_xp_still_needs_manage_server_before_the_pitch(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from discord_bot.cogs import _views_xp_admin as v
+    from discord_bot.cogs import _views_premium as prem
+    monkeypatch.setattr(v.db, "is_guild_premium_active", AsyncMock(return_value=False))
+    pitch = AsyncMock()
+    monkeypatch.setattr(prem, "send_premium_pitch", pitch)
+    i = _fake_interaction(perms_manage=False)
+    asyncio.run(v.open_xp_admin(i, None))
+    pitch.assert_not_awaited()
+
+
+def test_gift_on_a_non_premium_server_shows_pay_options_to_anyone(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from discord_bot.cogs import _views_premium_gift as g
+    from discord_bot.cogs import _views_premium as prem
+    monkeypatch.setattr(g.db, "is_guild_premium_active", AsyncMock(return_value=False))
+    pitch = AsyncMock()
+    monkeypatch.setattr(prem, "send_premium_pitch", pitch)
+    i = _fake_interaction(owner_id=1, user_id=999)          # NOT the owner
+    asyncio.run(g.open_gift_panel(i, None))
+    pitch.assert_awaited_once()
+
+
+def test_gift_on_a_premium_server_is_still_owner_only(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from discord_bot.cogs import _views_premium_gift as g
+    monkeypatch.setattr(g.db, "is_guild_premium_active", AsyncMock(return_value=True))
+    i = _fake_interaction(owner_id=1, user_id=999)
+    asyncio.run(g.open_gift_panel(i, None))
+    assert "server owner" in str(i.response.send_message.await_args)

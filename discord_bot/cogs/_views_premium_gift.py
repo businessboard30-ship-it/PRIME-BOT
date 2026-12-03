@@ -20,13 +20,14 @@ async def open_gift_panel(interaction: discord.Interaction, clone_id=None):
     guild = interaction.guild
     if guild is None:
         return await interaction.response.send_message("Use this in a server.", ephemeral=True)
-    if interaction.user.id != guild.owner_id:
-        return await interaction.response.send_message(
-            "🎁 Only the **server owner** can gift levels and boosts.", ephemeral=True)
     if not await db.is_guild_premium_active(guild.id, clone_id):
+        # Not premium: whoever taps gets the pay options (anyone can unlock Premium for the server), owner or not.
         from discord_bot.cogs._views_premium import send_premium_pitch
         await interaction.response.defer(ephemeral=True)
         return await send_premium_pitch(interaction, guild.id, clone_id)
+    if interaction.user.id != guild.owner_id:
+        return await interaction.response.send_message(
+            "🎁 Only the **server owner** can gift levels and boosts.", ephemeral=True)
     view = await GiftPanel.create(guild, clone_id)
     await interaction.response.send_message(view=view, ephemeral=True)
 

@@ -5,7 +5,7 @@
 roles kept in step. Opened by the /xp command and by the "Adjust XP" button on /leaderboard.
 
 Everything happens inside the panel (member picker, action dropdown, one number box, role-sync toggle, preview, Apply), so the
-command itself has no options. Needs Manage Server, checked when it opens and again on every click. The math and the role
+command itself has no options. Needs Manage Server, checked when it opens and again on every click. Premium servers only: other servers get the Premium pay options instead. The math and the role
 diff live in modules/xp_admin.py. Changes are written straight to discord_xp: no level-up card, no pings.
 """
 
@@ -46,6 +46,12 @@ async def open_xp_admin(interaction: discord.Interaction, clone_id, member: Opti
         return await _reply(interaction, "This only works inside a server.")
     if not _can_adjust(interaction):
         return await _reply(interaction, DENIED)
+    if not await db.is_guild_premium_active(interaction.guild.id, clone_id):
+        # Level admin is a Premium feature: show the pay options (anyone in the server can unlock Premium for it).
+        from discord_bot.cogs._views_premium import send_premium_pitch
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        return await send_premium_pitch(interaction, interaction.guild.id, clone_id)
     view = XPAdminView(interaction.user.id, interaction.guild, clone_id, member)
     await view.refresh_stats()
     await _reply(interaction, view=view)
