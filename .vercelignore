@@ -24,3 +24,6 @@ unlock-pages/
 # Misc backend-only assets not needed for the frontend build.
 *.ttf
 *.sql
+
+# server-pages/ is deployed to Cloudflare Pages.
+server-pages/

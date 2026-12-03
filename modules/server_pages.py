@@ -30,6 +30,14 @@ THEMES: Dict[str, Dict[str, str]] = {
 }
 DEFAULT_THEME = "midnight"
 
+# ── animations (picked from fixed lists: admins never supply CSS or JavaScript) ──
+EFFECTS = {"none": "None", "stars": "Twinkling stars", "snow": "Snow", "rain": "Rain", "bubbles": "Bubbles",
+           "confetti": "Confetti", "aurora": "Aurora glow", "custom": "Custom (your own emoji)"}
+MOTIONS = {"fall": "Fall", "rise": "Rise", "drift": "Drift sideways", "twinkle": "Twinkle", "spin": "Spin and fall"}
+ENTRANCES = {"none": "None", "fade": "Fade in", "slide": "Slide up", "zoom": "Zoom in"}
+MAX_SYMBOL, MAX_POSTS_PER_DAY = 4, 10
+DEFAULT_ANIMATION = {"effect": "none", "entrance": "fade", "speed": 3, "amount": 3, "symbol": "\u2728", "motion": "fall"}
+
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 _INVITE = re.compile(r"^[A-Za-z0-9-]{2,32}$")
 # Control characters and the invisible bidi / zero-width characters used to disguise text or links.
@@ -106,6 +114,27 @@ def effective_accent(theme: str, accent: Optional[str]) -> str:
     theme = valid_theme(theme)
     a = normalize_accent(accent)
     return a if a and accent_ok(a, theme) else THEMES[theme]["accent"]
+
+
+def clean_animation(raw) -> Dict:
+    """Any stored or submitted value -> a complete, safe animation setting."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(DEFAULT_ANIMATION)
+    for key, allowed in (("effect", EFFECTS), ("entrance", ENTRANCES), ("motion", MOTIONS)):
+        if isinstance(raw.get(key), str) and raw[key] in allowed:
+            out[key] = raw[key]
+    for key in ("speed", "amount"):
+        try:
+            out[key] = min(5, max(1, int(raw.get(key, out[key]))))
+        except (TypeError, ValueError):
+            pass
+    symbol = raw.get("symbol")
+    if isinstance(symbol, str):
+        # Zero-width joiner stays: compound emoji are built with it.
+        symbol = "".join(ch for ch in symbol if ch == "\u200d" or (ch.isprintable() and not ch.isspace()))[:MAX_SYMBOL * 2]
+        if symbol.strip("\u200d"):
+            out["symbol"] = symbol
+    return out
 
 
 # ── text and links ───────────────────────────────────────────────────────
@@ -192,6 +221,7 @@ def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
         "members": max(0, int(page.get("member_count") or 0)),
         "theme": {"id": theme, "name": t["name"], "bg": t["bg"], "surface": t["surface"], "text": t["text"],
                   "muted": t["muted"], "accent": accent, "on_accent": on_accent(accent), "font": t["font"]},
+        "animation": clean_animation(page.get("animation")),
         "join_url": f"https://discord.gg/{code}" if valid_invite_code(code) else "",
         "links": clean_links(page.get("links") if isinstance(page.get("links"), list) else []),
         "posts": [{"title": clean_text(p.get("title"), MAX_POST_TITLE), "body": clean_text(p.get("body"), MAX_POST_BODY, multiline=True),

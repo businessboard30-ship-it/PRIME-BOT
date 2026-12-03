@@ -11,7 +11,7 @@ from modules import server_pages as sp
 logger = logging.getLogger(__name__)
 
 # Columns an admin flow may change (anything else is ignored), each paired with its cleaner.
-_EDITABLE = {"published", "theme", "accent", "title", "tagline", "about", "invite_code", "links"}
+_EDITABLE = {"published", "theme", "accent", "title", "tagline", "about", "invite_code", "links", "animation"}
 
 
 async def _pool():
@@ -23,6 +23,11 @@ def _row(r) -> Optional[Dict]:
     if r is None:
         return None
     d = dict(r)
+    if isinstance(d.get("animation"), str):
+        try:
+            d["animation"] = json.loads(d["animation"])
+        except ValueError:
+            d["animation"] = {}
     if isinstance(d.get("links"), str):
         try:
             d["links"] = json.loads(d["links"])
@@ -108,9 +113,11 @@ async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optio
             clean[key] = value if sp.valid_invite_code(value) else None
         elif key == "links":
             clean[key] = json.dumps(sp.clean_links(value))
+        elif key == "animation":
+            clean[key] = json.dumps(sp.clean_animation(value))
     if not clean:
         return await get_by_guild(guild_id, clone_id)
-    sets = ", ".join(f"{k} = ${i}" + ("::jsonb" if k == "links" else "") for i, k in enumerate(clean, start=3))
+    sets = ", ".join(f"{k} = ${i}" + ("::jsonb" if k in ("links", "animation") else "") for i, k in enumerate(clean, start=3))
     pool = await _pool()
     async with pool.acquire() as c:
         row = await c.fetchrow(
@@ -127,3 +134,29 @@ async def list_posts(guild_id: int, clone_id: Optional[int], limit: int = 10) ->
             "AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY pinned DESC, created_at DESC LIMIT $3",
             guild_id, clone_id, max(1, min(int(limit), 50)))
     return [dict(r) for r in rows]
+
+
+async def add_post(guild_id: int, clone_id: Optional[int], author_id: int, title: str, body: str, pinned: bool = False) -> str:
+    """'ok', 'empty' or 'limit' (at most MAX_POSTS_PER_DAY per server per day)."""
+    title = sp.clean_text(title, sp.MAX_POST_TITLE)
+    body = sp.clean_text(body, sp.MAX_POST_BODY, multiline=True)
+    if not title or not body:
+        return "empty"
+    pool = await _pool()
+    async with pool.acquire() as c:
+        recent = await c.fetchval(
+            "SELECT COUNT(*) FROM server_page_posts WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 "
+            "AND created_at > NOW() - INTERVAL '1 day'", guild_id, clone_id)
+        if (recent or 0) >= sp.MAX_POSTS_PER_DAY:
+            return "limit"
+        await c.execute(
+            "INSERT INTO server_page_posts (guild_id, clone_id, title, body, pinned, author_id) VALUES ($1, $2, $3, $4, $5, $6)",
+            guild_id, clone_id, title, body, bool(pinned), author_id)
+    return "ok"
+
+
+async def delete_post(guild_id: int, clone_id: Optional[int], post_id: int) -> None:
+    pool = await _pool()
+    async with pool.acquire() as c:
+        await c.execute("DELETE FROM server_page_posts WHERE id = $3 AND guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
+                        guild_id, clone_id, post_id)
