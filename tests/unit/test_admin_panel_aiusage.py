@@ -1,7 +1,7 @@
 import asyncio
 
 from discord_bot.cogs import _views_admin_panel_aiusage as v
-from modules import ai_usage_stats as st
+from modules import ai_chat_stats as st
 
 STATS = {"chat_today": 12, "chat_total": 3456, "users_today": 5, "users_total": 400, "dm_today": 2, "dm_total": 90,
          "img_today": 1, "img_total": 77, "top_today": [(111, 9), (222, 3)], "top_all": [(222, 2000), (111, 1000)]}
@@ -24,13 +24,13 @@ class _Cog:
 
 def test_view_loads_and_survives_db_failure(monkeypatch):
     async def ok(): return STATS
-    monkeypatch.setattr(v.ai_usage_stats, "collect", ok)
+    monkeypatch.setattr(v.ai_chat_stats, "collect", ok)
     view = v.AIUsageView(_Cog(), 1)
     asyncio.run(view.load())
     assert "3,456" in "\n".join(view.body())
 
     async def boom(): raise RuntimeError("db")
-    monkeypatch.setattr(v.ai_usage_stats, "collect", boom)
+    monkeypatch.setattr(v.ai_chat_stats, "collect", boom)
     view = v.AIUsageView(_Cog(), 1)
     asyncio.run(view.load())
     assert "Couldn't read" in "\n".join(view.body())

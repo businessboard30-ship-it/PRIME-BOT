@@ -154,6 +154,7 @@ ROUTES = {
     "/api/cron_cleanup_pending_payments": "api.cron_cleanup_pending_payments",
     "/api/cron_ad_placement": "api.cron_ad_placement",
     "/api/cron_report_error": "api.cron_report_error",
+    "/api/server_page": "api.server_page",
     "/api/oauth_gdrive": "api.oauth_gdrive",
     "/api/discord_login_oauth": "api.discord_login_oauth",
     "/api/site_visits": "api.site_visits",
