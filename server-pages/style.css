@@ -80,9 +80,9 @@ svg.fill{fill:currentColor;stroke:none}
 .feat a span{flex:1;font-weight:600;font-size:13px}
 .feat a svg{color:#777}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.stats div+div{padding-left:13px;border-left:1px solid #e7e7e5}
+.stats div{min-width:0}.stats div+div{padding-left:13px;border-left:1px solid #e7e7e5}
 .stats strong{display:block;font-size:24px;line-height:1.2;letter-spacing:-.05em;font-weight:720;color:#111}
-.stats small{color:#777;font-size:11px}
+.stats small{display:block;color:#777;font-size:11px;white-space:nowrap;letter-spacing:-.02em}
 summary{cursor:pointer;font-weight:650}
 details p{margin-top:14px;color:#666;line-height:1.8}
 footer{display:flex;flex-direction:column;gap:3px;padding:28px max(28px,calc((100% - 1240px)/2));background:#111;color:#fff;font-size:13px}
