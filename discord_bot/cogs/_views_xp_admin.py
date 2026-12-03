@@ -9,6 +9,7 @@ command itself has no options. Needs Manage Server, checked when it opens and ag
 diff live in modules/xp_admin.py. Changes are written straight to discord_xp: no level-up card, no pings.
 """
 
+import asyncio
 import logging
 from typing import Optional
 
@@ -95,6 +96,10 @@ class _ActionSelect(discord.ui.Select):
                                  description="Put their XP at exactly this number"),
             discord.SelectOption(label="Reduce XP", value="reduce", emoji="➖", default=panel.mode == "reduce",
                                  description="Take this much XP off"),
+            discord.SelectOption(label="Add XP", value="add", emoji="➕", default=panel.mode == "add",
+                                 description="Give them this much extra XP"),
+            discord.SelectOption(label="Reset member to 0", value="reset", emoji="♻️", default=panel.mode == "reset",
+                                 description="Back to level 0 with no XP"),
         ])
         self.panel = panel
 
@@ -169,7 +174,7 @@ class XPAdminView(discord.ui.LayoutView):
     def render(self) -> "XPAdminView":
         self.clear_items()
         box = discord.ui.Container(accent_colour=discord.Color.orange())
-        box.add_item(discord.ui.TextDisplay("## ⚖️ Adjust XP and level"))
+        box.add_item(discord.ui.TextDisplay("## ⚙️ XP settings\nAdjust one member below, or reset the whole server at the bottom."))
         if self.member is None:
             box.add_item(discord.ui.TextDisplay("Pick a member, choose what to do, then enter the number."))
         else:
@@ -188,6 +193,7 @@ class XPAdminView(discord.ui.LayoutView):
         box.add_item(discord.ui.ActionRow(_ActionSelect(self)))
 
         amount_btn = discord.ui.Button(
+            disabled=self.mode in xa.NO_AMOUNT_MODES,
             label=(f"{xa.MODE_AMOUNT_LABELS[self.mode]}: {self.amount:,}" if self.amount is not None
                    else f"Enter: {xa.MODE_AMOUNT_LABELS[self.mode].lower()}"),
             emoji="🔢", style=discord.ButtonStyle.primary)
@@ -202,8 +208,16 @@ class XPAdminView(discord.ui.LayoutView):
         cancel_btn = discord.ui.Button(label="Close", style=discord.ButtonStyle.secondary)
         cancel_btn.callback = self._on_close
         box.add_item(discord.ui.ActionRow(amount_btn, sync_btn, apply_btn, cancel_btn))
+        box.add_item(discord.ui.Separator())
+        box.add_item(discord.ui.TextDisplay("**Whole server**\n-# Sets everyone's XP and level to 0. Asks you to confirm first."))
+        reset_all = discord.ui.Button(label="Reset everyone's XP", emoji="🧨", style=discord.ButtonStyle.danger)
+        reset_all.callback = self._on_reset_all
+        box.add_item(discord.ui.ActionRow(reset_all))
         self.add_item(box)
         return self
+
+    async def _on_reset_all(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(view=ResetAllConfirmView(self))
 
     async def _on_amount(self, interaction: discord.Interaction):
         await interaction.response.send_modal(_AmountModal(self))
@@ -262,6 +276,114 @@ class XPAdminView(discord.ui.LayoutView):
         await interaction.edit_original_response(view=_done_view(text, discord.Color.green()))
 
 
+class ResetAllConfirmView(discord.ui.LayoutView):
+    """Second step for the whole-server reset: nothing is written until the red button is pressed here."""
+
+    def __init__(self, panel: "XPAdminView"):
+        super().__init__(timeout=120)
+        self.panel = panel
+        self.strip_roles = False
+        self._render()
+
+    def _render(self) -> None:
+        self.clear_items()
+        guild = self.panel.guild
+        box = discord.ui.Container(accent_colour=discord.Color.red())
+        box.add_item(discord.ui.TextDisplay(
+            f"## 🧨 Reset everyone's XP in {discord.utils.escape_markdown(getattr(guild, 'name', 'this server'))}?\n"
+            "Every member goes back to **level 0 with 0 XP**. The leaderboard empties. **This can't be undone.**\n"
+            "-# Paid XP boosts are not touched."))
+        roles = discord.ui.Button(
+            label="Also remove level reward roles: " + ("yes" if self.strip_roles else "no"), emoji="🏷️",
+            style=discord.ButtonStyle.success if self.strip_roles else discord.ButtonStyle.secondary)
+        roles.callback = self._toggle
+        go = discord.ui.Button(label="Yes, reset everyone", emoji="🧨", style=discord.ButtonStyle.danger)
+        go.callback = self._confirm
+        back = discord.ui.Button(label="Cancel", style=discord.ButtonStyle.secondary)
+        back.callback = self._cancel
+        box.add_item(discord.ui.ActionRow(roles, go, back))
+        self.add_item(box)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id != self.panel.opener_id:
+            await interaction.response.send_message("This belongs to the admin who opened it.", ephemeral=True)
+            return False
+        if not _can_adjust(interaction):
+            await interaction.response.send_message(DENIED, ephemeral=True)
+            return False
+        return True
+
+    async def _toggle(self, interaction: discord.Interaction):
+        self.strip_roles = not self.strip_roles
+        self._render()
+        await interaction.response.edit_message(view=self)
+
+    async def _cancel(self, interaction: discord.Interaction):
+        await interaction.response.edit_message(view=self.panel.render())
+
+    async def on_timeout(self) -> None:
+        self.stop()
+
+    async def _confirm(self, interaction: discord.Interaction):
+        await interaction.response.defer()
+        guild, clone_id = self.panel.guild, self.panel.clone_id
+        count = await db.reset_guild_xp(guild.id, clone_id=clone_id)
+        logger.info("[xp-admin] guild=%s clone=%s by=%s RESET EVERYONE: %s member(s), strip_roles=%s",
+                    guild.id, clone_id, interaction.user.id, count, self.strip_roles)
+        await _post_reset_all_log(interaction, count, self.strip_roles)
+        text = f"✅ Reset XP for **{count:,}** member{'s' if count != 1 else ''}. Everyone is back at level 0."
+        self.stop()
+        if self.strip_roles:
+            text += "\n🏷️ Removing level reward roles now; I'll message here when that's done."
+        await interaction.edit_original_response(view=_done_view(text, discord.Color.green()))
+        if self.strip_roles:
+            asyncio.create_task(_strip_level_roles(interaction, guild, clone_id))
+
+
+async def _strip_level_roles(interaction: discord.Interaction, guild: discord.Guild, clone_id) -> None:
+    """Background: take every level-reward role off everyone, slowly so Discord's rate limits aren't hit. Never raises."""
+    removed = failed = 0
+    try:
+        rows = await db.get_level_roles(guild.id, clone_id=clone_id)
+        reward_ids = {r["role_id"] for r in rows} & {r.id for r in guild.roles}
+        for member in list(guild.members):
+            mine = [r for r in member.roles if r.id in reward_ids]
+            if not mine or member.bot:
+                continue
+            try:
+                await member.remove_roles(*mine, reason=f"XP reset by {interaction.user} ({interaction.user.id})")
+                removed += len(mine)
+            except discord.HTTPException:
+                failed += len(mine)
+            await asyncio.sleep(0.5)
+        msg = f"🏷️ Level reward roles: {removed:,} removed" + (f", {failed:,} could not be removed (my role is below them)." if failed else ".")
+    except Exception:
+        logger.warning("[xp-admin] role strip after reset failed", exc_info=True)
+        msg = "🏷️ I couldn't finish removing the level reward roles. Check my permissions."
+    try:
+        await interaction.followup.send(msg, ephemeral=True)
+    except Exception:
+        logger.debug("[xp-admin] could not send the role strip result", exc_info=True)
+
+
+async def _post_reset_all_log(interaction, count: int, strip_roles: bool) -> None:
+    """Best effort: one embed in the server's mod-log channel when it is set up and the moderation category is on."""
+    try:
+        config = await db.get_automod_config(interaction.guild.id, clone_id=getattr(interaction.client, "clone_id", None))
+        if not config.get("log_channel_id") or not config.get("log_moderation_enabled"):
+            return
+        channel = interaction.guild.get_channel(int(config["log_channel_id"]))
+        if channel is None:
+            return
+        embed = discord.Embed(title="🧨 XP reset for everyone", colour=discord.Color.red())
+        embed.add_field(name="By", value=interaction.user.mention, inline=True)
+        embed.add_field(name="Members reset", value=f"{count:,}", inline=True)
+        embed.add_field(name="Level roles removed", value="yes" if strip_roles else "no", inline=True)
+        await channel.send(embed=embed, allowed_mentions=NO_PINGS)
+    except Exception:
+        logger.warning("[xp-admin] could not post the reset log entry", exc_info=True)
+
+
 def _done_view(text: str, colour: discord.Color) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=colour)
@@ -282,7 +404,7 @@ async def _post_mod_log(interaction, member, mode, amount, old_xp, old_level, ne
         embed = discord.Embed(title="⚖️ XP adjusted", colour=discord.Color.orange())
         embed.add_field(name="Member", value=f"{member.mention} ({member.id})", inline=True)
         embed.add_field(name="By", value=f"{interaction.user.mention}", inline=True)
-        embed.add_field(name="Action", value=f"{xa.MODE_LABELS[mode]}: {amount:,}", inline=False)
+        embed.add_field(name="Action", value=(f"{xa.MODE_LABELS[mode]}: {amount:,}" if amount is not None else xa.MODE_LABELS[mode]), inline=False)
         embed.add_field(name="Before", value=f"Level {old_level} · {old_xp:,} XP", inline=True)
         embed.add_field(name="After", value=f"Level {new_level} · {new_xp:,} XP", inline=True)
         await channel.send(embed=embed, allowed_mentions=NO_PINGS)

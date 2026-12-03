@@ -136,3 +136,84 @@ def test_gift_on_a_premium_server_is_still_owner_only(monkeypatch):
     i = _fake_interaction(owner_id=1, user_id=999)
     asyncio.run(g.open_gift_panel(i, None))
     assert "server owner" in str(i.response.send_message.await_args)
+
+
+def test_add_and_reset_modes():
+    from modules import xp_admin as xa
+    assert xa.plan_change(100, "add", 50)[0] == 150
+    assert xa.plan_change(xa.MAX_XP - 5, "add", 100)[0] == xa.MAX_XP          # capped
+    assert xa.plan_change(9999, "reset", 0) == (0, 0)
+    assert xa.validate_amount("reset", None) is None                         # reset needs no number
+    assert xa.validate_amount("add", 0) is not None and xa.validate_amount("add", 5) is None
+
+
+def test_reset_member_panel_is_ready_without_a_number():
+    import types, discord
+    from discord_bot.cogs import _views_xp_admin as v
+
+    class G:
+        id = 1
+        roles = []
+    from unittest.mock import MagicMock
+    member = MagicMock(spec=discord.Member)
+    member.display_name, member.id, member.roles, member.bot = "m", 5, [], False
+    view = v.XPAdminView(10, G(), None, member=member)
+    view.mode = "reset"
+    assert view._ready()
+    labels = [c.label for c in view.walk_children() if isinstance(c, discord.ui.Button)]
+    assert "Reset everyone's XP" in labels
+
+
+def test_reset_everyone_needs_the_second_confirm(monkeypatch):
+    import asyncio, types
+    from unittest.mock import AsyncMock, MagicMock
+    from discord_bot.cogs import _views_xp_admin as v
+
+    class G:
+        id = 7
+        name = "Test"
+        roles = []
+        members = []
+    panel = v.XPAdminView(10, G(), None)
+    reset = AsyncMock(return_value=42)
+    monkeypatch.setattr(v.db, "reset_guild_xp", reset)
+    monkeypatch.setattr(v.db, "get_automod_config", AsyncMock(return_value={}))
+    i = MagicMock()
+    i.user = types.SimpleNamespace(id=10)
+    i.permissions = types.SimpleNamespace(manage_guild=True, administrator=False)
+    i.response.edit_message = AsyncMock()
+    i.response.defer = AsyncMock()
+    i.edit_original_response = AsyncMock()
+    asyncio.run(panel._on_reset_all(i))                 # first press only shows the warning
+    reset.assert_not_awaited()
+    confirm = i.response.edit_message.await_args.kwargs["view"]
+    asyncio.run(confirm._confirm(i))
+    reset.assert_awaited_once_with(7, clone_id=None)
+
+
+def test_reset_everyone_blocked_for_non_admins():
+    import asyncio, types
+    from unittest.mock import AsyncMock, MagicMock
+    from discord_bot.cogs import _views_xp_admin as v
+
+    class G:
+        id = 7
+        name = "Test"
+        roles = []
+    confirm = v.ResetAllConfirmView(v.XPAdminView(10, G(), None))
+    i = MagicMock()
+    i.user = types.SimpleNamespace(id=10)
+    i.permissions = types.SimpleNamespace(manage_guild=False, administrator=False)
+    i.response.send_message = AsyncMock()
+    assert asyncio.run(confirm.interaction_check(i)) is False
+
+
+def test_reset_guild_xp_sql_parses():
+    import pglast
+    pglast.parse_sql("UPDATE discord_xp SET total_xp = 0, level = 0 WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 "
+                     "AND (total_xp <> 0 OR level <> 0)")
+
+
+def test_leaderboard_has_a_settings_button():
+    from discord_bot.cogs import _views_leveling_leaderboard as lb
+    assert lb.LeaderboardSettingsButton in lb.DYNAMIC_ITEMS

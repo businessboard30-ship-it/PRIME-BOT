@@ -443,6 +443,7 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         boost_row = discord.ui.ActionRow()
         boost_row.add_item(LeaderboardXPOptionsButton(guild.id, clone_id))
         boost_row.add_item(LeaderboardCardButton(guild.id, clone_id))
+        boost_row.add_item(LeaderboardSettingsButton(guild.id, clone_id))
         boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))   # non-premium servers: tapping it opens the Premium pay options
         container.add_item(boost_row)
 
@@ -456,8 +457,7 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
             import config as _config
             prem_row = discord.ui.ActionRow()
             prem_row.add_item(_LeaderboardGoPremiumButton(guild.id, clone_id))
-            container.add_item(discord.ui.Separator())
-            container.add_item(discord.ui.TextDisplay(
+            container.add_item(discord.ui.TextDisplay(          # no separator here: the page is at Discord's 40-component ceiling
                 f"-# 💎 **Go Premium** — ${_config.PREMIUM_FEE_USD:g}/month unlocks every feature for this server."
             ))
             container.add_item(prem_row)
@@ -731,6 +731,27 @@ class LeaderboardGiftButton(discord.ui.DynamicItem[discord.ui.Button],
         await open_gift_panel(interaction, self.clone_id)
 
 
+class LeaderboardSettingsButton(discord.ui.DynamicItem[discord.ui.Button],
+                                template=r"^lvllb_settings:(\d+):(-|\d+)$"):
+    """Admins: reset or adjust XP (one member or the whole server). Everyone sees the button; it checks Manage Server on tap,
+    and non-premium servers get the Premium pay options instead (shared with /xp)."""
+    def __init__(self, guild_id: int, clone_id):
+        self.guild_id = guild_id
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Settings", emoji="⚙️", style=discord.ButtonStyle.secondary,
+            custom_id=f"lvllb_settings:{guild_id}:{_clone_part(clone_id)}",
+        ))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(int(match.group(1)), _clone_from(match.group(2)))
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_xp_admin import open_xp_admin
+        await open_xp_admin(interaction, self.clone_id)
+
+
 class LeaderboardXPOptionsButton(discord.ui.DynamicItem[discord.ui.Button],
                                  template=r"^lvllb_xpopts:(\d+):(-|\d+)$"):
     """ONE entry for every XP-related control: opens the tabbed XP & Clans wizard (Boost XP, Pings, Clans, Server boost).
@@ -878,5 +899,5 @@ class _LeaderboardGoPremiumButton(discord.ui.DynamicItem[discord.ui.Button],
 
 DYNAMIC_ITEMS = (LeaderboardModeSelect, LeaderboardNavButton, LeaderboardMyRankButton,
                  LeaderboardClansButton, LeaderboardPingButton, _LeaderboardGoPremiumButton,
-                 LeaderboardXPOptionsButton, LeaderboardCardButton, LeaderboardGiftButton, LevelUpPingButton,
+                 LeaderboardXPOptionsButton, LeaderboardCardButton, LeaderboardGiftButton, LeaderboardSettingsButton, LevelUpPingButton,
                  LevelPingToggleButton)
