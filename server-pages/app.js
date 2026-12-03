@@ -3,12 +3,37 @@
 
 const page = document.getElementById("page");
 const fx = document.getElementById("fx");
+const NS = "http://www.w3.org/2000/svg";
+const ICONS = {
+  discord: "M20 5a17 17 0 0 0-4.200-1.300l-.5 1a15 15 0 0 0-4.600 0l-.5-1A17 17 0 0 0 6 5C3.300 9 2.600 13 3 17a17 17 0 0 0 5.200 2.600l1.100-1.800a11 11 0 0 1-1.700-.8l.4-.3a12 12 0 0 0 10 0l.4.300c-.5.300-1.100.6-1.700.8l1.100 1.800A17 17 0 0 0 21 17c.5-4.600-.8-8.600-1-12z",
+  users: "M9 11a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2 20a7 7 0 0 1 14 0M16 4.500a3.500 3.500 0 0 1 0 7M18 14a7 7 0 0 1 4 6",
+  mega: "M3 11v3l12 5V6zM15 9a4 4 0 0 1 0 6M6 14l1 6h3l-1-5",
+  link: "M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1",
+  bars: "M5 20V10M12 20V4M19 20v-7",
+  arrow: "M5 12h14M13 6l6 6-6 6",
+  chev: "M9 6l6 6-6 6",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 8h.01M11 12h1v5h1",
+  doc: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h6M9 17h6",
+  star: "M12 2l3 7 7 .6-5.300 4.700 1.600 7.200L12 17.800 5.700 21.500l1.600-7.200L2 9.600 9 9z",
+  check: "M5 12l5 5 9-10",
+};
 
 function el(tag, text, cls) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
   if (cls) node.className = cls;
   return node;
+}
+
+function icon(name, cls) {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("class", (cls ? cls + " " : "") + (name === "discord" ? "fill" : ""));
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", ICONS[name]);
+  svg.append(p);
+  return svg;
 }
 
 function link(label, url, cls) {
@@ -19,14 +44,32 @@ function link(label, url, cls) {
   return a;
 }
 
-function section(title, ...children) {
-  const s = el("section");
-  s.append(el("h2", title), ...children);
+function titled(name, title) {
+  const h = el("h2", "", "h");
+  h.append(icon(name, "chip"), el("span", title));
+  return h;
+}
+
+function card(id, ...children) {
+  const s = el("section", "", "card");
+  if (id) s.id = id;
+  s.append(...children);
   return s;
 }
 
 function state(message) {
   page.replaceChildren(el("p", message, "state"));
+}
+
+function mountains() {
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 430 210");
+  svg.setAttribute("class", "mtn");
+  svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(NS, "path");
+  p.setAttribute("d", "M0 210L90 150l50-30 60-90 40 50 30-20 70 80 60 40v50z");
+  svg.append(p);
+  return svg;
 }
 
 function animate(a) {
@@ -51,6 +94,26 @@ function animate(a) {
   }
 }
 
+function iconBox(d, cls) {
+  const box = el("div", "", cls);
+  if (d.icon) {
+    const img = el("img");
+    img.src = d.icon;
+    img.alt = "";
+    box.append(img);
+  } else {
+    box.append(el("b", (d.name || "?").trim().charAt(0).toUpperCase()));
+  }
+  return box;
+}
+
+function joinButton(d, label, cls) {
+  const a = d.join_url ? link("", d.join_url, "btn " + cls) : el("span", "", "btn off " + cls);
+  a.append(icon("discord"), el("span", d.join_url ? label : "Invite not set"));
+  if (d.join_url) a.append(icon("arrow"));
+  return a;
+}
+
 function render(d) {
   const root = document.documentElement.style;
   const t = d.theme;
@@ -59,49 +122,94 @@ function render(d) {
   }
   document.title = d.name + " · My Server Site";
 
-  const header = el("header");
-  if (d.icon) {
-    const img = el("img", "", "icon");
-    img.src = d.icon;
-    img.alt = "";
-    header.append(img);
-  }
-  header.append(el("h1", d.name));
-  if (d.tagline) header.append(el("p", d.tagline));
-  header.append(el("div", d.members.toLocaleString() + " members", "muted"));
-  if (d.join_url) header.append(link("Join server", d.join_url, "btn"));
-  if (d.socials && d.socials.length) {
-    const row = el("nav", "", "socials");
-    row.append(...d.socials.map((s) => link(s.label, s.url, "social s-" + s.id)));
-    header.append(row);
-  }
-  const parts = [header];
+  // Top bar
+  const bar = el("header", "", "bar");
+  const brand = el("a", "", "brand");
+  brand.href = "#top";
+  brand.append(iconBox(d, "mini"), el("span", d.name));
+  const menu = el("nav", "", "menu");
+  const items = [["Home", "top"]];
+  if (d.about) items.push(["About", "about"]);
+  if (d.posts.length) items.push(["Announcements", "news"]);
+  if (d.links.length || (d.socials && d.socials.length)) items.push(["Links", "links"]);
+  items.forEach(([label, id], i) => {
+    const a = el("a", label, i === 0 ? "on" : "");
+    a.href = "#" + id;
+    menu.append(a);
+  });
+  bar.append(brand, menu);
+  if (d.join_url) bar.append(joinButton(d, "Join Discord", "dark small"));
 
-  if (d.about) parts.push(section("About", el("p", d.about, "pre")));
+  // Hero
+  const hero = el("section", "", "hero");
+  hero.id = "top";
+  const text = el("div", "", "hero-text");
+  text.append(el("h1", d.name), el("p", d.tagline || "", "tag"));
+  if (d.about) text.append(el("p", d.about.split("\n")[0].slice(0, 160), "lead"));
+  const pills = el("div", "", "pills");
+  const members = el("span", "", "pill");
+  members.append(icon("users"), el("span", d.members.toLocaleString() + " Members"));
+  pills.append(members);
+  text.append(pills);
+  hero.append(el("div", "", "ring"), mountains(), iconBox(d, "badge"), text);
+
+  // Main column
+  const main = el("div", "", "col");
+  main.append(hero);
+  if (d.about) main.append(card("about", titled("users", "About Us"), el("p", d.about, "pre about")));
   if (d.posts.length) {
-    parts.push(section("Announcements", ...d.posts.map((post) => {
-      const a = el("article");
-      a.append(el("h3", (post.pinned ? "📌 " : "") + post.title));
-      if (post.at) a.append(el("time", new Date(post.at).toLocaleDateString()));
-      a.append(el("p", post.body, "pre"));
-      return a;
-    })));
+    const grid = el("div", "", "ann");
+    d.posts.forEach((post) => {
+      const a = el("article", "", "card sub");
+      if (post.at) a.append(el("time", new Date(post.at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })));
+      a.append(el("h3", (post.pinned ? "📌 " : "") + post.title), el("p", post.body, "pre"));
+      grid.append(a);
+    });
+    main.append(card("news", titled("mega", "Latest Announcements"), grid));
   }
   if (d.links.length) {
-    const box = el("div", "", "links");
-    box.append(...d.links.map((l) => link(l.label, l.url)));
-    parts.push(section("Links", box));
+    const box = el("div", "", "feat");
+    d.links.forEach((l) => {
+      const a = link("", l.url);
+      a.append(icon("link"), el("span", l.label), icon("arrow"));
+      box.append(a);
+    });
+    main.append(card("links", titled("link", "Featured Links"), box));
   }
-  if (d.extra_body) parts.push(section(d.extra_title || "More", el("p", d.extra_body, "pre")));
+  if (d.extra_body) main.append(card("", titled("info", d.extra_title || "More"), el("p", d.extra_body, "pre")));
   if (d.terms) {
     const box = el("details");
     box.append(el("summary", "Terms and rules"), el("p", d.terms, "pre"));
-    const s = el("section");
-    s.append(box);
-    parts.push(s);
+    main.append(card("", box));
   }
-  parts.push(el("footer", "My Server Site · powered by PRIME-BOT"));
-  page.replaceChildren(...parts);
+
+  // Side column
+  const side = el("aside", "", "col");
+  const join = el("section", "", "join");
+  join.append(icon("discord", "big"), el("h2", "Join Our Discord"), el("p", "Connect with our community, get the latest updates and be part of the journey."), joinButton(d, "Join Now", "white"));
+  side.append(join);
+  if (d.socials && d.socials.length) {
+    const list = el("div", "", "ql");
+    d.socials.forEach((s) => {
+      const a = link("", s.url);
+      a.append(el("b", s.label.charAt(0), "dot s-" + s.id), el("span", s.label), icon("chev"));
+      list.append(a);
+    });
+    side.append(card("", titled("link", "Quick Links"), list));
+  }
+  const stats = el("div", "", "stats");
+  [[d.members.toLocaleString(), "Members"], [String(d.posts.length), "Announcements"], [String(d.links.length + (d.socials ? d.socials.length : 0)), "Links"]].forEach(([n, l]) => {
+    const s = el("div");
+    s.append(el("strong", n), el("small", l));
+    stats.append(s);
+  });
+  side.append(card("", titled("bars", "Server Stats"), stats));
+
+  const body = el("main", "", "grid");
+  body.append(main, side);
+  const foot = el("footer");
+  foot.append(el("span", d.name), el("small", "My Server Site · powered by PRIME-BOT"));
+  page.replaceChildren(bar, body, foot);
   animate(d.animation);
 }
 
