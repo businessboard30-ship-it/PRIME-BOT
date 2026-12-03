@@ -439,12 +439,11 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
             logger.warning("swallowed exception in build_leaderboard_view._assemble", exc_info=True)
             is_prem = False
         # XP controls (Boost XP, level-up pings, Clans, server boost) live in one tabbed wizard behind the "XP & Clans"
-        # button. "My card" sits next to it. Premium servers also get "Gift" (owner-only, see _views_premium_gift).
+        # button. "My card" and "Gift" sit next to it; Gift is a Premium feature, so on other servers it opens the pay options.
         boost_row = discord.ui.ActionRow()
         boost_row.add_item(LeaderboardXPOptionsButton(guild.id, clone_id))
         boost_row.add_item(LeaderboardCardButton(guild.id, clone_id))
-        if is_prem:
-            boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))
+        boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))   # non-premium servers: tapping it opens the Premium pay options
         container.add_item(boost_row)
 
         # Go Premium footer — only show if guild isn't already premium.
