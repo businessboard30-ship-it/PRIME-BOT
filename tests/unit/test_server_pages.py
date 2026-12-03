@@ -127,7 +127,7 @@ def test_public_payload_is_a_whitelist():
         assert secret not in flat, secret
     assert out["name"] == "My Server" and out["join_url"] == "https://discord.gg/abc123" and out["members"] == 1234
     assert out["theme"]["id"] == "aurora" and out["posts"][0]["pinned"] is True and out["posts"][0]["at"].startswith("2026-01-02")
-    assert set(out) == {"slug", "name", "tagline", "about", "icon", "members", "theme", "animation", "join_url", "links", "socials", "terms",
+    assert set(out) == {"slug", "premium", "branding", "name", "tagline", "about", "icon", "members", "theme", "animation", "join_url", "links", "socials", "terms",
                         "extra_title", "extra_body", "posts"}
 
 
@@ -284,3 +284,151 @@ def test_static_site_never_renders_html_and_matches_api_base():
 ])
 def test_clean_social(platform, raw, expected):
     assert sp.clean_social(platform, raw) == expected
+
+
+# ── custom URL + premium ─────────────────────────────────────────────────
+
+def test_normalize_custom_slug():
+    assert sp.normalize_custom_slug("  My Cool_Server!! ") == "my-cool-server"
+    assert sp.normalize_custom_slug("Café -- du   Monde") == "cafe-du-monde"
+    assert sp.normalize_custom_slug("a\u202eb/../x") == "abx"
+    assert sp.normalize_custom_slug(None) == "" and sp.normalize_custom_slug("---") == ""
+
+
+def test_slug_problem_rules():
+    assert sp.slug_problem("my-server", False) is None
+    assert sp.slug_problem("ab", True) == "length" and sp.slug_problem("", True) == "length"
+    assert sp.slug_problem("x" * 33, True) == "length"
+    assert sp.slug_problem("admin", True) == "reserved" and sp.slug_problem("api", False) == "reserved"
+    assert sp.slug_problem("abcd", False) == "premium_short" and sp.slug_problem("abcd", True) is None
+    assert sp.slug_problem("a--b-c", True) == "format" and sp.slug_problem("-abc", True) == "format"
+
+
+def test_slug_cooldown():
+    now = datetime.datetime(2026, 12, 3, tzinfo=datetime.timezone.utc)
+    assert sp.slug_cooldown_left(None, False, now) == datetime.timedelta(0)
+    ten_days_ago = now - datetime.timedelta(days=10)
+    assert sp.slug_cooldown_left(ten_days_ago, False, now) == datetime.timedelta(days=20)
+    assert sp.slug_cooldown_left(ten_days_ago, True, now) == datetime.timedelta(0)
+    assert sp.slug_cooldown_left(now - datetime.timedelta(hours=1), True, now) == datetime.timedelta(hours=23)
+    assert sp.slug_cooldown_left(ten_days_ago.replace(tzinfo=None), False, now) == datetime.timedelta(days=20)   # naive = UTC
+
+
+def test_premium_themes_are_readable_and_gated():
+    assert len(sp.THEMES) == 8 and set(sp.PREMIUM_THEMES) == {"ocean", "gold", "crimson", "paper"}
+    for tid, t in sp.PREMIUM_THEMES.items():
+        assert sp.contrast(t["text"], t["bg"]) >= 7 and sp.contrast(t["text"], t["surface"]) >= 7, tid
+        assert sp.accent_ok(t["accent"], tid), tid
+    assert sp.usable_theme("ocean", True) == "ocean" and sp.usable_theme("ocean", False) == "midnight"
+    assert sp.usable_theme("aurora", False) == "aurora" and sp.usable_theme("nope", True) == "midnight"
+
+
+def test_premium_limits_in_payload():
+    links = [{"label": f"L{i}", "url": f"https://example.com/{i}"} for i in range(20)]
+    free = sp.public_payload({**PAGE, "links": links, "theme": "gold"}, [])
+    paid = sp.public_payload({**PAGE, "links": links, "theme": "gold"}, [], premium=True)
+    assert len(free["links"]) == sp.MAX_LINKS and free["theme"]["id"] == "midnight" and free["branding"] is True and free["premium"] is False
+    assert len(paid["links"]) == sp.PREMIUM_MAX_LINKS and paid["theme"]["id"] == "gold" and paid["branding"] is False and paid["premium"] is True
+    assert len(sp.clean_links(links, 3)) == 3
+
+
+class _SlugConn:
+    """Scripted connection for set_slug: answers by SQL text."""
+    def __init__(self, cur, taken=False, holder=None):
+        self.cur, self.taken, self.holder, self.writes = cur, taken, holder, []
+    def transaction(self):
+        class _T:
+            async def __aenter__(s): return None
+            async def __aexit__(s, *a): return False
+        return _T()
+    async def fetchrow(self, sql, *args):
+        return self.holder if "server_page_redirects" in sql else self.cur
+    async def fetchval(self, sql, *args):
+        return 1 if self.taken else None
+    async def execute(self, sql, *args):
+        self.writes.append((sql, args))
+
+
+def _slug_store(monkeypatch, conn):
+    from modules import server_pages_store as st
+    async def pool(): return _Pool(conn)
+    monkeypatch.setattr(st, "_pool", pool)
+    return st
+
+
+def test_set_slug_changes_address_and_keeps_the_old_one_as_redirect(monkeypatch):
+    conn = _SlugConn({"slug": "old-name", "slug_changed_at": None})
+    st = _slug_store(monkeypatch, conn)
+    assert asyncio.run(st.set_slug(1, None, "  New Name ", False)) == ("ok", "new-name")
+    sql = " ".join(q for q, _ in conn.writes)
+    assert "INSERT INTO server_page_redirects" in sql and "UPDATE server_pages SET slug" in sql
+    insert_args = [a for q, a in conn.writes if "INSERT INTO server_page_redirects" in q][0]
+    assert insert_args[0] == "old-name" and insert_args[3] == sp.REDIRECT_DAYS
+
+
+def test_set_slug_refusals(monkeypatch):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    st = _slug_store(monkeypatch, _SlugConn({"slug": "old-name", "slug_changed_at": now - datetime.timedelta(days=3)}))
+    status, left = asyncio.run(st.set_slug(1, None, "fresh-name", False))
+    assert status == "cooldown" and datetime.timedelta(days=26) < left < datetime.timedelta(days=28)
+    assert asyncio.run(st.set_slug(1, None, "fresh-name", True)) == ("ok", "fresh-name")           # premium: daily
+    assert asyncio.run(st.set_slug(1, None, "old-name", True)) == ("same", "old-name")
+    assert asyncio.run(st.set_slug(1, None, "admin", True)) == ("invalid", "reserved")
+    assert asyncio.run(st.set_slug(1, None, "abcd", False)) == ("invalid", "premium_short")
+    st = _slug_store(monkeypatch, _SlugConn({"slug": "old-name", "slug_changed_at": None}, taken=True))
+    assert asyncio.run(st.set_slug(1, None, "someone-else", False)) == ("taken", None)
+    st = _slug_store(monkeypatch, _SlugConn({"slug": "old-name", "slug_changed_at": None}, holder={"guild_id": 2, "clone_id": None}))
+    assert asyncio.run(st.set_slug(1, None, "reserved-for-2", False)) == ("taken", None)           # another server's 90-day hold
+    st = _slug_store(monkeypatch, _SlugConn(None))
+    assert asyncio.run(st.set_slug(1, None, "whatever", False)) == ("missing", None)
+
+
+def test_api_follows_old_addresses_only_to_public_pages(monkeypatch):
+    from api import server_page as api
+    from modules import server_pages_store as st
+    async def by_slug(slug): return {"new-name": PAGE}.get(slug)
+    async def redirect(slug): return {"old-name": {"guild_id": 1, "clone_id": None}, "to-draft": {"guild_id": 2, "clone_id": None}}.get(slug)
+    async def by_guild(g, c): return {1: {**PAGE, "slug": "new-name"}, 2: {**PAGE, "slug": "draft", "published": False}}.get(g)
+    async def posts(*a, **k): return []
+    monkeypatch.setattr(st, "get_by_slug", by_slug)
+    monkeypatch.setattr(st, "get_redirect", redirect)
+    monkeypatch.setattr(st, "get_by_guild", by_guild)
+    monkeypatch.setattr(st, "list_posts", posts)
+    assert asyncio.run(api.lookup("old-name")) == (200, {"status": "moved", "slug": "new-name"})
+    assert asyncio.run(api.lookup("to-draft")) == (404, api.NOT_FOUND)
+    assert asyncio.run(api.lookup("unknown")) == (404, api.NOT_FOUND)
+
+
+def test_api_premium_page_gets_premium_payload(monkeypatch):
+    from api import server_page as api
+    from modules import server_pages_store as st, server_panel as panel
+    seen = {}
+    async def by_slug(slug): return {**PAGE, "links": [{"label": f"L{i}", "url": f"https://example.com/{i}"} for i in range(9)]}
+    async def posts(g, c, limit): seen["limit"] = limit; return []
+    async def status(g, c): return {"active": True}
+    monkeypatch.setattr(st, "get_by_slug", by_slug)
+    monkeypatch.setattr(st, "list_posts", posts)
+    monkeypatch.setattr(panel, "premium_status", status)
+    code, body = asyncio.run(api.lookup("my-server"))
+    assert code == 200 and body["page"]["premium"] is True and len(body["page"]["links"]) == 9 and seen["limit"] == sp.PREMIUM_POSTS_SHOWN
+
+
+def test_url_messages_and_migration_102():
+    from discord_bot.cogs import _views_server_site as vs
+    assert "now at" in vs.url_result_message("ok", "new-name") and "90 days" in vs.url_result_message("ok", "x")
+    assert "30" not in vs.url_result_message("cooldown", datetime.timedelta(days=2, hours=3)) and "2 days" in vs.url_result_message("cooldown", datetime.timedelta(days=2))
+    assert "Premium" in vs.url_result_message("invalid", "premium_short")
+    sql = (ROOT / "database/migrations/102_server_page_custom_url.sql").read_text()
+    code = "\n".join(l for l in sql.splitlines() if not l.strip().startswith("--")).upper()
+    for banned in ("DROP ", "DELETE ", "TRUNCATE", "UPDATE "):
+        assert banned not in code
+    assert "GUILD_ID BIGINT NOT NULL" in code and "CLONE_ID INTEGER" in code
+    import pglast
+    pglast.parse_sql(sql)
+    assert "102_server_page_custom_url.sql" in (ROOT / "database.py").read_text()
+
+
+def test_static_site_has_redirect_branding_and_copy_link():
+    js = (ROOT / "server-pages" / "app.js").read_text()
+    assert '"moved"' in js and "replaceState" in js and "d.branding !== false" in js and "clipboard" in js
+    assert "innerHTML" not in js

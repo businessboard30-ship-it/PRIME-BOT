@@ -149,7 +149,19 @@ function render(d) {
   const pills = el("div", "", "pills");
   const members = el("span", "", "pill");
   members.append(icon("users"), el("span", d.members.toLocaleString() + " Members"));
-  pills.append(members);
+  const copy = el("button", "", "pill copy");
+  copy.type = "button";
+  copy.append(icon("link"), el("span", "Copy link"));
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      copy.lastChild.textContent = "Link copied";
+    } catch (err) {
+      copy.lastChild.textContent = location.href;
+    }
+    setTimeout(() => { copy.lastChild.textContent = "Copy link"; }, 2500);
+  });
+  pills.append(members, copy);
   text.append(pills);
   hero.append(el("div", "", "ring"), mountains(), iconBox(d, "badge"), text);
 
@@ -208,7 +220,8 @@ function render(d) {
   const body = el("main", "", "grid");
   body.append(main, side);
   const foot = el("footer");
-  foot.append(el("span", d.name), el("small", "My Server Site · powered by PRIME-BOT"));
+  foot.append(el("span", d.name));
+  if (d.branding !== false) foot.append(el("small", "My Server Site · powered by PRIME-BOT"));
   page.replaceChildren(bar, body, foot);
   animate(d.animation);
 }
@@ -221,10 +234,22 @@ async function main() {
   }
   try {
     const config = await (await fetch("/config.json")).json();
-    const res = await fetch(config.api_base.replace(/\/$/, "") + "/api/server_page?slug=" + encodeURIComponent(match[1].toLowerCase()));
-    if (res.status === 404) return state("This page doesn't exist or isn't published.");
-    if (!res.ok) throw new Error(res.status);
-    render((await res.json()).page);
+    const api = config.api_base.replace(/\/$/, "") + "/api/server_page?slug=";
+    let slug = match[1].toLowerCase();
+    for (let hop = 0; hop < 2; hop++) {
+      const res = await fetch(api + encodeURIComponent(slug));
+      if (res.status === 404) return state("This page doesn't exist or isn't published.");
+      if (!res.ok) throw new Error(res.status);
+      const body = await res.json();
+      if (body.status === "moved" && /^[a-z0-9-]{3,32}$/.test(body.slug || "")) {
+        // The server changed its custom URL: follow the old address to the new one and fix the address bar.
+        slug = body.slug;
+        history.replaceState(null, "", "/s/" + slug);
+        continue;
+      }
+      return render(body.page);
+    }
+    state("This page doesn't exist or isn't published.");
   } catch (err) {
     console.error(err);
     state("Couldn't load this page. Try again in a minute.");

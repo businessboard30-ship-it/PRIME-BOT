@@ -4,6 +4,7 @@ Slugs, themes, accent colours, text and link sanitising, and the whitelisted pub
 here before it is stored, and the public API only ever returns what public_payload() lets through."""
 import re
 import unicodedata
+from datetime import datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional
 from urllib.parse import urlsplit
 
@@ -17,6 +18,13 @@ MAX_TITLE, MAX_TAGLINE, MAX_ABOUT = 60, 140, 2000
 MAX_POST_TITLE, MAX_POST_BODY = 80, 1500
 MAX_LINKS, MAX_LINK_LABEL, MAX_LINK_URL = 6, 40, 200
 
+# ── custom URL (vanity address) and premium limits ──
+FREE_SLUG_MIN = 5                      # 3-4 character addresses are a premium perk
+SLUG_COOLDOWN_DAYS, PREMIUM_SLUG_COOLDOWN_DAYS = 30, 1
+REDIRECT_DAYS = 90                     # an old address keeps redirecting this long
+PREMIUM_MAX_LINKS, PREMIUM_MAX_POSTS_PER_DAY = 12, 30
+FREE_POSTS_SHOWN, PREMIUM_POSTS_SHOWN = 10, 25
+
 # id -> (display name, background, surface, text, muted, accent, font stack). All hex; the site turns these into CSS variables.
 THEMES: Dict[str, Dict[str, str]] = {
     "midnight": {"name": "Midnight", "bg": "#0b1020", "surface": "#141b33", "text": "#eef1ff", "muted": "#9aa4c7", "accent": "#5b8cff", "font": "system-ui, sans-serif"},
@@ -28,6 +36,14 @@ THEMES: Dict[str, Dict[str, str]] = {
     "cyber":    {"name": "Cyber",    "bg": "#07070f", "surface": "#10102a", "text": "#e8f3ff", "muted": "#8b93c9", "accent": "#00f0ff", "font": "ui-monospace, monospace"},
     "royal":    {"name": "Royal",    "bg": "#120d24", "surface": "#1d1538", "text": "#f3edff", "muted": "#b3a5d9", "accent": "#b388ff", "font": "Georgia, serif"},
 }
+# Premium-only presets (the 8 above stay free). A page on one of these shows Midnight again if premium lapses.
+PREMIUM_THEMES: Dict[str, Dict[str, str]] = {
+    "ocean":   {"name": "Ocean",   "bg": "#04141f", "surface": "#0a2536", "text": "#e6f6ff", "muted": "#8db8d1", "accent": "#38bdf8", "font": "system-ui, sans-serif"},
+    "gold":    {"name": "Gold",    "bg": "#14110a", "surface": "#231d10", "text": "#fff7e0", "muted": "#cdb98a", "accent": "#f5c542", "font": "Georgia, serif"},
+    "crimson": {"name": "Crimson", "bg": "#150808", "surface": "#260e0e", "text": "#ffeceb", "muted": "#d1a09c", "accent": "#ff4d4d", "font": "system-ui, sans-serif"},
+    "paper":   {"name": "Paper",   "bg": "#f1f1f3", "surface": "#ffffff", "text": "#17181a", "muted": "#5c5c66", "accent": "#4f46e5", "font": "system-ui, sans-serif"},
+}
+ALL_THEMES: Dict[str, Dict[str, str]] = {**THEMES, **PREMIUM_THEMES}
 DEFAULT_THEME = "midnight"
 
 # ── animations (picked from fixed lists: admins never supply CSS or JavaScript) ──
@@ -72,10 +88,47 @@ def valid_slug(slug: str) -> bool:
         and slug not in RESERVED_SLUGS
 
 
+def normalize_custom_slug(raw: Optional[str]) -> str:
+    """What an admin typed -> a candidate address: 'My Cool Server!' -> 'my-cool-server'. May still be invalid (see slug_problem)."""
+    text = unicodedata.normalize("NFKD", _BAD_CHARS.sub("", raw or "")).encode("ascii", "ignore").decode("ascii").lower().strip()
+    text = re.sub(r"[\s_]+", "-", text)
+    text = re.sub(r"[^a-z0-9-]", "", text)
+    return re.sub(r"-{2,}", "-", text).strip("-")[:SLUG_MAX].strip("-")
+
+
+def slug_problem(slug: str, premium: bool) -> Optional[str]:
+    """None when `slug` may be used as a custom address, else 'length', 'reserved', 'format' or 'premium_short'."""
+    if not slug or len(slug) < SLUG_MIN or len(slug) > SLUG_MAX:
+        return "length"
+    if slug in RESERVED_SLUGS:
+        return "reserved"
+    if re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) is None:
+        return "format"
+    if len(slug) < FREE_SLUG_MIN and not premium:
+        return "premium_short"
+    return None
+
+
+def slug_cooldown_left(changed_at: Optional[datetime], premium: bool, now: Optional[datetime] = None) -> timedelta:
+    """How long until the address may be changed again (zero = now). The first change is always allowed."""
+    if changed_at is None:
+        return timedelta(0)
+    if changed_at.tzinfo is None:
+        changed_at = changed_at.replace(tzinfo=timezone.utc)
+    wait = timedelta(days=PREMIUM_SLUG_COOLDOWN_DAYS if premium else SLUG_COOLDOWN_DAYS)
+    return max(timedelta(0), changed_at + wait - (now or datetime.now(timezone.utc)))
+
+
 # ── themes and colours ───────────────────────────────────────────────────
 
 def valid_theme(theme: Optional[str]) -> str:
-    return theme if theme in THEMES else DEFAULT_THEME
+    return theme if theme in ALL_THEMES else DEFAULT_THEME
+
+
+def usable_theme(theme: Optional[str], premium: bool) -> str:
+    """valid_theme, but a premium preset falls back to the default when the server doesn't have premium."""
+    t = valid_theme(theme)
+    return t if premium or t not in PREMIUM_THEMES else DEFAULT_THEME
 
 
 def normalize_accent(raw: Optional[str]) -> Optional[str]:
@@ -102,7 +155,7 @@ def contrast(a: str, b: str) -> float:
 
 def accent_ok(accent: str, theme: str) -> bool:
     """The accent must stand out from the theme's surface (WCAG 3:1, the bar for large text and buttons)."""
-    return contrast(accent, THEMES[valid_theme(theme)]["surface"]) >= 3.0
+    return contrast(accent, ALL_THEMES[valid_theme(theme)]["surface"]) >= 3.0
 
 
 def on_accent(accent: str) -> str:
@@ -113,7 +166,7 @@ def on_accent(accent: str) -> str:
 def effective_accent(theme: str, accent: Optional[str]) -> str:
     theme = valid_theme(theme)
     a = normalize_accent(accent)
-    return a if a and accent_ok(a, theme) else THEMES[theme]["accent"]
+    return a if a and accent_ok(a, theme) else ALL_THEMES[theme]["accent"]
 
 
 def clean_animation(raw) -> Dict:
@@ -222,8 +275,8 @@ def clean_link(url: Optional[str]) -> Optional[str]:
     return url
 
 
-def clean_links(items: Optional[Iterable]) -> List[Dict[str, str]]:
-    """[{label, url}] max 6, labels trimmed, bad links dropped, duplicates dropped."""
+def clean_links(items: Optional[Iterable], limit: int = MAX_LINKS) -> List[Dict[str, str]]:
+    """[{label, url}] max `limit` (6 free, 12 premium), labels trimmed, bad links dropped, duplicates dropped."""
     out, seen = [], set()
     for item in items or []:
         if not isinstance(item, dict):
@@ -233,7 +286,7 @@ def clean_links(items: Optional[Iterable]) -> List[Dict[str, str]]:
         if label and url and url not in seen:
             seen.add(url)
             out.append({"label": label, "url": url})
-        if len(out) >= MAX_LINKS:
+        if len(out) >= limit:
             break
     return out
 
@@ -256,10 +309,10 @@ def is_public(page: Dict) -> bool:
     return bool(page) and bool(page.get("published")) and bool(page.get("bot_present")) and not page.get("taken_down")
 
 
-def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
+def public_payload(page: Dict, posts: Iterable[Dict], premium: bool = False) -> Dict:
     """The ONLY thing the public API returns. Whitelisted fields; no user, channel or role IDs; no member lists."""
-    theme = valid_theme(page.get("theme"))
-    t = THEMES[theme]
+    theme = usable_theme(page.get("theme"), premium)
+    t = ALL_THEMES[theme]
     accent = effective_accent(theme, page.get("accent"))
     icon = page.get("icon_url") or ""
     if not icon.startswith("https://cdn.discordapp.com/"):
@@ -267,6 +320,8 @@ def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
     code = page.get("invite_code")
     return {
         "slug": page["slug"],
+        "premium": bool(premium),
+        "branding": not premium,                     # premium pages drop the "powered by PRIME-BOT" line
         "name": clean_text(page.get("title") or page.get("guild_name") or "Server", MAX_TITLE),
         "tagline": clean_text(page.get("tagline"), MAX_TAGLINE),
         "about": clean_text(page.get("about"), MAX_ABOUT, multiline=True),
@@ -276,7 +331,7 @@ def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
                   "muted": t["muted"], "accent": accent, "on_accent": on_accent(accent), "font": t["font"]},
         "animation": clean_animation(page.get("animation")),
         "join_url": f"https://discord.gg/{code}" if valid_invite_code(code) else "",
-        "links": clean_links(page.get("links") if isinstance(page.get("links"), list) else []),
+        "links": clean_links(page.get("links") if isinstance(page.get("links"), list) else [], PREMIUM_MAX_LINKS if premium else MAX_LINKS),
         "socials": [{"id": k, "label": SOCIALS[k][0], "url": v} for k, v in clean_socials(page.get("socials")).items()],
         "terms": clean_text(page.get("terms"), MAX_TERMS, multiline=True),
         "extra_title": clean_text(page.get("extra_title"), MAX_EXTRA_TITLE),

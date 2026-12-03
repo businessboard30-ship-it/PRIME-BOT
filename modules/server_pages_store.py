@@ -4,7 +4,8 @@ Tables come from database/migrations/099_server_pages.sql. Every read/write is s
 clones never touch each other's pages; only slugs are global, because the URL space is shared."""
 import json
 import logging
-from typing import Dict, List, Optional
+from datetime import datetime, timedelta, timezone
+from typing import Dict, List, Optional, Tuple
 
 from modules import server_pages as sp
 
@@ -97,7 +98,7 @@ async def mark_bot_absent(guild_id: int, clone_id: Optional[int]) -> None:
                         guild_id, clone_id)
 
 
-async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optional[Dict]:
+async def update_page(guild_id: int, clone_id: Optional[int], *, premium: bool = False, **fields) -> Optional[Dict]:
     """Applies admin edits after cleaning them. Unknown keys are ignored. Returns the page, or None if there is none."""
     clean: Dict = {}
     for key, value in fields.items():
@@ -106,7 +107,7 @@ async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optio
         if key == "published":
             clean[key] = bool(value)
         elif key == "theme":
-            clean[key] = sp.valid_theme(value)
+            clean[key] = sp.usable_theme(value, premium)
         elif key == "accent":
             clean[key] = sp.normalize_accent(value)                       # None clears it back to the theme's accent
         elif key == "title":
@@ -118,7 +119,7 @@ async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optio
         elif key == "invite_code":
             clean[key] = value if sp.valid_invite_code(value) else None
         elif key == "links":
-            clean[key] = json.dumps(sp.clean_links(value))
+            clean[key] = json.dumps(sp.clean_links(value, sp.PREMIUM_MAX_LINKS if premium else sp.MAX_LINKS))
         elif key == "animation":
             clean[key] = json.dumps(sp.clean_animation(value))
         elif key == "socials":
@@ -150,8 +151,9 @@ async def list_posts(guild_id: int, clone_id: Optional[int], limit: int = 10) ->
     return [dict(r) for r in rows]
 
 
-async def add_post(guild_id: int, clone_id: Optional[int], author_id: int, title: str, body: str, pinned: bool = False) -> str:
-    """'ok', 'empty' or 'limit' (at most MAX_POSTS_PER_DAY per server per day)."""
+async def add_post(guild_id: int, clone_id: Optional[int], author_id: int, title: str, body: str, pinned: bool = False,
+                   premium: bool = False) -> str:
+    """'ok', 'empty' or 'limit' (at most MAX_POSTS_PER_DAY per server per day, more with premium)."""
     title = sp.clean_text(title, sp.MAX_POST_TITLE)
     body = sp.clean_text(body, sp.MAX_POST_BODY, multiline=True)
     if not title or not body:
@@ -161,7 +163,7 @@ async def add_post(guild_id: int, clone_id: Optional[int], author_id: int, title
         recent = await c.fetchval(
             "SELECT COUNT(*) FROM server_page_posts WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 "
             "AND created_at > NOW() - INTERVAL '1 day'", guild_id, clone_id)
-        if (recent or 0) >= sp.MAX_POSTS_PER_DAY:
+        if (recent or 0) >= (sp.PREMIUM_MAX_POSTS_PER_DAY if premium else sp.MAX_POSTS_PER_DAY):
             return "limit"
         await c.execute(
             "INSERT INTO server_page_posts (guild_id, clone_id, title, body, pinned, author_id) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -174,3 +176,53 @@ async def delete_post(guild_id: int, clone_id: Optional[int], post_id: int) -> N
     async with pool.acquire() as c:
         await c.execute("DELETE FROM server_page_posts WHERE id = $3 AND guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
                         guild_id, clone_id, post_id)
+
+
+# ── custom URL ───────────────────────────────────────────────────────────
+
+async def get_redirect(slug: str) -> Optional[Dict]:
+    """{guild_id, clone_id} of the server that used to have this address, while the 90-day redirect is still running."""
+    if not sp.valid_slug(slug):
+        return None
+    pool = await _pool()
+    async with pool.acquire() as c:
+        row = await c.fetchrow("SELECT guild_id, clone_id FROM server_page_redirects WHERE old_slug = $1 AND expires_at > NOW()", slug)
+    return dict(row) if row else None
+
+
+async def set_slug(guild_id: int, clone_id: Optional[int], raw: str, premium: bool) -> Tuple[str, object]:
+    """Changes the page address. Returns (status, detail): ('ok', new_slug), ('same', slug), ('taken', None), ('missing', None),
+    ('cooldown', timedelta left) or ('invalid', slug_problem code). The old address keeps redirecting for REDIRECT_DAYS."""
+    import asyncpg
+    slug = sp.normalize_custom_slug(raw)
+    problem = sp.slug_problem(slug, premium)
+    if problem:
+        return "invalid", problem
+    pool = await _pool()
+    try:
+        async with pool.acquire() as c:
+            async with c.transaction():
+                cur = await c.fetchrow("SELECT slug, slug_changed_at FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 FOR UPDATE",
+                                       guild_id, clone_id)
+                if cur is None:
+                    return "missing", None
+                if cur["slug"] == slug:
+                    return "same", slug
+                left = sp.slug_cooldown_left(cur["slug_changed_at"], premium)
+                if left > timedelta(0):
+                    return "cooldown", left
+                if await c.fetchval("SELECT 1 FROM server_pages WHERE slug = $1", slug):
+                    return "taken", None
+                holder = await c.fetchrow("SELECT guild_id, clone_id FROM server_page_redirects WHERE old_slug = $1 AND expires_at > NOW()", slug)
+                if holder and not (holder["guild_id"] == guild_id and holder["clone_id"] == clone_id):
+                    return "taken", None                      # someone else's old address is still reserved for them
+                await c.execute("DELETE FROM server_page_redirects WHERE old_slug = $1", slug)
+                await c.execute(
+                    "INSERT INTO server_page_redirects (old_slug, guild_id, clone_id, expires_at) VALUES ($1, $2, $3, NOW() + $4 * INTERVAL '1 day') "
+                    "ON CONFLICT (old_slug) DO UPDATE SET guild_id = EXCLUDED.guild_id, clone_id = EXCLUDED.clone_id, expires_at = EXCLUDED.expires_at",
+                    cur["slug"], guild_id, clone_id, sp.REDIRECT_DAYS)
+                await c.execute("UPDATE server_pages SET slug = $3, slug_changed_at = NOW(), updated_at = NOW() "
+                                "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2", guild_id, clone_id, slug)
+    except asyncpg.UniqueViolationError:
+        return "taken", None
+    return "ok", slug

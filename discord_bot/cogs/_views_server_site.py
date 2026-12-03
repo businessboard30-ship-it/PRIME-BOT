@@ -30,7 +30,8 @@ def page_url(slug: str) -> str:
 
 async def save(interaction: discord.Interaction, **fields) -> None:
     gid, cid = interaction.guild_id, clone_id_of(interaction)
-    await store.update_page(gid, cid, **fields)
+    premium = bool((await panel.premium_status(gid, cid))["active"]) if {"links", "theme"} & set(fields) else False
+    await store.update_page(gid, cid, premium=premium, **fields)
     await panel.record_change(gid, cid, interaction.user.id, "server_site." + ",".join(fields), None, str(fields)[:200])
 
 
@@ -46,11 +47,16 @@ class _SiteScreen(ServerPanelView):
         if page is None:
             g = interaction.guild
             page = await store.ensure_page(gid, cid, g.name, g.icon.url if g.icon else None, g.member_count)
-        return {"page": page, "posts": await store.list_posts(gid, cid, 25)}
+        premium = bool((await panel.premium_status(gid, cid))["active"])
+        return {"page": page, "posts": await store.list_posts(gid, cid, 25), "premium": premium}
 
     @property
     def page(self) -> dict:
         return self.data.get("page") or {}
+
+    @property
+    def premium(self) -> bool:
+        return bool(self.data.get("premium"))
 
     def select(self, placeholder: str, options: dict, current, on_pick) -> discord.ui.Select:
         sel = discord.ui.Select(placeholder=placeholder, options=[
@@ -86,7 +92,10 @@ class SiteView(_SiteScreen):
             state,
             f"Address: {page_url(p.get('slug', ''))}",
             "-# Anyone with the link can view it, no sign-up. It only works while published.",
-            f"Theme: **{sp.THEMES[sp.valid_theme(p.get('theme'))]['name']}** · "
+            ("💎 **Premium**: 12 links, 30 announcements a day, 4 extra themes, short addresses, no PRIME-BOT footer"
+             if self.premium else
+             "-# 💎 Premium adds 12 links, 30 announcements a day, 4 extra themes, 3-4 letter addresses and removes the PRIME-BOT footer."),
+            f"Theme: **{sp.ALL_THEMES[sp.valid_theme(p.get('theme'))]['name']}** · "
             f"Animation: **{sp.EFFECTS[sp.clean_animation(p.get('animation'))['effect']]}**",
             f"Announcements: {len(self.data.get('posts', []))} · Links: {len(p.get('links') or [])} · "
             f"Join button: {_onoff(p.get('invite_code'))}",
@@ -95,9 +104,10 @@ class SiteView(_SiteScreen):
     def controls(self):
         on = self.page.get("published")
         return [
-            self.select("Theme", {k: v["name"] for k, v in sp.THEMES.items()}, sp.valid_theme(self.page.get("theme")),
-                        lambda i, v: save(i, theme=v)),
+            self.select("Theme", {k: v["name"] + (" 💎" if k in sp.PREMIUM_THEMES else "") for k, v in sp.ALL_THEMES.items()},
+                        sp.valid_theme(self.page.get("theme")), self._pick_theme),
             _btn("Unpublish" if on else "Publish", D if on else G, self._publish, disabled=bool(self.page.get("taken_down"))),
+            _btn("Custom URL", P, self._url, "🔗"),
             _btn("Edit text", P, self._text, "✏️"),
             _btn("Accent colour", P, self._accent, "🎨"),
             _btn("Animations", P, self.go(AnimationView), "✨"),
@@ -114,6 +124,16 @@ class SiteView(_SiteScreen):
         await save(interaction, published=not self.page.get("published"))
         await self.reload(interaction)
 
+    async def _pick_theme(self, interaction: discord.Interaction, value: str):
+        if value in sp.PREMIUM_THEMES and not self.premium:
+            await interaction.followup.send("💎 That theme is part of Premium. Pick one of the free themes, or get Premium for the extra four.",
+                                            ephemeral=True)
+            return
+        await save(interaction, theme=value)
+
+    async def _url(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(CustomUrlModal(self.page, interaction.user.id, self.premium))
+
     async def _text(self, interaction: discord.Interaction):
         await interaction.response.send_modal(TextModal(self.page, interaction.user.id))
 
@@ -124,7 +144,7 @@ class SiteView(_SiteScreen):
         await interaction.response.send_modal(TermsModal(self.page, interaction.user.id))
 
     async def _links(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(LinksModal(self.page, interaction.user.id))
+        await interaction.response.send_modal(LinksModal(self.page, interaction.user.id, self.premium))
 
 
 async def _redraw(interaction: discord.Interaction, view_cls) -> None:
@@ -173,16 +193,17 @@ class AccentModal(_GuardedModal):
         await _redraw(interaction, SiteView)
 
 
-def parse_links(text: str) -> list:
+def parse_links(text: str, limit: int = sp.MAX_LINKS) -> list:
     """One 'Label | https://...' per line."""
     items = [dict(zip(("label", "url"), (part.strip() for part in line.split("|", 1)))) for line in text.splitlines() if "|" in line]
-    return sp.clean_links(items)
+    return sp.clean_links(items, limit)
 
 
 class LinksModal(_GuardedModal):
-    def __init__(self, page: dict, opener_id: int):
+    def __init__(self, page: dict, opener_id: int, premium: bool = False):
         super().__init__("Links", opener_id)
-        current = "\n".join(f"{l['label']} | {l['url']}" for l in sp.clean_links(page.get("links")))
+        self.limit = sp.PREMIUM_MAX_LINKS if premium else sp.MAX_LINKS
+        current = "\n".join(f"{l['label']} | {l['url']}" for l in sp.clean_links(page.get("links"), self.limit))
         self.links_in = discord.ui.TextInput(label="One per line: Label | https://address", required=False,
                                              style=discord.TextStyle.paragraph, max_length=1500, default=current[:1500])
         self.add_item(self.links_in)
@@ -191,13 +212,13 @@ class LinksModal(_GuardedModal):
         if not await self.allowed(interaction):
             return
         typed = [l for l in self.links_in.value.splitlines() if l.strip()]
-        links = parse_links(self.links_in.value)
+        links = parse_links(self.links_in.value, self.limit)
         await interaction.response.defer()
         await save(interaction, links=links)
         await _redraw(interaction, SiteView)
         if len(links) < len(typed):
             await interaction.followup.send(
-                f"Saved {len(links)} of {len(typed)} links. Each needs `Label | https://...` (max {sp.MAX_LINKS}).", ephemeral=True)
+                f"Saved {len(links)} of {len(typed)} links. Each needs `Label | https://...` (max {self.limit}; Premium allows {sp.PREMIUM_MAX_LINKS}).", ephemeral=True)
 
 
 # ── animations ───────────────────────────────────────────────────────────
@@ -279,12 +300,13 @@ class PostsView(_SiteScreen):
         return out
 
     async def _new(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(PostModal(interaction.user.id))
+        await interaction.response.send_modal(PostModal(interaction.user.id, self.premium))
 
 
 class PostModal(_GuardedModal):
-    def __init__(self, opener_id: int):
+    def __init__(self, opener_id: int, premium: bool = False):
         super().__init__("New announcement", opener_id)
+        self.premium = premium
         self.title_in = discord.ui.TextInput(label="Title", max_length=sp.MAX_POST_TITLE)
         self.body_in = discord.ui.TextInput(label="Message", style=discord.TextStyle.paragraph, max_length=sp.MAX_POST_BODY)
         self.add_item(self.title_in)
@@ -295,7 +317,8 @@ class PostModal(_GuardedModal):
             return
         await interaction.response.defer()
         gid, cid = interaction.guild_id, clone_id_of(interaction)
-        result = await store.add_post(gid, cid, interaction.user.id, self.title_in.value, self.body_in.value)
+        result = await store.add_post(gid, cid, interaction.user.id, self.title_in.value, self.body_in.value,
+                                       premium=self.premium)
         if result == "ok":
             await panel.record_change(gid, cid, interaction.user.id, "server_site.post_added", None, self.title_in.value)
             await _redraw(interaction, PostsView)
@@ -303,6 +326,53 @@ class PostModal(_GuardedModal):
             await interaction.followup.send(
                 "You've reached today's announcement limit." if result == "limit" else "A title and message are both needed.",
                 ephemeral=True)
+
+
+# ── custom URL ───────────────────────────────────────────────────────────
+
+URL_PROBLEMS = {
+    "length": f"Use {sp.SLUG_MIN}-{sp.SLUG_MAX} letters, numbers or dashes.",
+    "format": "Use only letters, numbers and single dashes (no dash at the start or end).",
+    "reserved": "That address is reserved. Try another.",
+    "premium_short": f"Addresses under {sp.FREE_SLUG_MIN} characters are a 💎 Premium perk.",
+}
+
+
+def url_result_message(status: str, detail) -> str:
+    """Plain-language answer to a custom URL change (also used by tests)."""
+    if status == "ok":
+        return f"✅ Your page is now at {page_url(detail)}\nThe old address keeps working for {sp.REDIRECT_DAYS} days."
+    if status == "same":
+        return "That is already your address."
+    if status == "taken":
+        return "That address is taken. Try another."
+    if status == "cooldown":
+        days, hours = detail.days, detail.seconds // 3600
+        wait = f"{days} day{'s' if days != 1 else ''}" if days else f"{max(hours, 1)} hour{'s' if hours > 1 else ''}"
+        return f"You can change the address again in {wait}. (Premium servers can change it daily.)"
+    if status == "invalid":
+        return URL_PROBLEMS.get(detail, "That address can't be used.")
+    return "Couldn't change the address. Open the panel again and retry."
+
+
+class CustomUrlModal(_GuardedModal):
+    def __init__(self, page: dict, opener_id: int, premium: bool = False):
+        super().__init__("Custom URL", opener_id)
+        self.premium = premium
+        self.slug_in = discord.ui.TextInput(label="Your page address", placeholder="my-server", min_length=sp.SLUG_MIN,
+                                            max_length=sp.SLUG_MAX, default=page.get("slug") or "")
+        self.add_item(self.slug_in)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not await self.allowed(interaction):
+            return
+        await interaction.response.defer()
+        gid, cid = interaction.guild_id, clone_id_of(interaction)
+        status, detail = await store.set_slug(gid, cid, self.slug_in.value, self.premium)
+        if status == "ok":
+            await panel.record_change(gid, cid, interaction.user.id, "server_site.slug", None, detail)
+            await _redraw(interaction, SiteView)
+        await interaction.followup.send(url_result_message(status, detail), ephemeral=True)
 
 
 # ── socials, terms and extra ─────────────────────────────────────────────

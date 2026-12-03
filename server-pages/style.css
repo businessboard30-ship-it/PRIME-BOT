@@ -44,7 +44,9 @@ svg.fill{fill:currentColor;stroke:none}
 .tag{margin:2px 0 12px;font-size:16px;opacity:.8}
 .lead{margin:0 0 16px;max-width:380px;font-size:13px}
 .pills{display:flex;gap:10px;flex-wrap:wrap}
-.pill{display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.14);font-size:12px}
+.pill{border:0;color:inherit;font:inherit;display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:99px;background:rgba(255,255,255,.14);font-size:12px}
+.copy{cursor:pointer;transition:background .2s}
+.copy:hover{background:rgba(255,255,255,.26)}
 @keyframes glow{50%{box-shadow:0 0 70px rgba(255,255,255,.8),inset 0 0 60px rgba(255,255,255,.35);transform:scale(1.03)}}
 @keyframes float{50%{transform:translateY(-6px)}}
 

@@ -19,10 +19,35 @@ NOT_FOUND = {"status": "error", "message": "This page doesn't exist or isn't pub
 async def lookup(slug: str):
     """(http_status, payload). Pure of HTTP details so it is easy to test."""
     page = await store.get_by_slug(slug)
-    if page is None or not sp.is_public(page):
+    if page is None:
+        return await _moved(slug)
+    if not sp.is_public(page):
         return 404, NOT_FOUND
-    posts = await store.list_posts(page["guild_id"], page.get("clone_id"), 10)
-    return 200, {"status": "ok", "page": sp.public_payload(page, posts)}
+    premium = await _premium(page)
+    posts = await store.list_posts(page["guild_id"], page.get("clone_id"), sp.PREMIUM_POSTS_SHOWN if premium else sp.FREE_POSTS_SHOWN)
+    return 200, {"status": "ok", "page": sp.public_payload(page, posts, premium)}
+
+
+async def _premium(page) -> bool:
+    try:
+        from modules.server_panel import premium_status
+        return bool((await premium_status(page["guild_id"], page.get("clone_id")))["active"])
+    except Exception:
+        logger.warning("[server_page] premium check failed", exc_info=True)
+        return False                                              # fail closed: the free page still works
+
+
+async def _moved(slug: str):
+    """An old address (custom URL changed within the last 90 days) -> where the page lives now, if that page is public."""
+    try:
+        old = await store.get_redirect(slug)
+        target = await store.get_by_guild(old["guild_id"], old.get("clone_id")) if old else None
+    except Exception:
+        logger.warning("[server_page] redirect lookup failed", exc_info=True)
+        return 404, NOT_FOUND
+    if target is None or not sp.is_public(target):
+        return 404, NOT_FOUND
+    return 200, {"status": "moved", "slug": target["slug"]}
 
 
 class handler(BaseHTTPRequestHandler):

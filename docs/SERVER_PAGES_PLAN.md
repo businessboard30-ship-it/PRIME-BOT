@@ -1,6 +1,6 @@
 # Server Pages: a public web page for every server
 
-Status: P1, P2 and P3 built (site name: **My Server Site**, with animations). P4 and later are not built.
+Status: P1, P2 and P3 built (site name: **My Server Site**, with animations). P4 partly built: custom URLs, premium limits and themes (below). Dashboard module, OG tags, page views, reports/kill-switch screen and custom domains are not built.
 
 ## Goal
 Every server that has PRIME-BOT gets its own web page at a valid, shareable URL (`/s/<slug>`), with a theme, an About
@@ -55,3 +55,16 @@ Same Components V2 wizard style as the rest of the bot; all actions check Manage
 - Domain: start on the Pages domain (`prime-server-pages.pages.dev`). Need the real project name once created.
 - Premium split is a proposal; the owner decides.
 - Clones: a clone's servers get pages under the same site, scoped by clone_id so slugs never collide across bots.
+
+
+## Custom URL and premium (built)
+- **Custom URL**: panel button "Custom URL" sets `/s/<slug>`. Typed text is normalised (`My Cool Server!` -> `my-cool-server`), reserved words
+  blocked, unique across all servers. Free: 5-32 characters, one change per 30 days. Premium: 3-32 characters, one change per day.
+- **Old addresses keep working**: the previous slug is stored in `server_page_redirects` for 90 days (migration 102). The API answers
+  `{"status":"moved","slug":...}` only when the new page is public (otherwise the same 404 as always), and the site fixes the address bar.
+  Another server cannot take an address that is still held for someone else.
+- **Premium** (same server premium as the rest of the bot, checked when the page is served, so a lapse takes effect at once and fails closed):
+  12 links (free 6), 30 announcements a day (free 10), 25 announcements shown (free 10), 4 extra themes (Ocean, Gold, Crimson, Paper),
+  3-4 character addresses, no "powered by PRIME-BOT" footer. A page on a premium theme shows Midnight again if premium lapses.
+- Site: "Copy link" button in the hero.
+- Still to decide: a real custom domain (`P5`) needs Cloudflare custom-hostname setup, so it is not part of this change.
