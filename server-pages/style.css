@@ -1,0 +1,48 @@
+:root{--bg:#0b1020;--surface:#141b33;--text:#eef1ff;--muted:#9aa4c7;--accent:#5b8cff;--on:#000;--font:system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--text);font:16px/1.6 var(--font);overflow-x:hidden;overflow-wrap:anywhere}
+main{position:relative;z-index:1;max-width:680px;margin:0 auto;padding:32px 16px}
+header{text-align:center}
+.icon{width:96px;height:96px;border-radius:24px;border:3px solid var(--accent)}
+h1{margin:12px 0 4px;line-height:1.2}
+.muted,footer,time{color:var(--muted)}
+section{background:var(--surface);border-radius:16px;padding:20px;margin-top:16px}
+section h2{margin:0 0 8px;font-size:1.1rem}
+.pre{white-space:pre-wrap;margin:0}
+a{color:var(--accent)}
+.btn{display:inline-block;padding:12px 28px;margin-top:16px;border-radius:999px;background:var(--accent);color:var(--on);font-weight:700;text-decoration:none;transition:transform .15s}
+.btn:hover{transform:scale(1.05)}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.links a{padding:8px 14px;border:1px solid var(--accent);border-radius:10px;text-decoration:none}
+article+article{margin-top:16px;border-top:1px solid var(--bg);padding-top:12px}
+article h3{margin:0;font-size:1rem}
+footer{text-align:center;margin-top:24px;font-size:.85rem}
+.state{text-align:center;margin-top:30vh}
+
+.enter-fade main>*{animation:fade .8s both}
+.enter-slide main>*{animation:slide .7s both}
+.enter-zoom main>*{animation:zoom .6s both}
+main>:nth-child(2){animation-delay:.1s!important}
+main>:nth-child(3){animation-delay:.2s!important}
+main>:nth-child(n+4){animation-delay:.3s!important}
+@keyframes fade{from{opacity:0}}
+@keyframes slide{from{opacity:0;transform:translateY(24px)}}
+@keyframes zoom{from{opacity:0;transform:scale(.9)}}
+
+#fx{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
+#fx i{position:absolute;font-style:normal;line-height:1;animation:var(--motion) var(--dur) var(--delay) linear infinite;opacity:.7}
+.p-stars i,.p-snow i{width:var(--size);height:var(--size);border-radius:50%;background:var(--text)}
+.p-rain i{width:2px;height:22px;background:var(--accent)}
+.p-bubbles i{width:calc(var(--size)*4);height:calc(var(--size)*4);border-radius:50%;border:2px solid var(--accent)}
+.p-confetti i{width:8px;height:14px;background:var(--accent)}
+.p-confetti i:nth-child(3n){background:var(--text)}
+.p-confetti i:nth-child(3n+1){background:var(--muted)}
+.p-custom i{font-size:calc(var(--size)*5)}
+.p-aurora i{width:70vmax;height:70vmax;border-radius:50%;background:radial-gradient(circle,var(--accent),transparent 65%);opacity:.22;animation:aurora var(--dur) var(--delay) ease-in-out infinite alternate}
+@keyframes fall{from{transform:translateY(-10vh)}to{transform:translateY(110vh)}}
+@keyframes rise{from{transform:translateY(110vh)}to{transform:translateY(-10vh)}}
+@keyframes drift{from{transform:translateX(-110vw)}to{transform:translateX(110vw)}}
+@keyframes twinkle{0%,100%{opacity:.1;transform:scale(.6)}50%{opacity:1;transform:scale(1.2)}}
+@keyframes spin{from{transform:translateY(-10vh) rotate(0)}to{transform:translateY(110vh) rotate(720deg)}}
+@keyframes aurora{from{transform:translate(-20vw,-10vh)}to{transform:translate(20vw,20vh)}}
+@media (prefers-reduced-motion:reduce){#fx{display:none}main>*,.btn{animation:none!important;transition:none}}

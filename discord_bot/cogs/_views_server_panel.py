@@ -401,6 +401,7 @@ class HomeView(ServerPanelView):
             _btn("Channels & logs", P, self.nav_p2("ChannelsLogsView"), "📚"),
             _btn("Tools", P, self.nav_p4("ToolsView"), "🧰"),
             _btn("More features", P, self.nav_p6("FeaturesView"), "✨"),
+            _btn("My Server Site", P, self._server_site, "🌐"),
             _btn("Stats", S, self.nav_p3("StatsView"), "📊"),
             _btn("Change history", S, self.nav_p3("HistoryView"), "🕘"),
             _btn("Help & tools", S, self.nav_p3("HelpToolsView"), "🧰"),
@@ -409,7 +410,7 @@ class HomeView(ServerPanelView):
             _btn("Edit bot profile", S, self._bot_profile, "🤖"),
         ]
         if self.inspect is not None:
-            out = [b for b in out if b.label != "Help & tools"]
+            out = [b for b in out if b.label not in ("Help & tools", "My Server Site")]
             out.append(_btn("Back to owner panel", S, self._exit, "⬅️"))
         return out
 
@@ -417,6 +418,12 @@ class HomeView(ServerPanelView):
     async def _exit(self, interaction: discord.Interaction):
         await interaction.response.defer()
         await self.inspect.back(interaction)
+
+    async def _server_site(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_server_site import SiteView
+        await interaction.response.defer()
+        view = await SiteView.create(self._ctx(interaction))
+        await interaction.edit_original_response(view=view)
 
     async def _bot_profile(self, interaction: discord.Interaction):
         """Opens the free Bot profile wizard (same one as the join DM button and /botprofile)."""

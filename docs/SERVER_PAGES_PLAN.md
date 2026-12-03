@@ -1,6 +1,6 @@
 # Server Pages: a public web page for every server
 
-Status: PLAN (Phase 0). Nothing below is built until its phase says so.
+Status: P1, P2 and P3 built (site name: **My Server Site**, with animations). P4 and later are not built.
 
 ## Goal
 Every server that has PRIME-BOT gets its own web page at a valid, shareable URL (`/s/<slug>`), with a theme, an About
