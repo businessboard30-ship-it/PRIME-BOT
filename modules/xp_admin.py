@@ -12,15 +12,19 @@ from modules.leveling import compute_level, xp_for_level
 MAX_LEVEL = 500
 MAX_XP = 50_000_000
 
-MODES = ("level", "xp", "reduce")
-MODE_LABELS = {"level": "Set level", "xp": "Set total XP", "reduce": "Reduce XP"}
-MODE_AMOUNT_LABELS = {"level": "Level to set", "xp": "Total XP to set", "reduce": "XP to remove"}
+MODES = ("level", "xp", "reduce", "add", "reset")
+MODE_LABELS = {"level": "Set level", "xp": "Set total XP", "reduce": "Reduce XP", "add": "Add XP", "reset": "Reset XP to 0"}
+MODE_AMOUNT_LABELS = {"level": "Level to set", "xp": "Total XP to set", "reduce": "XP to remove", "add": "XP to add",
+                      "reset": "No number needed"}
+NO_AMOUNT_MODES = frozenset({"reset"})
 
 
 def validate_amount(mode: str, amount: Optional[int]) -> Optional[str]:
     """None when fine, otherwise a short reason to show the admin."""
     if mode not in MODES:
         return "Pick what to do first."
+    if mode in NO_AMOUNT_MODES:
+        return None
     if amount is None:
         return "Enter a number first."
     if mode == "level":
@@ -29,6 +33,9 @@ def validate_amount(mode: str, amount: Optional[int]) -> Optional[str]:
     elif mode == "xp":
         if not 0 <= amount <= MAX_XP:
             return f"Total XP must be between 0 and {MAX_XP:,}."
+    elif mode == "add":
+        if not 1 <= amount <= MAX_XP:
+            return f"XP to add must be between 1 and {MAX_XP:,}."
     else:
         if not 1 <= amount <= MAX_XP:
             return f"XP to remove must be between 1 and {MAX_XP:,}."
@@ -50,6 +57,10 @@ def plan_change(current_xp: int, mode: str, amount: int) -> Tuple[int, int]:
         new_xp = amount
     elif mode == "reduce":
         new_xp = max(0, current_xp - amount)
+    elif mode == "add":
+        new_xp = min(MAX_XP, current_xp + amount)
+    elif mode == "reset":
+        new_xp = 0
     else:
         raise ValueError(f"unknown mode {mode!r}")
     return new_xp, compute_level(new_xp)

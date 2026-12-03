@@ -9760,6 +9760,19 @@ class Database:
                     """, guild_id, clone_id, user_id, int(total_xp), int(level))
         return {"total_xp": int(before["total_xp"]) if before else 0, "level": int(before["level"]) if before else 0}
 
+    async def reset_guild_xp(self, guild_id: int, clone_id: Optional[int] = None) -> int:
+        """Admin reset (leaderboard Settings): zero EVERY member's XP and level in this one server (rows stay, boosts untouched).
+        Scoped to this guild and this bot's own rows (main bot vs a clone). Returns how many members were reset."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            result = await conn.execute(
+                "UPDATE discord_xp SET total_xp = 0, level = 0 WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 "
+                "AND (total_xp <> 0 OR level <> 0)", guild_id, clone_id)
+        try:
+            return int(result.split()[-1])
+        except (ValueError, IndexError):
+            return 0
+
     async def get_xp(self, guild_id: int, user_id: int, clone_id: Optional[int] = None) -> Dict:
         pool = await get_pool()
         async with pool.acquire() as conn:
