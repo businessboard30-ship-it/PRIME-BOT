@@ -27,12 +27,12 @@ FREE_POSTS_SHOWN, PREMIUM_POSTS_SHOWN = 10, 25
 
 # id -> (display name, background, surface, text, muted, accent, font stack). All hex; the site turns these into CSS variables.
 THEMES: Dict[str, Dict[str, str]] = {
-    "midnight": {"name": "Midnight", "bg": "#0b1020", "surface": "#141b33", "text": "#eef1ff", "muted": "#9aa4c7", "accent": "#5b8cff", "font": "system-ui, sans-serif"},
+    "midnight": {"name": "Midnight", "bg": "#f5f5f3", "surface": "#ffffff", "text": "#141414", "muted": "#737373", "accent": "#111111", "font": "system-ui, sans-serif"},
     "aurora":   {"name": "Aurora",   "bg": "#06161a", "surface": "#0e2a30", "text": "#e9fffb", "muted": "#8fc7bd", "accent": "#2de2b0", "font": "system-ui, sans-serif"},
     "sunset":   {"name": "Sunset",   "bg": "#1c0f1a", "surface": "#2d1727", "text": "#fff1ea", "muted": "#d1a79c", "accent": "#ff7a45", "font": "Georgia, serif"},
     "forest":   {"name": "Forest",   "bg": "#0e1a12", "surface": "#18291d", "text": "#eefbe9", "muted": "#9bbf9a", "accent": "#6fd36b", "font": "system-ui, sans-serif"},
     "rose":     {"name": "Rose",     "bg": "#1d0d16", "surface": "#2e1624", "text": "#ffeaf3", "muted": "#cf9db7", "accent": "#ff5c9d", "font": "system-ui, sans-serif"},
-    "mono":     {"name": "Mono",     "bg": "#101010", "surface": "#1b1b1b", "text": "#f2f2f2", "muted": "#9a9a9a", "accent": "#e6e6e6", "font": "ui-monospace, monospace"},
+    "mono":     {"name": "Mono",     "bg": "#f5f5f3", "surface": "#ffffff", "text": "#141414", "muted": "#737373", "accent": "#111111", "font": "system-ui, sans-serif"},
     "cyber":    {"name": "Cyber",    "bg": "#07070f", "surface": "#10102a", "text": "#e8f3ff", "muted": "#8b93c9", "accent": "#00f0ff", "font": "ui-monospace, monospace"},
     "royal":    {"name": "Royal",    "bg": "#120d24", "surface": "#1d1538", "text": "#f3edff", "muted": "#b3a5d9", "accent": "#b388ff", "font": "Georgia, serif"},
 }
