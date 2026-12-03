@@ -11,7 +11,8 @@ from modules import server_pages as sp
 logger = logging.getLogger(__name__)
 
 # Columns an admin flow may change (anything else is ignored), each paired with its cleaner.
-_EDITABLE = {"published", "theme", "accent", "title", "tagline", "about", "invite_code", "links", "animation"}
+_EDITABLE = {"published", "theme", "accent", "title", "tagline", "about", "invite_code", "links", "animation",
+             "socials", "terms", "extra_title", "extra_body"}
 
 
 async def _pool():
@@ -28,6 +29,11 @@ def _row(r) -> Optional[Dict]:
             d["animation"] = json.loads(d["animation"])
         except ValueError:
             d["animation"] = {}
+    if isinstance(d.get("socials"), str):
+        try:
+            d["socials"] = json.loads(d["socials"])
+        except ValueError:
+            d["socials"] = {}
     if isinstance(d.get("links"), str):
         try:
             d["links"] = json.loads(d["links"])
@@ -115,9 +121,17 @@ async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optio
             clean[key] = json.dumps(sp.clean_links(value))
         elif key == "animation":
             clean[key] = json.dumps(sp.clean_animation(value))
+        elif key == "socials":
+            clean[key] = json.dumps(sp.clean_socials(value))
+        elif key == "terms":
+            clean[key] = sp.clean_text(value, sp.MAX_TERMS, multiline=True) or None
+        elif key == "extra_title":
+            clean[key] = sp.clean_text(value, sp.MAX_EXTRA_TITLE) or None
+        elif key == "extra_body":
+            clean[key] = sp.clean_text(value, sp.MAX_EXTRA_BODY, multiline=True) or None
     if not clean:
         return await get_by_guild(guild_id, clone_id)
-    sets = ", ".join(f"{k} = ${i}" + ("::jsonb" if k in ("links", "animation") else "") for i, k in enumerate(clean, start=3))
+    sets = ", ".join(f"{k} = ${i}" + ("::jsonb" if k in ("links", "animation", "socials") else "") for i, k in enumerate(clean, start=3))
     pool = await _pool()
     async with pool.acquire() as c:
         row = await c.fetchrow(

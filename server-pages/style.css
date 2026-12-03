@@ -16,6 +16,24 @@ a{color:var(--accent)}
 .links a{padding:8px 14px;border:1px solid var(--accent);border-radius:10px;text-decoration:none}
 article+article{margin-top:16px;border-top:1px solid var(--bg);padding-top:12px}
 article h3{margin:0;font-size:1rem}
+.socials{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:16px}
+.social{padding:8px 16px;border-radius:999px;color:#fff;text-decoration:none;font-weight:600;border:1px solid #ffffff33;transition:transform .15s}
+.social:hover{transform:translateY(-2px)}
+summary{cursor:pointer;font-weight:700}
+.s-youtube{background:#c4302b}
+.s-tiktok{background:#111111}
+.s-telegram{background:#1c78ad}
+.s-instagram{background:#b83280}
+.s-x{background:#222222}
+.s-facebook{background:#1664d9}
+.s-twitch{background:#7b3fe4}
+.s-kick{background:#1f7a1f}
+.s-reddit{background:#c23f00}
+.s-github{background:#30363d}
+.s-snapchat{background:#7a6a00}
+.s-whatsapp{background:#137a43}
+.s-spotify{background:#14793a}
+.s-website{background:#4a5568}
 footer{text-align:center;margin-top:24px;font-size:.85rem}
 .state{text-align:center;margin-top:30vh}
 
@@ -45,4 +63,4 @@ main>:nth-child(n+4){animation-delay:.3s!important}
 @keyframes twinkle{0%,100%{opacity:.1;transform:scale(.6)}50%{opacity:1;transform:scale(1.2)}}
 @keyframes spin{from{transform:translateY(-10vh) rotate(0)}to{transform:translateY(110vh) rotate(720deg)}}
 @keyframes aurora{from{transform:translate(-20vw,-10vh)}to{transform:translate(20vw,20vh)}}
-@media (prefers-reduced-motion:reduce){#fx{display:none}main>*,.btn{animation:none!important;transition:none}}
+@media (prefers-reduced-motion:reduce){#fx{display:none}main>*,.btn,.social{animation:none!important;transition:none}}
