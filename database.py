@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "151"
+SCHEMA_VERSION = "152"
+# "151" -> "152" adds 099_server_pages.sql (server_pages, server_page_posts, server_page_reports: public web page per server, unpublished by default). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "150" -> "151" adds discord_automod_config.filter_actions (per-filter automod action overrides, JSONB). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "146" -> "147" adds discord_leveling_config.leaderboard_last_levelup_at (when someone last levelled up; the daily XP leaderboard post only fires if it is newer than the last post). ADD COLUMN IF NOT EXISTS only.
 # "145" -> "146" adds test_harness_runs.clone_id (which bot owns a run; NULL = the main bot) so two harness bots never touch each other's run. ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -6246,7 +6247,8 @@ class Database:
         for _card_mig in ("088_card_economy_core.sql", "089_card_boosts.sql", "090_card_trading.sql",
                           "091_card_coin_games.sql", "092_card_profiles.sql", "093_card_levelup_rewards.sql",
                           "094_card_trade_drafts.sql", "095_card_chief_seats.sql",
-                          "096_ai_scheduled_jobs.sql", "097_scam_hit_evidence_ref.sql", "098_premium_trial.sql"):
+                          "096_ai_scheduled_jobs.sql", "097_scam_hit_evidence_ref.sql", "098_premium_trial.sql",
+                          "099_server_pages.sql"):
             _card_mig_path = pathlib.Path(__file__).parent / "database" / "migrations" / _card_mig
             if _card_mig_path.exists():
                 await conn.execute(_card_mig_path.read_text())
