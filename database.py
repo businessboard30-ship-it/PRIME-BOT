@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "154"
+SCHEMA_VERSION = "155"
+# "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "153" -> "154" adds 101_server_page_socials.sql (server_pages.socials / terms / extra_title / extra_body). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "152" -> "153" adds 100_server_page_animation.sql (server_pages.animation). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "151" -> "152" adds 099_server_pages.sql (server_pages, server_page_posts, server_page_reports: public web page per server, unpublished by default). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -6251,7 +6252,7 @@ class Database:
                           "094_card_trade_drafts.sql", "095_card_chief_seats.sql",
                           "096_ai_scheduled_jobs.sql", "097_scam_hit_evidence_ref.sql", "098_premium_trial.sql",
                           "099_server_pages.sql", "100_server_page_animation.sql",
-                          "101_server_page_socials.sql"):
+                          "101_server_page_socials.sql", "102_server_page_custom_url.sql"):
             _card_mig_path = pathlib.Path(__file__).parent / "database" / "migrations" / _card_mig
             if _card_mig_path.exists():
                 await conn.execute(_card_mig_path.read_text())
