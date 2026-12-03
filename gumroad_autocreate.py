@@ -246,9 +246,35 @@ async def _send_disguild_links_once() -> None:
         logger.exception("[gumroad-auto] couldn't send Disguild links")
 
 
+async def _sync_saved_yearly_product(session: aiohttp.ClientSession, token: str) -> None:
+    """Best-effort in-place rename/price sync for the already-linked yearly product."""
+    saved = RUNTIME.get("premium_yearly") or {}
+    product_id = str(saved.get("id") or "")
+    # Explicitly configured external product IDs/links are owner-managed; don't mutate them.
+    if not product_id or config.GUMROAD_PRODUCT_IDS.get("premium_yearly") or config.GUMROAD_PRODUCT_LINKS.get("premium_yearly"):
+        return
+    try:
+        async with session.put(f"{API}/{product_id}", data={
+            "access_token": token,
+            "name": PRODUCTS["premium_yearly"]["name"],
+            "price": _cents("premium_yearly"),
+        }) as response:
+            data = await response.json(content_type=None)
+        if (data or {}).get("success"):
+            logger.info("[gumroad-auto] yearly product %s synced to %s ($%g)", product_id, PRODUCTS["premium_yearly"]["name"], PRODUCTS["premium_yearly"]["price"]())
+        else:
+            logger.warning("[gumroad-auto] yearly product sync failed for %s: %s", product_id, str(data)[:240])
+    except Exception:
+        logger.exception("[gumroad-auto] yearly product sync request failed for %s", product_id)
+
+
 async def ensure_products() -> bool:
     """One pass. Returns True when every plan has a usable link."""
     await load_runtime(force=True)
+    token_for_sync = config.GUMROAD_ACCESS_TOKEN
+    if token_for_sync:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as sync_session:
+            await _sync_saved_yearly_product(sync_session, token_for_sync)
     await _drop_deleted_disguild()
     missing = [p for p in PRODUCTS if not link_for(p)]
     if not missing:
