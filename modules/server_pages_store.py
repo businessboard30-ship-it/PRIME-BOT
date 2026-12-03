@@ -1,0 +1,129 @@
+"""Server Pages: database access (see modules/server_pages.py for the rules and docs/SERVER_PAGES_PLAN.md for the plan).
+
+Tables come from database/migrations/099_server_pages.sql. Every read/write is scoped by (guild_id, clone_id) so the main bot and
+clones never touch each other's pages; only slugs are global, because the URL space is shared."""
+import json
+import logging
+from typing import Dict, List, Optional
+
+from modules import server_pages as sp
+
+logger = logging.getLogger(__name__)
+
+# Columns an admin flow may change (anything else is ignored), each paired with its cleaner.
+_EDITABLE = {"published", "theme", "accent", "title", "tagline", "about", "invite_code", "links"}
+
+
+async def _pool():
+    from database import get_pool
+    return await get_pool()
+
+
+def _row(r) -> Optional[Dict]:
+    if r is None:
+        return None
+    d = dict(r)
+    if isinstance(d.get("links"), str):
+        try:
+            d["links"] = json.loads(d["links"])
+        except ValueError:
+            d["links"] = []
+    return d
+
+
+async def get_by_guild(guild_id: int, clone_id: Optional[int]) -> Optional[Dict]:
+    pool = await _pool()
+    async with pool.acquire() as c:
+        return _row(await c.fetchrow(
+            "SELECT * FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2", guild_id, clone_id))
+
+
+async def get_by_slug(slug: str) -> Optional[Dict]:
+    if not sp.valid_slug(slug):
+        return None
+    pool = await _pool()
+    async with pool.acquire() as c:
+        return _row(await c.fetchrow("SELECT * FROM server_pages WHERE slug = $1", slug))
+
+
+async def ensure_page(guild_id: int, clone_id: Optional[int], name: str, icon_url: Optional[str] = None,
+                      member_count: Optional[int] = None) -> Dict:
+    """The server's page, creating an UNPUBLISHED draft (with a free slug) when it has none. Also refreshes the name / icon /
+    size snapshot and marks the bot present. Safe to call repeatedly and concurrently."""
+    import asyncpg
+    pool = await _pool()
+    icon = icon_url if (icon_url or "").startswith("https://cdn.discordapp.com/") else None
+    async with pool.acquire() as c:
+        existing = await c.fetchrow("SELECT slug FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
+                                    guild_id, clone_id)
+        if existing is None:
+            for slug in sp.slug_candidates(sp.slugify(name), guild_id):
+                try:
+                    await c.execute(
+                        "INSERT INTO server_pages (guild_id, clone_id, slug, guild_name, icon_url, member_count, synced_at) "
+                        "VALUES ($1, $2, $3, $4, $5, $6, NOW()) ON CONFLICT DO NOTHING",
+                        guild_id, clone_id, slug, sp.clean_text(name, 100), icon, member_count)
+                except asyncpg.UniqueViolationError:
+                    continue                                   # slug taken by another server: try the next candidate
+                if await c.fetchval("SELECT 1 FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
+                                    guild_id, clone_id):
+                    break
+        await c.execute(
+            "UPDATE server_pages SET guild_name = $3, icon_url = $4, member_count = $5, synced_at = NOW(), bot_present = TRUE "
+            "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2", guild_id, clone_id, sp.clean_text(name, 100), icon, member_count)
+        row = _row(await c.fetchrow("SELECT * FROM server_pages WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
+                                    guild_id, clone_id))
+    if row is None:
+        raise RuntimeError(f"could not create a server page for guild {guild_id}")
+    return row
+
+
+async def mark_bot_absent(guild_id: int, clone_id: Optional[int]) -> None:
+    """The bot left: the page stops being public at once. The data itself is wiped by data_purge after its grace window."""
+    pool = await _pool()
+    async with pool.acquire() as c:
+        await c.execute("UPDATE server_pages SET bot_present = FALSE WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
+                        guild_id, clone_id)
+
+
+async def update_page(guild_id: int, clone_id: Optional[int], **fields) -> Optional[Dict]:
+    """Applies admin edits after cleaning them. Unknown keys are ignored. Returns the page, or None if there is none."""
+    clean: Dict = {}
+    for key, value in fields.items():
+        if key not in _EDITABLE:
+            continue
+        if key == "published":
+            clean[key] = bool(value)
+        elif key == "theme":
+            clean[key] = sp.valid_theme(value)
+        elif key == "accent":
+            clean[key] = sp.normalize_accent(value)                       # None clears it back to the theme's accent
+        elif key == "title":
+            clean[key] = sp.clean_text(value, sp.MAX_TITLE) or None
+        elif key == "tagline":
+            clean[key] = sp.clean_text(value, sp.MAX_TAGLINE) or None
+        elif key == "about":
+            clean[key] = sp.clean_text(value, sp.MAX_ABOUT, multiline=True) or None
+        elif key == "invite_code":
+            clean[key] = value if sp.valid_invite_code(value) else None
+        elif key == "links":
+            clean[key] = json.dumps(sp.clean_links(value))
+    if not clean:
+        return await get_by_guild(guild_id, clone_id)
+    sets = ", ".join(f"{k} = ${i}" + ("::jsonb" if k == "links" else "") for i, k in enumerate(clean, start=3))
+    pool = await _pool()
+    async with pool.acquire() as c:
+        row = await c.fetchrow(
+            f"UPDATE server_pages SET {sets}, updated_at = NOW() WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 RETURNING *",
+            guild_id, clone_id, *clean.values())
+    return _row(row)
+
+
+async def list_posts(guild_id: int, clone_id: Optional[int], limit: int = 10) -> List[Dict]:
+    pool = await _pool()
+    async with pool.acquire() as c:
+        rows = await c.fetch(
+            "SELECT id, title, body, pinned, created_at FROM server_page_posts WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 "
+            "AND (expires_at IS NULL OR expires_at > NOW()) ORDER BY pinned DESC, created_at DESC LIMIT $3",
+            guild_id, clone_id, max(1, min(int(limit), 50)))
+    return [dict(r) for r in rows]

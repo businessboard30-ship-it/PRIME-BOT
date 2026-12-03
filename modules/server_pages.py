@@ -1,0 +1,200 @@
+"""Server Pages: pure logic (no Discord, no database). See docs/SERVER_PAGES_PLAN.md.
+
+Slugs, themes, accent colours, text and link sanitising, and the whitelisted public payload. Everything an admin types goes through
+here before it is stored, and the public API only ever returns what public_payload() lets through."""
+import re
+import unicodedata
+from typing import Dict, Iterable, List, Optional
+from urllib.parse import urlsplit
+
+SLUG_MIN, SLUG_MAX = 3, 32
+RESERVED_SLUGS = frozenset({
+    "admin", "api", "s", "www", "app", "dashboard", "dash", "login", "logout", "static", "assets", "about", "help", "docs",
+    "terms", "privacy", "support", "status", "blog", "pricing", "premium", "prime", "primebot", "prime-bot", "discord",
+    "new", "edit", "settings", "report", "robots", "sitemap", "favicon", "null", "undefined", "server", "servers", "test",
+})
+MAX_TITLE, MAX_TAGLINE, MAX_ABOUT = 60, 140, 2000
+MAX_POST_TITLE, MAX_POST_BODY = 80, 1500
+MAX_LINKS, MAX_LINK_LABEL, MAX_LINK_URL = 6, 40, 200
+
+# id -> (display name, background, surface, text, muted, accent, font stack). All hex; the site turns these into CSS variables.
+THEMES: Dict[str, Dict[str, str]] = {
+    "midnight": {"name": "Midnight", "bg": "#0b1020", "surface": "#141b33", "text": "#eef1ff", "muted": "#9aa4c7", "accent": "#5b8cff", "font": "system-ui, sans-serif"},
+    "aurora":   {"name": "Aurora",   "bg": "#06161a", "surface": "#0e2a30", "text": "#e9fffb", "muted": "#8fc7bd", "accent": "#2de2b0", "font": "system-ui, sans-serif"},
+    "sunset":   {"name": "Sunset",   "bg": "#1c0f1a", "surface": "#2d1727", "text": "#fff1ea", "muted": "#d1a79c", "accent": "#ff7a45", "font": "Georgia, serif"},
+    "forest":   {"name": "Forest",   "bg": "#0e1a12", "surface": "#18291d", "text": "#eefbe9", "muted": "#9bbf9a", "accent": "#6fd36b", "font": "system-ui, sans-serif"},
+    "rose":     {"name": "Rose",     "bg": "#1d0d16", "surface": "#2e1624", "text": "#ffeaf3", "muted": "#cf9db7", "accent": "#ff5c9d", "font": "system-ui, sans-serif"},
+    "mono":     {"name": "Mono",     "bg": "#101010", "surface": "#1b1b1b", "text": "#f2f2f2", "muted": "#9a9a9a", "accent": "#e6e6e6", "font": "ui-monospace, monospace"},
+    "cyber":    {"name": "Cyber",    "bg": "#07070f", "surface": "#10102a", "text": "#e8f3ff", "muted": "#8b93c9", "accent": "#00f0ff", "font": "ui-monospace, monospace"},
+    "royal":    {"name": "Royal",    "bg": "#120d24", "surface": "#1d1538", "text": "#f3edff", "muted": "#b3a5d9", "accent": "#b388ff", "font": "Georgia, serif"},
+}
+DEFAULT_THEME = "midnight"
+
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_INVITE = re.compile(r"^[A-Za-z0-9-]{2,32}$")
+# Control characters and the invisible bidi / zero-width characters used to disguise text or links.
+_BAD_CHARS = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+# ── slugs ────────────────────────────────────────────────────────────────
+
+def slugify(name: str, fallback: str = "server") -> str:
+    """'Café du Monde!!' -> 'cafe-du-monde'. Never empty, never reserved, 3-32 chars of a-z 0-9 -."""
+    text = unicodedata.normalize("NFKD", name or "").encode("ascii", "ignore").decode("ascii").lower()
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")
+    text = re.sub(r"-{2,}", "-", text)[:SLUG_MAX].strip("-")
+    if len(text) < SLUG_MIN:
+        text = (text + "-" + fallback).strip("-") if text else fallback
+        text = text[:SLUG_MAX].strip("-")
+    if text in RESERVED_SLUGS:
+        text = f"{text}-server"[:SLUG_MAX]
+    return text
+
+
+def slug_candidates(base: str, guild_id: int) -> Iterable[str]:
+    """base, base-2 ... base-9, then base-<last 6 of the guild id>: always finds a free one eventually."""
+    yield base
+    for n in range(2, 10):
+        yield f"{base[:SLUG_MAX - 2]}-{n}"
+    yield f"{base[:SLUG_MAX - 7]}-{str(guild_id)[-6:]}"
+
+
+def valid_slug(slug: str) -> bool:
+    return bool(slug) and SLUG_MIN <= len(slug) <= SLUG_MAX and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug) is not None \
+        and slug not in RESERVED_SLUGS
+
+
+# ── themes and colours ───────────────────────────────────────────────────
+
+def valid_theme(theme: Optional[str]) -> str:
+    return theme if theme in THEMES else DEFAULT_THEME
+
+
+def normalize_accent(raw: Optional[str]) -> Optional[str]:
+    """'#AABBCC' / 'aabbcc' -> '#aabbcc'. Anything else -> None (use the theme's own accent)."""
+    raw = (raw or "").strip()
+    if raw and not raw.startswith("#"):
+        raw = "#" + raw
+    return raw.lower() if _HEX.match(raw) else None
+
+
+def _luminance(hex_colour: str) -> float:
+    def chan(v: int) -> float:
+        c = v / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b)
+
+
+def contrast(a: str, b: str) -> float:
+    la, lb = _luminance(a), _luminance(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def accent_ok(accent: str, theme: str) -> bool:
+    """The accent must stand out from the theme's surface (WCAG 3:1, the bar for large text and buttons)."""
+    return contrast(accent, THEMES[valid_theme(theme)]["surface"]) >= 3.0
+
+
+def on_accent(accent: str) -> str:
+    """Readable text colour for a button filled with `accent`."""
+    return "#000000" if contrast(accent, "#000000") >= contrast(accent, "#ffffff") else "#ffffff"
+
+
+def effective_accent(theme: str, accent: Optional[str]) -> str:
+    theme = valid_theme(theme)
+    a = normalize_accent(accent)
+    return a if a and accent_ok(a, theme) else THEMES[theme]["accent"]
+
+
+# ── text and links ───────────────────────────────────────────────────────
+
+def clean_text(value: Optional[str], maxlen: int, multiline: bool = False) -> str:
+    """Strip control/invisible characters, normalise whitespace, cut to maxlen. No HTML is ever rendered from this: the page
+    shows it with textContent, so '<script>' is just visible text."""
+    text = _BAD_CHARS.sub("", value or "").replace("\r\n", "\n").replace("\r", "\n")
+    if multiline:
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+    else:
+        text = re.sub(r"\s+", " ", text)
+    return text.strip()[:maxlen]
+
+
+def clean_link(url: Optional[str]) -> Optional[str]:
+    """https only, a real host, no credentials, no odd ports. Returns the cleaned URL or None."""
+    url = _BAD_CHARS.sub("", (url or "")).strip()
+    if not url or len(url) > MAX_LINK_URL or re.search(r"\s", url):
+        return None
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or not host or "." not in host or parts.username or parts.password or port not in (None, 443):
+        return None
+    if re.fullmatch(r"[\d.]+", host) or host.startswith("[") or host in ("localhost",) or host.endswith((".local", ".internal")):
+        return None                                   # no raw IPs / internal names
+    return url
+
+
+def clean_links(items: Optional[Iterable]) -> List[Dict[str, str]]:
+    """[{label, url}] max 6, labels trimmed, bad links dropped, duplicates dropped."""
+    out, seen = [], set()
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        label = clean_text(item.get("label"), MAX_LINK_LABEL)
+        url = clean_link(item.get("url"))
+        if label and url and url not in seen:
+            seen.add(url)
+            out.append({"label": label, "url": url})
+        if len(out) >= MAX_LINKS:
+            break
+    return out
+
+
+def valid_invite_code(code: Optional[str]) -> bool:
+    return bool(code) and _INVITE.fullmatch(code) is not None
+
+
+def clean_invite_input(raw: Optional[str]) -> Optional[str]:
+    """Accepts 'abc123', 'discord.gg/abc123' or 'https://discord.com/invite/abc123' and returns just the code."""
+    raw = _BAD_CHARS.sub("", (raw or "")).strip()
+    m = re.fullmatch(r"(?:https?://)?(?:www\.)?(?:discord\.gg|discord(?:app)?\.com/invite)/([A-Za-z0-9-]{2,32})/?", raw, re.I)
+    code = m.group(1) if m else raw
+    return code if valid_invite_code(code) else None
+
+
+# ── the public payload ───────────────────────────────────────────────────
+
+def is_public(page: Dict) -> bool:
+    return bool(page) and bool(page.get("published")) and bool(page.get("bot_present")) and not page.get("taken_down")
+
+
+def public_payload(page: Dict, posts: Iterable[Dict]) -> Dict:
+    """The ONLY thing the public API returns. Whitelisted fields; no user, channel or role IDs; no member lists."""
+    theme = valid_theme(page.get("theme"))
+    t = THEMES[theme]
+    accent = effective_accent(theme, page.get("accent"))
+    icon = page.get("icon_url") or ""
+    if not icon.startswith("https://cdn.discordapp.com/"):
+        icon = ""
+    code = page.get("invite_code")
+    return {
+        "slug": page["slug"],
+        "name": clean_text(page.get("title") or page.get("guild_name") or "Server", MAX_TITLE),
+        "tagline": clean_text(page.get("tagline"), MAX_TAGLINE),
+        "about": clean_text(page.get("about"), MAX_ABOUT, multiline=True),
+        "icon": icon,
+        "members": max(0, int(page.get("member_count") or 0)),
+        "theme": {"id": theme, "name": t["name"], "bg": t["bg"], "surface": t["surface"], "text": t["text"],
+                  "muted": t["muted"], "accent": accent, "on_accent": on_accent(accent), "font": t["font"]},
+        "join_url": f"https://discord.gg/{code}" if valid_invite_code(code) else "",
+        "links": clean_links(page.get("links") if isinstance(page.get("links"), list) else []),
+        "posts": [{"title": clean_text(p.get("title"), MAX_POST_TITLE), "body": clean_text(p.get("body"), MAX_POST_BODY, multiline=True),
+                   "pinned": bool(p.get("pinned")), "at": p["created_at"].isoformat() if p.get("created_at") else None}
+                  for p in posts],
+    }

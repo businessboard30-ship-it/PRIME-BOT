@@ -8,7 +8,7 @@ import discord
 
 from discord_bot.cogs import _views_admin_panel as main
 from discord_bot.cogs._views_admin_panel import PanelView, _btn, audit
-from modules import ai_usage_stats
+from modules import ai_chat_stats
 
 logger = logging.getLogger(__name__)
 SECTION = "health"
@@ -25,7 +25,7 @@ class AIUsageView(PanelView):
 
     async def load(self) -> None:
         try:
-            self.stats, self.failed = await ai_usage_stats.collect(), False
+            self.stats, self.failed = await ai_chat_stats.collect(), False
         except Exception:
             logger.warning("[admin-panel] AI usage lookup failed", exc_info=True)
             self.stats, self.failed = None, True
@@ -42,7 +42,7 @@ class AIUsageView(PanelView):
             return ["Loading…"]
         if self.failed or self.stats is None:
             return ["⚠️ Couldn't read the usage numbers (database error). Try Refresh; the Log tail has details."]
-        text = "\n".join(ai_usage_stats.render(self.stats, self._name))
+        text = "\n".join(ai_chat_stats.render(self.stats, self._name))
         return [text[:3800]]
 
     def controls(self):
