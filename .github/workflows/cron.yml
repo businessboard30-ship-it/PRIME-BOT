@@ -56,6 +56,12 @@ jobs:
             code=$(curl -sS -o /tmp/out -w '%{http_code}' -X POST --max-time 90 --retry 2 --retry-delay 5 \
                    -H "Authorization: Bearer $CRON_SECRET" "$BASE/api/$ep" || echo 000)
             echo "$ep -> HTTP $code"
-            case "$code" in 2*) ;; *) head -c 300 /tmp/out; echo; fail=1 ;; esac
+            # Shown as annotations so the HTTP code is visible on the run summary without opening the log.
+            case "$code" in
+              2*) echo "::notice title=$ep::HTTP $code" ;;
+              401|403) echo "::error title=$ep::HTTP $code - CRON_SECRET in GitHub does not match the backend's"; fail=1 ;;
+              000) echo "::error title=$ep::no response (timeout or backend unreachable)"; fail=1 ;;
+              *) echo "::error title=$ep::HTTP $code"; head -c 300 /tmp/out; echo; fail=1 ;;
+            esac
           done
           exit $fail
