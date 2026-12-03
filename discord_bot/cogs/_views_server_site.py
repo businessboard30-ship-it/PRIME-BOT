@@ -104,6 +104,8 @@ class SiteView(_SiteScreen):
             _btn("Announcements", P, self.go(PostsView), "📣"),
             _btn("Links", P, self._links, "🔗"),
             _btn("Join button", P, self.go(JoinView), "🚪"),
+            _btn("Socials", P, self.go(SocialsView), "📱"),
+            _btn("Terms & extra", P, self._terms, "📜"),
             self.back_button(),
         ]
 
@@ -117,6 +119,9 @@ class SiteView(_SiteScreen):
 
     async def _accent(self, interaction: discord.Interaction):
         await interaction.response.send_modal(AccentModal(self.page, interaction.user.id))
+
+    async def _terms(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(TermsModal(self.page, interaction.user.id))
 
     async def _links(self, interaction: discord.Interaction):
         await interaction.response.send_modal(LinksModal(self.page, interaction.user.id))
@@ -298,6 +303,79 @@ class PostModal(_GuardedModal):
             await interaction.followup.send(
                 "You've reached today's announcement limit." if result == "limit" else "A title and message are both needed.",
                 ephemeral=True)
+
+
+# ── socials, terms and extra ─────────────────────────────────────────────
+
+class SocialsView(_SiteScreen):
+    title = "📱 Social buttons"
+
+    def body(self) -> List[str]:
+        current = sp.clean_socials(self.page.get("socials"))
+        lines = ["Tap a platform to add your link or @username. Leave it blank to remove it."]
+        lines += [f"✅ {sp.SOCIALS[k][0]}: <{v}>" for k, v in current.items()]
+        return lines
+
+    def controls(self):
+        current = sp.clean_socials(self.page.get("socials"))
+        out = [_btn(label, G if key in current else S, self._edit(key)) for key, (label, _, _) in sp.SOCIALS.items()]
+        out.append(_btn("Back", S, self.go(SiteView), "⬅️"))
+        return out
+
+    def _edit(self, platform: str):
+        async def cb(interaction: discord.Interaction):
+            await interaction.response.send_modal(SocialModal(self.page, platform, interaction.user.id))
+        return cb
+
+
+class SocialModal(_GuardedModal):
+    def __init__(self, page: dict, platform: str, opener_id: int):
+        label, _, template = sp.SOCIALS[platform]
+        super().__init__(f"{label} button", opener_id)
+        self.platform = platform
+        self.value_in = discord.ui.TextInput(
+            label="Link or @username (blank = remove)" if template else "Full link (blank = remove)",
+            required=False, max_length=sp.MAX_LINK_URL, default=sp.clean_socials(page.get("socials")).get(platform, ""))
+        self.add_item(self.value_in)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not await self.allowed(interaction):
+            return
+        raw = self.value_in.value.strip()
+        url = sp.clean_social(self.platform, raw) if raw else None
+        if raw and url is None:
+            await interaction.response.send_message(
+                f"That isn't a valid {sp.SOCIALS[self.platform][0]} link.", ephemeral=True)
+            return
+        await interaction.response.defer()
+        # Read again so two edits in a row don't overwrite each other.
+        page = await store.get_by_guild(interaction.guild_id, clone_id_of(interaction)) or {}
+        socials = sp.clean_socials(page.get("socials"))
+        socials.pop(self.platform, None)
+        if url:
+            socials[self.platform] = url
+        await save(interaction, socials=socials)
+        await _redraw(interaction, SocialsView)
+
+
+class TermsModal(_GuardedModal):
+    def __init__(self, page: dict, opener_id: int):
+        super().__init__("Terms & extra section", opener_id)
+        self.terms_in = discord.ui.TextInput(label="Terms / rules", required=False, max_length=sp.MAX_TERMS,
+                                             style=discord.TextStyle.paragraph, default=page.get("terms") or "")
+        self.title_in = discord.ui.TextInput(label="Extra section title", required=False,
+                                             max_length=sp.MAX_EXTRA_TITLE, default=page.get("extra_title") or "")
+        self.body_in = discord.ui.TextInput(label="Extra section text", required=False, max_length=sp.MAX_EXTRA_BODY,
+                                            style=discord.TextStyle.paragraph, default=page.get("extra_body") or "")
+        for item in (self.terms_in, self.title_in, self.body_in):
+            self.add_item(item)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if not await self.allowed(interaction):
+            return
+        await interaction.response.defer()
+        await save(interaction, terms=self.terms_in.value, extra_title=self.title_in.value, extra_body=self.body_in.value)
+        await _redraw(interaction, SiteView)
 
 
 # ── join button ──────────────────────────────────────────────────────────
