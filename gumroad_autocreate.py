@@ -46,7 +46,7 @@ def _plan_price(product):
 # the exact name/price/period to create by hand (once).
 PRODUCTS = {
     "premium_yearly": {
-        "name": "Bot Premium Yearly", "legacy": ["Server Premium - Yearly", "PRIME-BOT Premium - Yearly"], "kind": "one_time",
+        "name": "Bot Premium Yearly", "legacy": ["Server Premium - Yearly", "PRIME-BOT Premium - Yearly", "PRIME BOT PREMIUM YEARLY", "PRIME-BOT PREMIUM YEARLY"], "kind": "one_time",
         "price": lambda: float(config.PREMIUM_YEARLY_FEE_USD),
         "description": "Premium for one whole Discord server, 365 days. One-time payment, every current and future premium feature included.",
     },
