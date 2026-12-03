@@ -44,7 +44,7 @@ PREMIUM_THEMES: Dict[str, Dict[str, str]] = {
     "paper":   {"name": "Paper",   "bg": "#f1f1f3", "surface": "#ffffff", "text": "#17181a", "muted": "#5c5c66", "accent": "#4f46e5", "font": "system-ui, sans-serif"},
 }
 ALL_THEMES: Dict[str, Dict[str, str]] = {**THEMES, **PREMIUM_THEMES}
-DEFAULT_THEME = "midnight"
+DEFAULT_THEME = "mono"
 
 # ── animations (picked from fixed lists: admins never supply CSS or JavaScript) ──
 EFFECTS = {"none": "None", "stars": "Twinkling stars", "snow": "Snow", "rain": "Rain", "bubbles": "Bubbles",

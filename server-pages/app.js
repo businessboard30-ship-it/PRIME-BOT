@@ -110,7 +110,7 @@ function iconBox(d, cls) {
 function joinButton(d, label, cls) {
   const a = d.join_url ? link("", d.join_url, "btn " + cls) : el("span", "", "btn off " + cls);
   a.append(icon("discord"), el("span", d.join_url ? label : "Invite not set"));
-  if (d.join_url) a.append(icon("arrow"));
+
   return a;
 }
 
@@ -183,7 +183,7 @@ function render(d) {
     const box = el("div", "", "feat");
     d.links.forEach((l) => {
       const a = link("", l.url);
-      a.append(icon("link"), el("span", l.label), icon("arrow"));
+      a.append(icon("link"), el("span", l.label));
       box.append(a);
     });
     main.append(card("links", titled("link", "Featured Links"), box));
@@ -204,7 +204,7 @@ function render(d) {
     const list = el("div", "", "ql");
     d.socials.forEach((s) => {
       const a = link("", s.url);
-      a.append(el("b", s.label.charAt(0), "dot s-" + s.id), el("span", s.label), icon("chev"));
+      a.append(el("b", s.label.charAt(0), "dot s-" + s.id), el("span", s.label));
       list.append(a);
     });
     side.append(card("", titled("link", "Quick Links"), list));
