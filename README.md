@@ -1,5 +1,4 @@
 # PRIME-BOT — Discord Edition
-
 Production Discord bot built on a single `discord.py` application: server setup
 wizards, moderation and raid protection, leveling with illustrated level cards,
 economy and games, AI tools, anime discovery, a Bots Archive & Directory,
