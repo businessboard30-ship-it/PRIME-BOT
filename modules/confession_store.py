@@ -7,6 +7,7 @@ Confession storage. Self-contained like modules/counting_store.py: it creates it
   discord_confession_config   one row per server (+ clone): settings and the running confession number
   discord_confessions         every submission; author_id is kept ONLY so staff can ban by number, it is never shown
   discord_confession_posts    where each confession was posted (one row per server it reached), so it can be removed
+  discord_confession_images   pictures of a confession: where in the storage channel each one is kept
   discord_confession_reports  one row per (confession, reporter)
   discord_confession_bans     people barred from confessing in a server
   discord_confession_usage    network confessions sent per person per UTC day
@@ -24,6 +25,7 @@ _ready = False
 SETTING_FIELDS = (
     "enabled", "channel_id", "review_channel_id", "approval_on", "network_in", "network_out",
     "mod_role_id", "alert_role_id", "title", "color", "threads_on", "ping_on", "panel_message_id",
+    "images_on", "spawn_on", "spawn_interval_minutes", "last_spawn_at",
 )
 
 
@@ -124,6 +126,24 @@ async def ensure_tables() -> None:
                 PRIMARY KEY (guild_id, clone_key)
             )
         """)
+        # added after the first release: safe to run on every start
+        await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS images_on BOOLEAN NOT NULL DEFAULT TRUE")
+        await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS spawn_on BOOLEAN NOT NULL DEFAULT FALSE")
+        await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS spawn_interval_minutes INTEGER NOT NULL DEFAULT 360")
+        await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS last_spawn_at TIMESTAMPTZ")
+        await conn.execute("ALTER TABLE discord_confessions ADD COLUMN IF NOT EXISTS spawned_at TIMESTAMPTZ")
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_confession_images (
+                confession_id BIGINT NOT NULL,
+                guild_id BIGINT NOT NULL,
+                clone_id INTEGER,
+                idx INTEGER NOT NULL,
+                ext TEXT NOT NULL,
+                channel_id BIGINT NOT NULL,
+                message_id BIGINT NOT NULL,
+                PRIMARY KEY (confession_id, idx)
+            )
+        """)
     _ready = True
 
 
@@ -131,7 +151,8 @@ def defaults(guild_id: int, clone_id: Optional[int]) -> Dict:
     return {"guild_id": guild_id, "clone_id": clone_id, "enabled": False, "channel_id": None,
             "review_channel_id": None, "approval_on": False, "network_in": False, "network_out": False,
             "mod_role_id": None, "alert_role_id": None, "title": None, "color": None, "threads_on": False,
-            "ping_on": False, "panel_message_id": None, "next_number": 1}
+            "ping_on": False, "panel_message_id": None, "next_number": 1, "images_on": True,
+            "spawn_on": False, "spawn_interval_minutes": 360, "last_spawn_at": None}
 
 
 # ── config ───────────────────────────────────────────────────────────────
@@ -261,13 +282,93 @@ async def add_post(confession_id: int, guild_id: int, channel_id: int, message_i
             "VALUES ($1, $2, $3, $4, $5)", int(confession_id), guild_id, channel_id, message_id, kind)
 
 
-async def posts_of(confession_id: int, kind: str = "post") -> List[Dict]:
+async def posts_of(confession_id: int, kind: Optional[str] = None) -> List[Dict]:
+    """Every posted copy of a confession (the normal post, its network copies and its throwback spawns). Pass kind to
+    narrow it; the review-queue message is kind 'review' and is only returned when asked for."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        if kind is None:
+            rows = await conn.fetch(
+                "SELECT * FROM discord_confession_posts WHERE confession_id = $1 AND kind <> 'review'",
+                int(confession_id))
+        else:
+            rows = await conn.fetch(
+                "SELECT * FROM discord_confession_posts WHERE confession_id = $1 AND kind = $2",
+                int(confession_id), kind)
+    return [dict(r) for r in rows]
+
+
+# ── pictures ─────────────────────────────────────────────────────────────
+
+async def add_image(confession_id: int, guild_id: int, clone_id: Optional[int], idx: int, ext: str,
+                    channel_id: int, message_id: int) -> None:
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO discord_confession_images (confession_id, guild_id, clone_id, idx, ext, channel_id, message_id) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (confession_id, idx) DO NOTHING",
+            int(confession_id), guild_id, clone_id, int(idx), ext, channel_id, message_id)
+
+
+async def images_of(confession_id: int) -> List[Dict]:
     await ensure_tables()
     pool = await get_pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
-            "SELECT * FROM discord_confession_posts WHERE confession_id = $1 AND kind = $2", int(confession_id), kind)
+            "SELECT * FROM discord_confession_images WHERE confession_id = $1 ORDER BY idx", int(confession_id))
     return [dict(r) for r in rows]
+
+
+async def forget_images(confession_id: int) -> List[Dict]:
+    """Deletes the picture rows and returns them, so the caller can delete the stored copies too."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "DELETE FROM discord_confession_images WHERE confession_id = $1 RETURNING *", int(confession_id))
+    return [dict(r) for r in rows]
+
+
+# ── throwback spawns ─────────────────────────────────────────────────────
+
+async def due_spawns(clone_id: Optional[int] = None) -> List[Dict]:
+    """Servers whose spawn interval has passed. Turning spawns on stamps last_spawn_at, so a server is never due at once."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT * FROM discord_confession_config
+            WHERE enabled AND spawn_on AND channel_id IS NOT NULL AND clone_id IS NOT DISTINCT FROM $1
+              AND (last_spawn_at IS NULL
+                   OR last_spawn_at + (spawn_interval_minutes * INTERVAL '1 minute') <= NOW())
+            """, clone_id)
+    return [dict(r) for r in rows]
+
+
+async def pick_spawn(guild_id: int, clone_id: Optional[int] = None, min_age_minutes: int = 60) -> Optional[Dict]:
+    """A confession from this server that hasn't spawned for the longest time (never-spawned first), chosen at random among
+    the ones tied for that, so the archive cycles through everything before repeating."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            """
+            SELECT * FROM discord_confessions
+            WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'posted'
+              AND created_at <= NOW() - ($3 * INTERVAL '1 minute')
+            ORDER BY spawned_at ASC NULLS FIRST, RANDOM() LIMIT 1
+            """, guild_id, clone_id, int(min_age_minutes))
+    return dict(row) if row else None
+
+
+async def mark_spawned(confession_id: int) -> None:
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE discord_confessions SET spawned_at = NOW() WHERE id = $1", int(confession_id))
 
 
 # ── reports ──────────────────────────────────────────────────────────────
