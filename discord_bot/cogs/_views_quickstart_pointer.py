@@ -196,13 +196,15 @@ def _labelled(item, label: str):
 
 class NudgeView(discord.ui.LayoutView):
     """The one-time follow-up DM for a server that hasn't set anything up. Same short text as before, now with the buttons
-    that matter: the important setups, Go Premium, and the Premium/fun features. Every button is an existing persistent
+    that matter: the important setups (welcome, verification, tickets, honeypot), Go Premium, and the fun features (movies,
+    memes, anime, confessions, counting, birthdays, cats). Every button is an existing persistent
     one that re-checks Manage Server on its own, so nothing new is trusted here."""
 
     def __init__(self, guild_id: int, clone_id=None, guild_name: str = None, jump_url: str = None):
         super().__init__(timeout=None)
         from discord_bot.cogs._views_join_dm import (
-            _AnimeButton, _FeatureToggleButton, _MemeButton, _MovieButton,
+            _AnimeButton, _BirthdayButton, _CatButton, _ConfessionButton, _CountingButton, _FeatureToggleButton,
+            _HoneypotButton, _MemeButton, _MovieButton,
         )
         box = discord.ui.Container(accent_colour=discord.Color.blurple())
         box.add_item(discord.ui.TextDisplay(
@@ -215,7 +217,8 @@ class NudgeView(discord.ui.LayoutView):
         box.add_item(discord.ui.ActionRow(
             _FeatureToggleButton("welcome", guild_id, clone_id),
             _FeatureToggleButton("verification", guild_id, clone_id),
-            _FeatureToggleButton("tickets", guild_id, clone_id)))
+            _FeatureToggleButton("tickets", guild_id, clone_id),
+            _HoneypotButton(guild_id, clone_id)))
         box.add_item(discord.ui.Separator())
         box.add_item(discord.ui.TextDisplay("**💎 Premium & fun**"))
         box.add_item(discord.ui.ActionRow(
@@ -223,6 +226,11 @@ class NudgeView(discord.ui.LayoutView):
             _labelled(_MovieButton(guild_id, clone_id), "Movies 💎"),
             _labelled(_MemeButton(guild_id, clone_id), "Memes"),
             _labelled(_AnimeButton(guild_id, clone_id), "Anime")))
+        box.add_item(discord.ui.ActionRow(
+            _labelled(_ConfessionButton(guild_id, clone_id), "Confessions"),
+            _labelled(_CountingButton(guild_id, clone_id), "Counting"),
+            _labelled(_BirthdayButton(guild_id, clone_id), "Birthdays"),
+            _labelled(_CatButton(guild_id, clone_id), "Cats")))
         self.add_item(box)
 
 

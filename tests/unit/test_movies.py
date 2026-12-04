@@ -75,4 +75,6 @@ def test_nudge_view_buttons_are_existing_persistent_items():
     ids = [c.custom_id for c in v.walk_children() if getattr(c, "custom_id", None)] if hasattr(v, "walk_children") else []
     assert any(i.startswith("join_dm_movie:5:") for i in ids) and any(i.startswith("join_dm_meme:5:") for i in ids)
     assert any(i.startswith("join_dm_anime:5:") for i in ids) and any(i.startswith("join_dm_full:5:") for i in ids)
+    for prefix in ("join_dm_confess:5:", "join_dm_counting:5:", "join_dm_birthday:5:", "join_dm_cat:5:", "join_dm_honeypot:5:"):
+        assert any(i.startswith(prefix) for i in ids), prefix
     assert len(ids) == len(set(ids))
