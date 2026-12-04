@@ -435,6 +435,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.clone_admin")
         await self.load_extension("discord_bot.cogs.clone_transfer")     # /admin clonedata transfer|status (owner)
         await self.load_extension("discord_bot.cogs.admin_panel")
+        await self.load_extension("discord_bot.cogs.command_usage_tracker")   # counts command runs for the panel's Top commands screen
         await self.load_extension("discord_bot.cogs.lookup")
         await self.load_extension("discord_bot.cogs._cleanup_giftboost_mentions")
         await self.load_extension("discord_bot.cogs.data_retention")
@@ -514,6 +515,16 @@ class AnimeBotDiscord(commands.Bot):
         self, interaction: discord.Interaction, error: app_commands.AppCommandError
     ):
         orig = getattr(error, "original", None)
+        if isinstance(error, app_commands.CommandInvokeError):
+            # A command that crashed (blocks and permission failures aren't runs). Feeds the panel's Top commands screen.
+            # An expired 3s window (10062) is lag, not a bug in the command: counted as a run but not as a crash.
+            try:
+                from modules import command_usage
+                lag = isinstance(orig, discord.NotFound) and getattr(orig, "code", None) == 10062
+                command_usage.record(getattr(interaction, "command", None), getattr(interaction, "guild_id", None),
+                                     getattr(self, "clone_id", None), ok=lag)
+            except Exception:
+                logger.debug("command usage record skipped", exc_info=True)
         if isinstance(orig, discord.NotFound) and getattr(orig, "code", None) == 10062:
             # "Unknown interaction": Discord's 3-second window closed before our first reply reached it (event loop or
             # network lag, a slow start). Nothing can be sent back and nothing is broken, so don't log it as an error.
