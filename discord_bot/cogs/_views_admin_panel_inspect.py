@@ -146,6 +146,7 @@ class HealthView(PanelView):
         return [
             _btn("Refresh", S, self._refresh, "🔄"),
             _btn("AI usage", S, self._ai_usage, "🤖"),
+            _btn("Top commands", S, self._top_commands, "📊"),
             _btn("Log tail", S, self._logs, "📋", disabled="logs" not in a),
             _btn("Back", S, self._back, "⬅️"),
         ]
@@ -155,6 +156,13 @@ class HealthView(PanelView):
         view = AIUsageView(self.cog, self.owner_id)
         await view.load()
         audit(i, "aiusage.open")
+        await self.go(i, view)
+
+    async def _top_commands(self, i: discord.Interaction):
+        from discord_bot.cogs._views_admin_panel_cmdusage import CommandUsageView
+        view = CommandUsageView(self.cog, self.owner_id)
+        await view.load()
+        audit(i, "cmdusage.open")
         await self.go(i, view)
 
     async def _refresh(self, i: discord.Interaction):

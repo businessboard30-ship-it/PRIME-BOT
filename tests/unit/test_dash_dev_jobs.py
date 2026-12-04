@@ -410,7 +410,9 @@ def test_no_secret_handling_in_the_jobs_code():
     for f in ("modules/dev_jobs.py", "api/cron_dev_scheduled.py"):
         t = Path(f).read_text()
         assert "secret_manager" not in t and "decrypt" not in t and "dev_connection_secret" not in t, f
-    assert "logger.error(\"[dev jobs] job %s crashed: %s\", job[\"id\"], type(e).__name__)" in Path("api/cron_dev_scheduled.py").read_text()
+    cron = Path("api/cron_dev_scheduled.py").read_text()
+    assert 'logger.exception("[dev jobs] job %s crashed", job["id"])' in cron      # logged, traceback included
+    assert "notify_owner_error(" in cron and 'dedupe_key=f"dev_job:{job[\'id\']}"' in cron   # owner DM (#655), one per job
 
 
 def test_worker_calls_the_new_endpoint_every_five_minutes_and_it_is_registered():

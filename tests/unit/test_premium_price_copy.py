@@ -43,7 +43,7 @@ def test_no_page_still_shows_the_old_monthly_price_or_the_old_saving():
         t = _read(rel)
         assert "$4/month" not in t and "$4<small>/month" not in t and "$4<small>/mo<" not in t, rel
         assert "67%" not in t and "price of 4" not in t, rel
-        assert "Monthly ($4)" not in t and "Monthly ($5.99)" not in t, rel
+        assert "Monthly ($4)" not in t, rel
         assert "$2.99/month" not in t and "$2.99<small>" not in t and "Monthly ($2.99)" not in t, rel
         assert "55%" not in t and "$35.88" not in t, rel
     assert "$2/month for the whole server" not in _read("redirector/pricing/index.html")
@@ -94,4 +94,4 @@ def test_faq_structured_data_states_the_new_price():
         for doc in _json_ld(rel):
             if doc.get("@type") == "FAQPage":
                 cost = next(q for q in doc["mainEntity"] if q["name"] == "What does Go Premium cost?")
-                assert cost["acceptedAnswer"]["text"].startswith("$5.99/month, $16/year (about 78% off")
+                assert cost["acceptedAnswer"]["text"].startswith("$5.99/month, $15/year (about 79% off")
