@@ -87,6 +87,7 @@ from discord_bot.cogs._views_invites import DYNAMIC_ITEMS as INVITES_WIZARD_DYNA
 from discord_bot.cogs._views_help import HELP_DYNAMIC_ITEMS
 from discord_bot.cogs.birthdays import DYNAMIC_ITEMS as BIRTHDAY_DYNAMIC_ITEMS
 from discord_bot.cogs.counting import DYNAMIC_ITEMS as COUNTING_DYNAMIC_ITEMS
+from discord_bot.cogs.confessions import DYNAMIC_ITEMS as CONFESSION_DYNAMIC_ITEMS
 from discord_bot.cogs.memes import DYNAMIC_ITEMS as MEME_DYNAMIC_ITEMS
 from discord_bot.cogs.movies import DYNAMIC_ITEMS as MOVIE_DYNAMIC_ITEMS
 from discord_bot.cogs._views_automod_wizard import DYNAMIC_ITEMS as AUTOMOD_WIZARD_DYNAMIC_ITEMS
@@ -262,6 +263,7 @@ class AnimeBotDiscord(commands.Bot):
         self.add_dynamic_items(*HELP_DYNAMIC_ITEMS)
         self.add_dynamic_items(*BIRTHDAY_DYNAMIC_ITEMS)
         self.add_dynamic_items(*COUNTING_DYNAMIC_ITEMS)
+        self.add_dynamic_items(*CONFESSION_DYNAMIC_ITEMS)
         self.add_dynamic_items(*MEME_DYNAMIC_ITEMS)
         self.add_dynamic_items(*MOVIE_DYNAMIC_ITEMS)
         self.add_dynamic_items(*XP_WIZARD_DYNAMIC_ITEMS)
@@ -315,6 +317,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.role_nudge")
         await self.load_extension("discord_bot.cogs.birthdays")
         await self.load_extension("discord_bot.cogs.counting")
+        await self.load_extension("discord_bot.cogs.confessions")
         await self.load_extension("discord_bot.cogs.memes")
         await self.load_extension("discord_bot.cogs.movies")
         await self.load_extension("discord_bot.cogs.clone_health")
