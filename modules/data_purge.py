@@ -44,7 +44,7 @@ GUILD_KEEP = frozenset({
 # Kept when only one member leaves.
 MEMBER_KEEP = frozenset({
     "premium_discount_codes", "discord_quarantined", "discord_honeypot_catches", "scam_shield_hits",
-    "dash_audit", "ai_chat_usage", "discord_invite_joins",
+    "dash_audit", "ai_chat_usage", "discord_invite_joins", "discord_confession_bans",
 })
 
 _INT_TYPES = frozenset({"bigint", "integer", "smallint", "numeric"})

@@ -291,6 +291,11 @@ class JoinDMLayoutView(discord.ui.LayoutView):
                 "🚨 **Block scams**\nDelete fake giveaways and crypto scams, and auto-ban or quarantine whoever posts them."
             )
             container.add_item(scam_section)
+            confess_section = discord.ui.Section(accessory=_ConfessionButton(guild_id, clone_id))
+            confess_section.add_item(
+                "💬 **Anonymous confessions**\nA confession channel with staff approval and anonymous replies."
+            )
+            container.add_item(confess_section)
 
         if page == 0:
             # Tells new owners the AI can do server setup from plain words (mention / reply / DM). The AI commands are
@@ -2199,7 +2204,7 @@ class _JoinOfferInviteButton(discord.ui.DynamicItem[discord.ui.Button],
 # ── "More features" screen + Cat button ──────────────────────────────────
 
 class JoinDMMoreView(discord.ui.LayoutView):
-    """The "More features" screen: Applications, Partnership (Bump), Advertise with us, Bot profile, Anime, Birthdays and Counting,
+    """The "More features" screen: Applications, Partnership (Bump), Advertise with us, Bot profile, Anime, Birthdays, Counting and Confessions,
     which used to crowd the first page. Same message, edited in place; Back returns to page 1.
     Each item is a Section (text + its own button) so a button can't drift from its text, and
     the buttons are the same DynamicItems (same custom_ids, same Manage Server checks) as before."""
@@ -2228,6 +2233,10 @@ class JoinDMMoreView(discord.ui.LayoutView):
             ("🔢 **Counting**\nA counting channel: members count up together, one number each, no two in a row. Free. "
              "Premium adds maths counting, saves, milestone shout-outs and a bigger top list.",
              _CountingButton(guild_id, clone_id)),
+            ("💬 **Confessions**\nMembers confess anonymously in a channel, with staff approval, anonymous replies and an optional "
+             "network that shares confessions between servers. Free. Premium adds a custom look, role pings, threads and no daily "
+             "network limit.",
+             _ConfessionButton(guild_id, clone_id)),
             ("😂 **Memes**\nFresh memes posted in a channel on a schedule you pick. Set up is free; \
 Premium turns on the automatic posting.",
              _MemeButton(guild_id, clone_id)),
@@ -2456,6 +2465,55 @@ class _CountingButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^joi
                                         "then turn it on.", ephemeral=True)
 
 
+class _ConfessionButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^join_dm_confess:(\d+):(-|\d+)$"):
+    """Confessions. Needs Manage Server (same gate as the other setup wizards). Posts the confession setup panel (channel,
+    review queue, network, roles, Premium extras) in the server's default channel, because this DM has no server
+    context; the panel lives in confessions.py and re-checks Manage Server on every admin click. Nothing is turned on
+    until an admin picks or creates a channel and presses Turn on."""
+
+    def __init__(self, guild_id: int, clone_id=None):
+        self.guild_id = guild_id
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Set up", style=discord.ButtonStyle.primary, emoji="💬",
+            custom_id=_encode("confess", guild_id, clone_id),
+        ))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        guild_id, clone_id = _decode(match)
+        return cls(guild_id, clone_id)
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_bot_profile import _check_access
+        if not await _check_access(interaction, self.guild_id):
+            return                                    # it already told the person why
+        await interaction.response.defer(ephemeral=interaction.guild is not None)
+        guild = interaction.client.get_guild(self.guild_id)
+        channel = _default_text_channel(guild) if guild is not None else None
+        if channel is None:
+            await interaction.followup.send("I couldn't find a channel I'm able to post in. Give me **Send Messages** in one "
+                                            "and tap Set up again.", ephemeral=True)
+            return
+        try:
+            from discord_bot.cogs.birthdays import _is_premium
+            from discord_bot.cogs.confessions import setup_view
+            from modules import confession_store
+            cfg = await confession_store.get_config(guild.id, self.clone_id)
+            premium = await _is_premium(guild.id, self.clone_id)
+            await channel.send(
+                view=setup_view(guild, cfg, premium,
+                                note="Only people with **Manage Server** can change these settings."),
+                allowed_mentions=discord.AllowedMentions.none())
+        except (discord.Forbidden, discord.HTTPException):
+            logger.exception("join_dm confession setup failed for guild %s", self.guild_id)
+            await interaction.followup.send("I couldn't post the confession setup. Make sure I can **Send Messages** in your "
+                                            "server.", ephemeral=True)
+            return
+        await interaction.followup.send(f"💬 Confession setup is open in {channel.mention}. Tap **Create channel** to let me "
+                                        "build it, then **Turn on**.", ephemeral=True)
+
+
 class _MemeButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^join_dm_meme:(\d+):(-|\d+)$"):
     """Memes. Needs Manage Server. Posts the meme setup panel (channel, schedule, sources, ping role) in the server's
     default channel, because this DM has no server context; the panel lives in memes.py and re-checks Manage Server on
@@ -2636,7 +2694,7 @@ DYNAMIC_ITEMS = (
     _RemindLaterButton, _AdvertiseButton, _ConnectButton, _PartnershipButton, _HoneypotButton, _WelcomeCardOptionsButton, _WelcomeCustomizeCardButton, _WelcomePreviewRefreshButton, _DontAskAgainButton, _FeatureToggleButton, _PageNavButton,
     _WelcomeEditButton, _WelcomeChannelButton, _WelcomeBackButton, _WelcomeDeliveryButton, _WelcomeDmFallbackButton,
     _JoinOfferInviteButton, _BuildBotPasteButton, _ReferralCodeButton, _AntiRaidButton, _ApplyFormButton,
-    _MoreFeaturesButton, _MoreBackButton, _CatButton, _BotProfileButton, _AnimeButton, _BirthdayButton, _CountingButton, _MemeButton, _MovieButton,
+    _MoreFeaturesButton, _MoreBackButton, _CatButton, _BotProfileButton, _AnimeButton, _BirthdayButton, _CountingButton, _ConfessionButton, _MemeButton, _MovieButton,
 )
 from discord_bot.cogs._views_bot_profile import DYNAMIC_ITEMS as _BOT_PROFILE_ITEMS  # noqa: E402
 DYNAMIC_ITEMS = DYNAMIC_ITEMS + _BOT_PROFILE_ITEMS

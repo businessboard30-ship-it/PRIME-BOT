@@ -35,6 +35,7 @@ CATEGORIES: dict[str, list[tuple[list[str], str]]] = {
         (["antiraid"], "raid protection: spike detection, lockdown and staff alerts"),
         (["scamshield"], "scam protection: status, allowed domains, link checker, plus premium strict mode and deep reports"),
         (["honeypot"], "free trap channel that auto-actions spam bots and hacked accounts"),
+        (["confess"], "anonymous confessions with a review queue, anonymous replies and a cross-server network"),
         (["modlog"], "server activity logging (roles, channels, members, moderation, voice, invites)"),
     ],
     "🎮 Leveling & Economy": [
