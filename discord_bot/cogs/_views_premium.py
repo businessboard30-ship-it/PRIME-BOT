@@ -54,8 +54,8 @@ _FOOTER = "-# Not included: clones & temporary XP boosts. Anything you bought se
 def _pitch_text(fee: float, status_line: str) -> str:
     return (
         f"## 💎 Go Premium — ${fee:g}/month for your whole server\n"
-        f"-# Or ${config.PREMIUM_YEARLY_FEE_USD:g}/year (save {_yearly_savings_pct()}%) · "
-        f"${config.PREMIUM_LIFETIME_FEE_USD:g} lifetime, one-time\n"
+        f"-# {pp.RECOMMENDED_TAG}: Yearly ${config.PREMIUM_YEARLY_FEE_USD:g}/year (save {_yearly_savings_pct()}%) · "
+        f"${config.PREMIUM_LIFETIME_FEE_USD:g} lifetime\n"
         f"{status_line}\n\n{_perks_text()}\n\n"
         f"✨ **Premium Plus** — ${config.PREMIUM_PLUS_FEE_USD:g}/month or ${config.PREMIUM_PLUS_YEARLY_FEE_USD:g}/year: "
         f"AI chat {config.PREMIUM_PLUS_REPLY_CAP}/day and {config.PREMIUM_PLUS_SCAM_VISION_DAILY} AI scam checks a day\n\n"
@@ -213,6 +213,6 @@ def add_go_premium_option(view: discord.ui.View, interaction: discord.Interactio
     # registered via DYNAMIC_ITEMS) so it survives restarts, even on the
     # no-timeout Gumroad message. Only the label/row differ.
     btn = PremiumSubscribeButton(int(guild_id), getattr(interaction.client, "clone_id", None))
-    btn.item.label = f"Go Premium — ${config.PREMIUM_FEE_USD:g}/month (everything)"
+    btn.item.label = f"⭐ Go Premium Yearly — ${config.PREMIUM_YEARLY_FEE_USD:g}/year (everything)"
     btn.item.row = 1
     view.add_item(btn)

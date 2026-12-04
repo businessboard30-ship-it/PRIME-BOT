@@ -252,3 +252,23 @@ def trial_hint() -> str:
 def yearly_savings_pct() -> int:
     full = config.PREMIUM_FEE_USD * 12
     return round((1 - config.PREMIUM_YEARLY_FEE_USD / full) * 100) if full else 0
+
+
+# The plan every payment screen points people to. One constant, so the badge can never end up on two plans.
+RECOMMENDED_PLAN = "premium_yearly"
+RECOMMENDED_TAG = "⭐ Recommended"
+
+
+def is_recommended(plan: str) -> bool:
+    return plan == RECOMMENDED_PLAN
+
+
+def yearly_per_month() -> float:
+    """What the yearly plan costs per month, rounded to cents."""
+    return round(config.PREMIUM_YEARLY_FEE_USD / 12, 2)
+
+
+def recommended_line() -> str:
+    """The one-line pitch for the recommended plan, used wherever plans are listed."""
+    return (f"{RECOMMENDED_TAG}: **Premium Yearly** — ${config.PREMIUM_YEARLY_FEE_USD:g}/year "
+            f"(about ${yearly_per_month():.2f}/month, save {yearly_savings_pct()}%)")
