@@ -205,6 +205,8 @@ class FakeStore:
     async def add_post(self, *a, **k): self.posts.append(a)
     async def set_status(self, cid, status): self.rows[cid]["status"] = status
     async def network_targets(self, c=None): return []
+    async def forget_images(self, cid): return []
+    async def images_of(self, cid): return []
 
 
 def _setup(monkeypatch, store, premium=False):
@@ -301,3 +303,250 @@ def test_approval_sends_to_review_not_to_the_channel(monkeypatch):
     review.send.assert_awaited_once()
     channel.send.assert_not_awaited()
     assert store.rows[1]["status"] == "pending" and "review" in _said(inter)
+
+
+# ═════════════════ pictures + spawns ═════════════════
+
+import io as _io
+
+from modules import confession_images as ci
+
+
+def _png(size=(40, 30), color="red", exif=False):
+    from PIL import Image
+    buf = _io.BytesIO()
+    im = Image.new("RGB", size, color)
+    if exif:
+        e = Image.Exif()
+        e[0x010F] = "SecretPhone"                       # camera make
+        im.save(buf, "JPEG", exif=e)
+    else:
+        im.save(buf, "PNG")
+    return buf.getvalue()
+
+
+def test_picture_limits_and_upload_checks():
+    assert ci.image_limit(False) == 1 and ci.image_limit(True) == 5
+    assert ci.check_upload("a.png", "image/png", 10) is None
+    assert ci.check_upload("a.gif", "image/gif", 10)
+    assert ci.check_upload("a.png", "application/pdf", 10)
+    assert ci.check_upload("a.png", "image/png", ci.MAX_BYTES + 1)
+    assert ci.file_name(7, 0, "jpg") == "confession_7_1.jpg"        # never the uploader's own file name
+
+
+def test_clean_image_drops_camera_data_and_rejects_junk():
+    from PIL import Image
+    data, ext = ci.clean_image(_png(exif=True))
+    assert ext == "jpg"
+    assert not Image.open(_io.BytesIO(data)).getexif()               # the camera make is gone
+    png, ext = ci.clean_image(_png())
+    assert ext == "jpg" and Image.open(_io.BytesIO(png)).size == (40, 30)
+    try:
+        ci.clean_image(b"not a picture")
+        assert False
+    except ValueError:
+        pass
+
+
+def test_spawn_intervals():
+    assert cf.clean_interval("60") == 60 and cf.clean_interval(999) == cf.DEFAULT_SPAWN_INTERVAL
+    assert cf.clean_interval(None) == cf.DEFAULT_SPAWN_INTERVAL
+    assert cf.interval_label(30) == "every 30 minutes" and cf.interval_label(60) == "every hour"
+    assert cf.interval_label(360) == "every 6 hours"
+    assert "throwback" in cf.spawn_text(4, "hi", None) and "#4" in cf.spawn_text(4, "hi", None)
+
+
+def test_picture_and_spawn_views_fit():
+    cfg = {"guild_id": 1, "enabled": True, "channel_id": 5, "spawn_on": True, "spawn_interval_minutes": 120,
+           "images_on": True}
+    names = [f"confession_1_{i}.jpg" for i in range(1, 6)]
+    for view in (cc.post_view(cfg, True, 1, 2, "hello", False, image_names=names),
+                 cc.post_view(cfg, True, 1, 2, "hello", False, image_names=names[:1], spawn=True),
+                 cc.review_view({"id": 1, "number": 2, "content": "x", "network": False}, image_names=names),
+                 cc.spawn_view(cfg), cc.setup_view(_guild(), cfg, True)):
+        assert _count(view) <= 40
+    # the picture gallery is inside the post
+    assert any(isinstance(c, discord.ui.MediaGallery) for c in cc.post_view(cfg, True, 1, 2, "x", False, image_names=names).children[0].children)
+
+
+class _Att:
+    def __init__(self, name="a.png", ctype="image/png", data=None):
+        self.filename, self.content_type = name, ctype
+        self._data = data if data is not None else _png()
+        self.size = len(self._data)
+
+    async def read(self):
+        return self._data
+
+
+class PicStore(FakeStore):
+    def __init__(self, cfg, **kw):
+        super().__init__(cfg, **kw)
+        self.images, self.purged = [], []
+        self.spawn_pick = None
+        self.marked, self.saved = [], {}
+
+    async def add_image(self, cid, g, clone, idx, ext, ch, msg): self.images.append((cid, idx, ext, ch, msg))
+    async def images_of(self, cid):
+        return [{"idx": i, "ext": e, "channel_id": c, "message_id": m} for (x, i, e, c, m) in self.images if x == cid]
+    async def forget_images(self, cid):
+        rows = await self.images_of(cid)
+        self.images = [r for r in self.images if r[0] != cid]
+        self.purged.append(cid)
+        return rows
+    async def pick_spawn(self, g, c=None, min_age_minutes=60): return self.spawn_pick
+    async def mark_spawned(self, cid): self.marked.append(cid)
+    async def set_config(self, g, c=None, **f):
+        self.cfg.update(f)
+        self.saved.update(f)
+        return dict(self.cfg)
+
+
+def _with_storage(cog):
+    storage = MagicMock()
+    sent = SimpleNamespace(id=555)
+    storage.id = 900
+    storage.send = AsyncMock(return_value=sent)
+    cog._storage = AsyncMock(return_value=storage)
+    return storage
+
+
+def test_a_free_server_takes_one_picture_and_stores_it_in_the_storage_channel(monkeypatch):
+    store = PicStore({**CFG, "images_on": True})
+    cog, inter, channel = _setup(monkeypatch, store)
+    storage = _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att()]))
+    storage.send.assert_awaited_once()
+    caption = storage.send.await_args.kwargs["content"]
+    assert "confession #1" in caption and "77" not in caption        # names the confession, never the writer
+    assert store.images and store.images[0][3:] == (900, 555)
+    sent_files = channel.send.await_args.kwargs["files"]
+    assert len(sent_files) == 1 and sent_files[0].filename == "confession_1_1.jpg"
+
+
+def test_free_refuses_two_pictures_premium_allows_five(monkeypatch):
+    store = PicStore({**CFG, "images_on": True})
+    cog, inter, channel = _setup(monkeypatch, store)
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att(), _Att()]))
+    channel.send.assert_not_awaited()
+    assert "1 picture" in _said(inter) and "Premium" in _said(inter)
+
+    cog, inter, channel = _setup(monkeypatch, PicStore({**CFG, "images_on": True}), premium=True)
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att() for _ in range(5)]))
+    assert len(channel.send.await_args.kwargs["files"]) == 5
+    cog, inter, channel = _setup(monkeypatch, PicStore({**CFG, "images_on": True}), premium=True)
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att() for _ in range(6)]))
+    channel.send.assert_not_awaited()
+
+
+def test_pictures_off_bad_files_and_no_storage_are_refused(monkeypatch):
+    cog, inter, channel = _setup(monkeypatch, PicStore({**CFG, "images_on": False}))
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att()]))
+    channel.send.assert_not_awaited() and "off" in _said(inter)
+
+    cog, inter, channel = _setup(monkeypatch, PicStore({**CFG, "images_on": True}))
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att("virus.exe", "application/octet-stream")]))
+    channel.send.assert_not_awaited()
+    run(cog.submit(inter, "this is my confession", False, [_Att(data=b"junk")]))
+    channel.send.assert_not_awaited()
+
+    cog, inter, channel = _setup(monkeypatch, PicStore({**CFG, "images_on": True}))
+    cog._storage = AsyncMock(return_value=None)
+    run(cog.submit(inter, "this is my confession", False, [_Att()]))
+    channel.send.assert_not_awaited()
+    assert "storage" in _said(inter)
+
+
+def test_a_failed_post_deletes_the_stored_picture_row(monkeypatch):
+    store = PicStore({**CFG, "images_on": True})
+    cog, inter, channel = _setup(monkeypatch, store)
+    _with_storage(cog)
+    channel.send = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    run(cog.submit(inter, "this is my confession", False, [_Att()]))
+    assert store.rows[1]["status"] == "failed" and store.purged == [1] and not store.images
+
+
+def test_approval_keeps_pictures_in_storage_and_posts_them_after_approval(monkeypatch):
+    review = MagicMock(spec=discord.TextChannel)
+    review.id = 6
+    review.send = AsyncMock(return_value=SimpleNamespace(id=1))
+    store = PicStore({**CFG, "images_on": True, "approval_on": True, "review_channel_id": 6})
+    cog, inter, channel = _setup(monkeypatch, store)
+    inter.guild.get_channel.side_effect = lambda cid: review if cid == 6 else channel
+    _with_storage(cog)
+    run(cog.submit(inter, "this is my confession", False, [_Att()]))
+    assert review.send.await_args.kwargs["files"] and store.images
+    channel.send.assert_not_awaited()
+
+    # approve: the picture is fetched back from storage and posted with the confession
+    cog.load_images = AsyncMock(return_value=[("confession_1_1.jpg", b"bytes")])
+    conf = store.rows[1]
+    run(cog.publish(conf, dict(store.cfg), False))
+    assert channel.send.await_args.kwargs["files"][0].filename == "confession_1_1.jpg"
+
+
+def test_taking_a_confession_down_deletes_its_stored_pictures(monkeypatch):
+    store = PicStore(dict(CFG))
+    store.images = [(1, 0, "jpg", 900, 555)]
+    cog, inter, channel = _setup(monkeypatch, store)
+
+    async def posts(cid, kind=None): return []
+    store.posts_of = posts
+    run(cog.take_down({"id": 1, "number": 1}, "gone"))
+    assert store.purged == [1] and not store.images
+
+
+def test_spawn_reposts_the_longest_waiting_confession_with_its_pictures(monkeypatch):
+    store = PicStore({**CFG})
+    store.spawn_pick = {"id": 4, "number": 9, "content": "an old secret", "guild_id": 1}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(return_value=[("confession_4_1.jpg", b"x")])
+    guild = channel.guild
+    assert run(cog._spawn_one(guild, dict(store.cfg))) == 9
+    kw = channel.send.await_args.kwargs
+    assert kw["files"][0].filename == "confession_4_1.jpg"
+    assert store.marked == [4] and store.posts and store.posts[-1][3] == 99
+    store.spawn_pick = None
+    assert run(cog._spawn_one(guild, dict(store.cfg))) is None        # empty archive: nothing posted
+
+
+def test_spawn_now_has_a_cooldown_and_restarts_the_clock(monkeypatch):
+    store = PicStore({**CFG})
+    store.spawn_pick = {"id": 4, "number": 9, "content": "an old secret", "guild_id": 1}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(return_value=[])
+    guild = channel.guild
+    assert "#9" in run(cog.spawn_now(guild)) and "last_spawn_at" in store.saved
+    assert "minute" in run(cog.spawn_now(guild))
+    channel.send.assert_awaited_once()
+
+
+def test_spawn_pass_restarts_the_clock_even_when_nothing_spawned(monkeypatch):
+    store = PicStore({**CFG, "spawn_on": True})
+    store.cfg["guild_id"] = 1
+
+    async def due(c=None): return [dict(store.cfg)]
+    store.due_spawns = due
+    cog, inter, channel = _setup(monkeypatch, store)
+    monkeypatch.setattr(cc.asyncio, "sleep", AsyncMock())
+    from modules import guild_activity
+    monkeypatch.setattr(guild_activity, "is_sleeping", lambda *a, **k: False)
+    store.spawn_pick = None
+    assert run(cog.spawn_pass()) == 0
+    assert "last_spawn_at" in store.saved                              # retried one interval later, not every 5 minutes
+
+
+def test_confess_modal_has_an_upload_box_only_when_allowed():
+    m = cc.ConfessModal(False, 5)
+    comps = m.to_components()
+    assert [c["type"] for c in comps] == [18, 18]                         # both are labelled boxes
+    assert comps[1]["component"]["type"] == 19 and comps[1]["component"]["max_values"] == 5
+    assert comps[1]["component"]["required"] is False
+    assert len(cc.ConfessModal(False, 1).to_components()) == 2
+    assert len(cc.ConfessModal(False, 0).to_components()) == 1            # pictures off
+    assert len(cc.ConfessModal(True, 5).to_components()) == 1             # never on the network
