@@ -25,7 +25,11 @@ REPORTS_TO_HIDE = 3              # this many different reporters hide a post eve
 DEFAULT_TITLE = "Anonymous Confession"
 DEFAULT_COLOR = 0xB388FF
 
+SPAWN_INTERVALS = (30, 60, 120, 180, 360, 720, 1440)      # minutes between throwback spawns
+DEFAULT_SPAWN_INTERVAL = 360
+
 PREMIUM_PERKS = (
+    "🖼️ Up to 5 pictures per confession (free: 1)\n"
     "🎨 Custom title and colour\n"
     "🔔 Ping a role on every new confession\n"
     "🧵 A discussion thread opens under each confession\n"
@@ -113,3 +117,24 @@ def removed_text(number: int, why: str) -> str:
 
 def reply_text(content: str) -> str:
     return f"💬 **Anonymous reply**\n{content}"
+
+
+def clean_interval(raw) -> int:
+    """Any stored or submitted value -> an allowed spawn interval in minutes."""
+    try:
+        v = int(raw)
+    except (TypeError, ValueError):
+        return DEFAULT_SPAWN_INTERVAL
+    return v if v in SPAWN_INTERVALS else DEFAULT_SPAWN_INTERVAL
+
+
+def interval_label(minutes) -> str:
+    m = clean_interval(minutes)
+    if m < 60:
+        return f"every {m} minutes"
+    h = m // 60
+    return "every hour" if h == 1 else f"every {h} hours"
+
+
+def spawn_text(number: int, content: str, title: Optional[str]) -> str:
+    return "\n".join((f"## 🎲 {title or DEFAULT_TITLE} #{number}", content, "-# 🕰️ A throwback from the archive"))

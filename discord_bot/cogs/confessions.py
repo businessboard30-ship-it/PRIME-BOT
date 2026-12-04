@@ -19,14 +19,21 @@ The network: a server can send confessions to every server that agreed to receiv
 stripped from those) and a person gets FREE_NETWORK_DAILY network confessions per UTC day. A Premium server's members
 have no daily limit. Three different reporters hide a post everywhere until staff look.
 
-Free: everything above. 💎 Premium (used only while the server has Premium, settings are kept if it lapses): custom title
-and colour, a role ping per confession, an auto-opened thread, and no daily network limit.
+Pictures: a confession can carry 1 picture (💎 Premium: up to 5), local confessions only. Each picture is cleaned of its
+camera data, kept in the bot's storage channel and fetched back whenever the confession needs it (posting after approval,
+a throwback spawn). Removing a confession deletes its stored pictures.
+Spawns: like the anime feed, an admin picks an interval and the bot re-posts a random old confession from that server's
+archive (the one that has waited longest), pictures included.
+
+Free: everything above. 💎 Premium (used only while the server has Premium, settings are kept if it lapses): up to 5
+pictures, custom title and colour, a role ping per confession, an auto-opened thread, and no daily network limit.
 Rules live in modules/confession.py, storage in modules/confession_store.py.
 """
 
 from __future__ import annotations
 
 import asyncio
+import io
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -40,6 +47,7 @@ from discord_bot import perm_check
 from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs.birthdays import _Fixed, _admin, _clone, _is_premium, _premium_gate
 from modules import confession as cf
+from modules import confession_images as ci
 from modules import confession_store as store
 
 logger = logging.getLogger(__name__)
@@ -51,6 +59,9 @@ MOD_ROLE_NAME = "Confession Mods"
 ALERT_ROLE_NAME = "Confession Alerts"
 NUDGE_MIN_AGE = timedelta(hours=24)
 NUDGE_PER_PASS = 5
+SPAWN_PASS_MINUTES = 5
+SPAWN_PER_PASS = 20
+SPAWN_NOW_COOLDOWN = 60
 NUDGE_PASS_HOURS = 6
 _NONE = discord.AllowedMentions.none()
 _POST_PERMS = ("view_channel", "send_messages", "read_message_history")
@@ -97,11 +108,23 @@ async def _say(interaction: discord.Interaction, text: str) -> None:
 
 # ── message builders ─────────────────────────────────────────────────────
 
-def post_view(cfg: dict, premium: bool, conf_id: int, number: int, content: str, network: bool) -> discord.ui.LayoutView:
+def _gallery(names) -> Optional[discord.ui.MediaGallery]:
+    names = list(names or ())
+    if not names:
+        return None
+    return discord.ui.MediaGallery(*[discord.MediaGalleryItem(f"attachment://{n}") for n in names])
+
+
+def post_view(cfg: dict, premium: bool, conf_id: int, number: int, content: str, network: bool,
+              image_names=(), spawn: bool = False) -> discord.ui.LayoutView:
     title, color = _look(cfg, premium)
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=color)
-    box.add_item(discord.ui.TextDisplay(cf.post_text(number, content, title, network)))
+    box.add_item(discord.ui.TextDisplay(cf.spawn_text(number, content, title) if spawn
+                                        else cf.post_text(number, content, title, network)))
+    gallery = _gallery(image_names)
+    if gallery is not None:
+        box.add_item(gallery)
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.ActionRow(ReplyButton(conf_id), ReportButton(conf_id), DeleteButton(conf_id)))
     view.add_item(box)
@@ -116,12 +139,15 @@ def removed_view(number: int, why: str) -> discord.ui.LayoutView:
     return view
 
 
-def review_view(conf: dict, note: Optional[str] = None) -> discord.ui.LayoutView:
+def review_view(conf: dict, note: Optional[str] = None, image_names=()) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=discord.Color.orange() if not note else discord.Color.dark_grey())
     box.add_item(discord.ui.TextDisplay(
         f"## 📝 Confession #{conf['number']} {'is waiting for review' if not note else note}\n{conf['content']}"
         + ("\n-# 🌐 Will also be sent to the confession network." if conf.get("network") and not note else "")))
+    gallery = _gallery(image_names) if not note else None
+    if gallery is not None:
+        box.add_item(gallery)
     if not note:
         box.add_item(discord.ui.Separator())
         box.add_item(discord.ui.ActionRow(ApproveButton(conf["id"]), RejectButton(conf["id"])))
@@ -138,6 +164,8 @@ def panel_view(cfg: dict, premium: bool) -> discord.ui.LayoutView:
              "-# The bot keeps a private record only so staff can block abuse. Be kind: no threats, doxxing or hate."]
     if cfg.get("network_out"):
         lines.insert(2, "🌐 You can also send one to the **confession network** (other servers will see it).")
+    if cfg.get("images_on", True):
+        lines.insert(2, f"🖼️ You can attach {'up to 5 pictures' if premium else 'a picture'} to a confession.")
     box.add_item(discord.ui.TextDisplay("\n".join(lines)))
     box.add_item(discord.ui.Separator())
     row: List[discord.ui.Item] = [SubmitButton()]
@@ -191,6 +219,10 @@ def _setup_text(guild: discord.Guild, cfg: dict, premium: bool) -> str:
         f"**Roles:** {mod.mention if mod else 'no mod role'} · {alert.mention if alert else 'no alerts role'}",
         f"**🌐 Network:** receive {_flag(bool(cfg.get('network_in')))} · send {_flag(bool(cfg.get('network_out')))}"
         f" ({cf.FREE_NETWORK_DAILY} a day per person{', no limit with Premium' if not premium else ', no limit: Premium'})",
+        f"**🖼️ Pictures:** {_flag(bool(cfg.get('images_on', True)))} ({ci.image_limit(premium)} per confession"
+        f"{'' if premium else ', 5 with Premium'}; not on the network)",
+        f"**🎲 Spawns:** {'✅ ' + cf.interval_label(cfg.get('spawn_interval_minutes')) if cfg.get('spawn_on') else 'off'}"
+        " (an old confession is re-posted)",
         "",
     ]
     if premium:
@@ -218,7 +250,8 @@ def setup_view(guild: discord.Guild, cfg: dict, premium: bool, note: Optional[st
         ToggleButton(bool(cfg.get("enabled"))), CreateChannelButton(), CreateRolesButton(), PostPanelButton()))
     box.add_item(discord.ui.ActionRow(
         ApprovalButton(bool(cfg.get("approval_on"))), NetInButton(bool(cfg.get("network_in"))),
-        NetOutButton(bool(cfg.get("network_out")))))
+        NetOutButton(bool(cfg.get("network_out"))), ImagesButton(bool(cfg.get("images_on", True))),
+        SpawnButton(bool(cfg.get("spawn_on")))))
     box.add_item(discord.ui.ActionRow(
         LookButton(premium), ThreadsButton(premium), PingButton(premium), ModerateButton()))
     view.add_item(box)
@@ -235,6 +268,22 @@ def moderate_view() -> discord.ui.LayoutView:
         "• **Ban author** stops that person confessing in this server.\n"
         "• **Unban author** lets them confess again."))
     box.add_item(discord.ui.ActionRow(ModRemoveButton(), ModBanButton(), ModUnbanButton()))
+    view.add_item(box)
+    return view
+
+
+def spawn_view(cfg: dict, note: Optional[str] = None) -> discord.ui.LayoutView:
+    on = bool(cfg.get("spawn_on"))
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=discord.Color.green() if on else discord.Color.dark_grey())
+    box.add_item(discord.ui.TextDisplay(
+        "## 🎲 Confession spawns\n"
+        "Like the anime feed, I re-post an old confession from this server on a timer. I pick the one that has waited "
+        "longest, so the whole archive gets its turn before anything repeats. Pictures come along.\n\n"
+        f"**Status:** {'✅ on, ' + cf.interval_label(cfg.get('spawn_interval_minutes')) if on else 'off'}"
+        + (f"\n-# {note}" if note else "")))
+    box.add_item(discord.ui.ActionRow(IntervalSelect(cfg.get("spawn_interval_minutes"))))
+    box.add_item(discord.ui.ActionRow(SpawnToggleButton(on), SpawnNowButton()))
     view.add_item(box)
     return view
 
@@ -293,7 +342,12 @@ class SubmitButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r
     async def callback(self, interaction: discord.Interaction):
         if interaction.guild is None:
             return await _say(interaction, "Use this inside a server.")
-        await interaction.response.send_modal(ConfessModal(network=False))
+        cfg = await store.get_config(interaction.guild.id, _clone(interaction))
+        limit = 0
+        if cfg.get("images_on", True):
+            cog = _cog(interaction)
+            limit = ci.image_limit(await cog.premium(interaction.guild.id)) if cog else ci.FREE_IMAGES
+        await interaction.response.send_modal(ConfessModal(network=False, image_limit=limit))
 
 
 class NetworkSubmitButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:network$"):
@@ -610,6 +664,89 @@ class NetOutButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r
             await cog.ensure_panel(interaction.guild, _clone(interaction), refresh=True)
 
 
+class ImagesButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:images$"):
+    def __init__(self, on: bool = True):
+        super().__init__(discord.ui.Button(label="Pictures: on" if on else "Pictures: off", emoji="🖼️",
+                                           style=discord.ButtonStyle.primary if on else discord.ButtonStyle.secondary,
+                                           custom_id="conf:s:images"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        cfg = await store.get_config(interaction.guild.id, _clone(interaction))
+        turning_on = not cfg.get("images_on", True)
+        await _redraw(interaction, note="Members can attach pictures to their confessions." if turning_on else None,
+                      images_on=turning_on)
+
+
+class SpawnButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:spawn$"):
+    """Opens the spawn settings (on/off, how often, spawn one now) as their own small panel."""
+
+    def __init__(self, on: bool = False):
+        super().__init__(discord.ui.Button(label="Spawns: on" if on else "Spawns: off", emoji="🎲",
+                                           style=discord.ButtonStyle.primary if on else discord.ButtonStyle.secondary,
+                                           custom_id="conf:s:spawn"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        cfg = await store.get_config(interaction.guild.id, _clone(interaction))
+        await interaction.response.send_message(view=spawn_view(cfg), ephemeral=True)
+
+
+async def _redraw_spawn(interaction: discord.Interaction, note: Optional[str] = None, **fields) -> None:
+    cfg = await store.set_config(interaction.guild.id, _clone(interaction), **fields) if fields \
+        else await store.get_config(interaction.guild.id, _clone(interaction))
+    await interaction.response.edit_message(view=spawn_view(cfg, note=note))
+
+
+class IntervalSelect(_Fixed, discord.ui.DynamicItem[discord.ui.Select], template=r"^conf:s:interval$"):
+    def __init__(self, current=None):
+        cur = cf.clean_interval(current)
+        super().__init__(discord.ui.Select(
+            custom_id="conf:s:interval", placeholder="How often",
+            options=[discord.SelectOption(label=cf.interval_label(m).capitalize(), value=str(m), default=(m == cur))
+                     for m in cf.SPAWN_INTERVALS]))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        await _redraw_spawn(interaction, spawn_interval_minutes=cf.clean_interval(self.item.values[0]))
+
+
+class SpawnToggleButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:spawnon$"):
+    def __init__(self, on: bool = False):
+        super().__init__(discord.ui.Button(label="Turn off" if on else "Turn on",
+                                           style=discord.ButtonStyle.danger if on else discord.ButtonStyle.success,
+                                           custom_id="conf:s:spawnon"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        cfg = await store.get_config(interaction.guild.id, _clone(interaction))
+        turning_on = not cfg.get("spawn_on")
+        if turning_on and not (cfg.get("enabled") and cfg.get("channel_id")):
+            return await _say(interaction, "Turn confessions on first (pick or create a channel).")
+        # turning on starts the clock: the first spawn comes one interval later, not at once (same as the anime feed)
+        await _redraw_spawn(interaction, spawn_on=turning_on,
+                            last_spawn_at=datetime.now(timezone.utc) if turning_on else cfg.get("last_spawn_at"))
+
+
+class SpawnNowButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:spawnnow$"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Spawn one now", emoji="✨", style=discord.ButtonStyle.primary,
+                                           custom_id="conf:s:spawnnow"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        cog = _cog(interaction)
+        if cog is None:
+            return await _say(interaction, "Confessions are unavailable right now.")
+        await interaction.response.defer(ephemeral=True)
+        await interaction.followup.send(await cog.spawn_now(interaction.guild), ephemeral=True)
+
+
 class LookButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:look$"):
     def __init__(self, premium: bool = False):
         super().__init__(discord.ui.Button(label="Look" + ("" if premium else " 💎"), emoji="🎨",
@@ -704,25 +841,36 @@ DYNAMIC_ITEMS = (
     SubmitButton, NetworkSubmitButton, AlertsButton, OpenSetupButton, NudgeButton, ReplyButton, ReportButton,
     DeleteButton, ApproveButton, RejectButton, ChannelSelect, ReviewChannelSelect, ToggleButton, CreateChannelButton,
     CreateRolesButton, PostPanelButton, ApprovalButton, NetInButton, NetOutButton, LookButton, ThreadsButton,
-    PingButton, ModerateButton, ModRemoveButton, ModBanButton, ModUnbanButton,
+    PingButton, ModerateButton, ModRemoveButton, ModBanButton, ModUnbanButton, ImagesButton, SpawnButton,
+    IntervalSelect, SpawnToggleButton, SpawnNowButton,
 )
 
 
 # ── modals ───────────────────────────────────────────────────────────────
 
 class ConfessModal(discord.ui.Modal):
-    text = discord.ui.TextInput(label="Your confession", style=discord.TextStyle.paragraph, min_length=cf.MIN_LEN,
-                                max_length=cf.MAX_LEN, placeholder="Nobody will know it was you.")
+    """The confession form. With pictures on (and not for the network) it also has an upload box that takes 1 picture,
+    or up to 5 on a Premium server."""
 
-    def __init__(self, network: bool):
+    def __init__(self, network: bool, image_limit: int = 0):
         super().__init__(title="🌐 Network confession" if network else "💬 Anonymous confession")
         self.network = network
+        self.text = discord.ui.TextInput(style=discord.TextStyle.paragraph, min_length=cf.MIN_LEN,
+                                         max_length=cf.MAX_LEN, placeholder="Nobody will know it was you.")
+        self.add_item(discord.ui.Label(text="Your confession", component=self.text))
+        self.upload = None
+        if image_limit > 0 and not network:
+            self.upload = discord.ui.FileUpload(required=False, min_values=0, max_values=image_limit)
+            self.add_item(discord.ui.Label(
+                text="Picture (optional)" if image_limit == 1 else f"Pictures (optional, up to {image_limit})",
+                description="PNG, JPG or WEBP. Hidden camera data is removed.", component=self.upload))
 
     async def on_submit(self, interaction: discord.Interaction):
         cog = _cog(interaction)
         if cog is None:
             return await _say(interaction, "Confessions are unavailable right now.")
-        await cog.submit(interaction, self.text.value, self.network)
+        files = list(self.upload.values) if self.upload is not None else []
+        await cog.submit(interaction, self.text.value, self.network, files)
 
 
 class ReplyModal(discord.ui.Modal, title="↩️ Anonymous reply"):
@@ -877,6 +1025,7 @@ class ConfessionCog(GuildOnlyCog):
         self._last: Dict[tuple, float] = {}                    # (guild, user) -> monotonic time of last submit/reply
         self._premium_until: Dict[int, tuple] = {}
         self._tasks: set = set()
+        self._spawn_now_at: Dict[int, float] = {}
 
     @property
     def clone_id(self):
@@ -884,9 +1033,11 @@ class ConfessionCog(GuildOnlyCog):
 
     async def cog_load(self):
         self.nudge_loop.start()
+        self.spawn_loop.start()
 
     async def cog_unload(self):
         self.nudge_loop.cancel()
+        self.spawn_loop.cancel()
 
     # -- the one command
 
@@ -950,7 +1101,7 @@ class ConfessionCog(GuildOnlyCog):
 
     # -- submitting
 
-    async def submit(self, interaction: discord.Interaction, raw: str, network: bool) -> None:
+    async def submit(self, interaction: discord.Interaction, raw: str, network: bool, uploads=()) -> None:
         guild, user = interaction.guild, interaction.user
         if guild is None:
             return await _say(interaction, "Use this inside a server.")
@@ -981,6 +1132,29 @@ class ConfessionCog(GuildOnlyCog):
             return await interaction.followup.send(
                 "I can't post in the confession channel right now. Tell the staff.", ephemeral=True)
 
+        pictures: List[tuple] = []                  # (extension, cleaned bytes)
+        if uploads and not network:
+            allowed = ci.image_limit(premium) if cfg.get("images_on", True) else 0
+            if allowed == 0:
+                return await interaction.followup.send("Pictures are turned off in this server.", ephemeral=True)
+            if len(uploads) > allowed:
+                return await interaction.followup.send(
+                    f"This server allows {allowed} picture{'s' if allowed != 1 else ''} per confession"
+                    + ("" if premium else " (💎 Premium servers allow 5)") + ".", ephemeral=True)
+            for att in uploads:
+                problem = ci.check_upload(att.filename, att.content_type, att.size)
+                if problem:
+                    return await interaction.followup.send(problem, ephemeral=True)
+            if await self._storage() is None:
+                return await interaction.followup.send(
+                    "I can't keep pictures right now (no storage channel). Send it without a picture, or try later.",
+                    ephemeral=True)
+            try:
+                for att in uploads:
+                    pictures.append(await asyncio.to_thread(ci.clean_image, await att.read()))
+            except (ValueError, discord.HTTPException):
+                return await interaction.followup.send("I couldn't read one of those pictures. Try another.", ephemeral=True)
+
         day = cf.utc_day()
         if network:
             limit = None if premium else cf.FREE_NETWORK_DAILY
@@ -993,12 +1167,24 @@ class ConfessionCog(GuildOnlyCog):
         conf_id = await store.add_confession(guild.id, self.clone_id, number, user.id, text, network,
                                              "pending" if approval else "posted")
         conf = await store.get_confession(conf_id)
+        files: List[tuple] = []                     # (file name, bytes) of this confession's pictures
+        if pictures:
+            try:
+                files = await self._store_images(conf, guild, pictures)
+            except Exception:
+                logger.exception("[confessions] couldn't store the pictures of confession %s", conf_id)
+                await self.purge_images(conf_id)
+                await store.set_status(conf_id, "failed")
+                return await interaction.followup.send(
+                    "I couldn't save your picture. Try again later, or send it without one.", ephemeral=True)
         if approval:
             try:
-                msg = await review.send(view=review_view(conf), allowed_mentions=_NONE)
+                msg = await review.send(view=review_view(conf, image_names=[n for n, _ in files]),
+                                        files=self._discord_files(files), allowed_mentions=_NONE)
                 await store.add_post(conf_id, guild.id, review.id, msg.id, kind="review")
             except (discord.Forbidden, discord.HTTPException):
                 await store.set_status(conf_id, "failed")
+                await self.purge_images(conf_id)
                 if network:
                     await store.release_network_slot(user.id, day)
                 return await interaction.followup.send("I couldn't reach the review channel. Try again later.", ephemeral=True)
@@ -1007,9 +1193,10 @@ class ConfessionCog(GuildOnlyCog):
                 f"📝 Your confession (#{number}) was sent to the staff for review. It will be posted once approved.",
                 ephemeral=True)
 
-        posted = await self.publish(conf, cfg, premium)
+        posted = await self.publish(conf, cfg, premium, images=files)
         if not posted:
             await store.set_status(conf_id, "failed")
+            await self.purge_images(conf_id)
             if network:
                 await store.release_network_slot(user.id, day)
             return await interaction.followup.send("I couldn't post that. Try again later.", ephemeral=True)
@@ -1018,20 +1205,81 @@ class ConfessionCog(GuildOnlyCog):
             f"✅ Posted anonymously as **#{number}** in {channel.mention}." + (
                 "\n🌐 It's also going out to the confession network." if network else ""), ephemeral=True)
 
-    async def publish(self, conf: dict, cfg: dict, premium: bool) -> bool:
+    # -- pictures: kept in the storage channel, fetched back when a confession needs them
+
+    async def _storage(self):
+        from discord_bot.cogs._views_bot_profile import _storage_channel
+        return await _storage_channel(self.bot)
+
+    @staticmethod
+    def _discord_files(files) -> List[discord.File]:
+        """Fresh File objects every time (a File can only be sent once)."""
+        return [discord.File(io.BytesIO(data), filename=name) for name, data in files]
+
+    async def _store_images(self, conf: dict, guild: discord.Guild, pictures: List[tuple]) -> List[tuple]:
+        """Saves cleaned pictures to the storage channel and remembers where. The caption names the server and the
+        confession number, never the writer. Returns [(file name, bytes)]."""
+        channel = await self._storage()
+        if channel is None:
+            raise RuntimeError("no storage channel")
+        out: List[tuple] = []
+        for i, (data, ext) in enumerate(pictures):
+            name = ci.file_name(conf["id"], i, ext)
+            msg = await channel.send(
+                content=f"💬 Confession picture · {guild.name} (`{guild.id}`) · confession #{conf['number']} · "
+                        f"{i + 1}/{len(pictures)}"[:1900],
+                file=discord.File(io.BytesIO(data), filename=name), allowed_mentions=_NONE)
+            await store.add_image(conf["id"], guild.id, self.clone_id, i, ext, channel.id, msg.id)
+            out.append((name, data))
+        return out
+
+    async def load_images(self, conf: dict) -> List[tuple]:
+        """Fetches a confession's pictures back from the storage channel. A picture that can't be read is skipped (the
+        confession still posts), so a deleted storage message never blocks a spawn or an approval."""
+        from modules import image_host
+        out: List[tuple] = []
+        for row in await store.images_of(conf["id"]):
+            try:
+                channel, _why = await image_host.open_channel(self.bot, int(row["channel_id"]))
+                if channel is None:
+                    continue
+                msg = await channel.fetch_message(int(row["message_id"]))
+                if not msg.attachments:
+                    continue
+                out.append((ci.file_name(conf["id"], int(row["idx"]), row["ext"]), await msg.attachments[0].read()))
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                logger.info("[confessions] a stored picture of confession %s couldn't be read", conf["id"])
+        return out
+
+    async def purge_images(self, confession_id: int) -> None:
+        """Forgets a confession's pictures and deletes the stored copies (removed, rejected or failed confessions)."""
+        from modules import image_host
+        for row in await store.forget_images(confession_id):
+            try:
+                channel, _why = await image_host.open_channel(self.bot, int(row["channel_id"]))
+                if channel is not None:
+                    await channel.get_partial_message(int(row["message_id"])).delete()
+            except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+                continue
+
+    async def publish(self, conf: dict, cfg: dict, premium: bool, images=None) -> bool:
         """Posts to the origin server (returns whether that worked) and, for a network confession, fans out to the
-        other servers in the background."""
+        other servers in the background. `images` are the pictures when the caller already has them; otherwise they are
+        fetched from the storage channel (the approval path)."""
         guild = self.bot.get_guild(conf["guild_id"])
         channel = guild.get_channel(cfg["channel_id"]) if guild and cfg.get("channel_id") else None
-        if channel is None or not await self._post_to(channel, cfg, premium, conf, network_label=False):
+        if images is None:
+            images = await self.load_images(conf)
+        if channel is None or not await self._post_to(channel, cfg, premium, conf, network_label=False, images=images):
             return False
         if conf.get("network"):
             self._spawn(self._fan_out(conf))
         return True
 
-    async def _post_to(self, channel, cfg: dict, premium: bool, conf: dict, network_label: bool) -> bool:
+    async def _post_to(self, channel, cfg: dict, premium: bool, conf: dict, network_label: bool, images=()) -> bool:
         guild = channel.guild
-        view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], network_label)
+        view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], network_label,
+                         image_names=[n for n, _ in images])
         ping = bool(premium and cfg.get("ping_on") and cfg.get("alert_role_id"))
         mentions = _NONE
         if ping:
@@ -1040,7 +1288,7 @@ class ConfessionCog(GuildOnlyCog):
                 view.add_item(discord.ui.TextDisplay(role.mention))
                 mentions = discord.AllowedMentions(roles=[role])
         try:
-            msg = await channel.send(view=view, allowed_mentions=mentions)
+            msg = await channel.send(view=view, files=self._discord_files(images), allowed_mentions=mentions)
         except (discord.Forbidden, discord.HTTPException):
             logger.info("[confessions] couldn't post in guild %s", guild.id)
             return False
@@ -1085,7 +1333,9 @@ class ConfessionCog(GuildOnlyCog):
         if not await store.claim_pending(conf_id, "posted" if approve else "rejected"):
             return await _say(interaction, "Someone already decided this one.")
         await interaction.response.edit_message(
-            view=review_view(conf, note=f"was {'approved ✅' if approve else 'rejected ❌'}"))
+            view=review_view(conf, note=f"was {'approved ✅' if approve else 'rejected ❌'}"), attachments=[])
+        if not approve:
+            await self.purge_images(conf_id)
         if approve:
             posted = await self.publish(conf, cfg, await self.premium(guild.id))
             if not posted:
@@ -1168,7 +1418,8 @@ class ConfessionCog(GuildOnlyCog):
             return await interaction.followup.send("🗑️ Removed.", ephemeral=True)
         if staff and interaction.message is not None:
             try:
-                await interaction.response.edit_message(view=removed_view(conf["number"], "Removed by this server's staff."))
+                await interaction.response.edit_message(view=removed_view(conf["number"], "Removed by this server's staff."),
+                                                        attachments=[])
             except (discord.Forbidden, discord.HTTPException):
                 await _say(interaction, "I couldn't edit that message.")
             return
@@ -1182,9 +1433,10 @@ class ConfessionCog(GuildOnlyCog):
                 continue
             try:
                 msg = await channel.fetch_message(post["message_id"])
-                await msg.edit(view=removed_view(conf["number"], why))
+                await msg.edit(view=removed_view(conf["number"], why), attachments=[])
             except (discord.NotFound, discord.Forbidden, discord.HTTPException):
                 continue
+        await self.purge_images(conf["id"])
 
     # -- staff moderation by number
 
@@ -1209,6 +1461,78 @@ class ConfessionCog(GuildOnlyCog):
                 ephemeral=True)
         await store.unban(guild.id, self.clone_id, conf["author_id"])
         await interaction.followup.send(f"♻️ The author of #{conf['number']} can confess here again.", ephemeral=True)
+
+    # -- throwback spawns (like the anime feed: an admin picks the interval, the bot re-posts an old confession)
+
+    async def _spawn_one(self, guild: discord.Guild, cfg: dict) -> Optional[int]:
+        """Re-posts the confession that has waited longest. Returns its number, or None when there is nothing to post."""
+        channel = guild.get_channel(cfg["channel_id"]) if cfg.get("channel_id") else None
+        if channel is None or _ok_channel(channel, guild):
+            return None
+        conf = await store.pick_spawn(guild.id, self.clone_id)
+        if conf is None:
+            return None
+        premium = await self.premium(guild.id)
+        images = await self.load_images(conf)
+        view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], False,
+                         image_names=[n for n, _ in images], spawn=True)
+        try:
+            msg = await channel.send(view=view, files=self._discord_files(images), allowed_mentions=_NONE)
+        except (discord.Forbidden, discord.HTTPException):
+            logger.info("[confessions] couldn't spawn in guild %s", guild.id)
+            return None
+        await store.add_post(conf["id"], guild.id, channel.id, msg.id, kind="spawn")
+        await store.mark_spawned(conf["id"])
+        return int(conf["number"])
+
+    async def spawn_now(self, guild: discord.Guild) -> str:
+        """The 'Spawn one now' button. Returns the sentence to show the admin."""
+        now = time.monotonic()
+        if now - self._spawn_now_at.get(guild.id, -1e9) < SPAWN_NOW_COOLDOWN:
+            return "⏳ Give it a minute between manual spawns."
+        cfg = await store.get_config(guild.id, self.clone_id)
+        if not (cfg.get("enabled") and cfg.get("channel_id")):
+            return "Turn confessions on first."
+        self._spawn_now_at[guild.id] = now
+        number = await self._spawn_one(guild, cfg)
+        if number is None:
+            return ("There's nothing to spawn yet. Spawns re-post confessions that are at least an hour old, "
+                    "and I need to be able to post in the confession channel.")
+        await store.set_config(guild.id, self.clone_id, last_spawn_at=datetime.now(timezone.utc))
+        return f"✨ Spawned confession **#{number}**."
+
+    @tasks.loop(minutes=SPAWN_PASS_MINUTES)
+    async def spawn_loop(self):
+        try:
+            await self.spawn_pass()
+        except Exception:
+            logger.exception("[confessions] spawn pass failed")
+
+    @spawn_loop.before_loop
+    async def _before_spawn(self):
+        await self.bot.wait_until_ready()
+        await asyncio.sleep(300)
+
+    async def spawn_pass(self) -> int:
+        from modules import guild_activity
+        spawned = 0
+        for cfg in await store.due_spawns(self.clone_id):
+            if spawned >= SPAWN_PER_PASS:
+                break
+            guild = self.bot.get_guild(cfg["guild_id"])
+            if guild is None or guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
+                continue
+            try:
+                number = await self._spawn_one(guild, cfg)
+            except Exception:
+                logger.exception("[confessions] spawn failed in guild %s", guild.id)
+                number = None
+            # the clock restarts either way, so an empty archive or a broken channel is retried one interval later
+            await store.set_config(guild.id, self.clone_id, last_spawn_at=datetime.now(timezone.utc))
+            if number is not None:
+                spawned += 1
+            await asyncio.sleep(1)
+        return spawned
 
     # -- the one-time setup reminder
 
