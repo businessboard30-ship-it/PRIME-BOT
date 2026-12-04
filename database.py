@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "155"
+SCHEMA_VERSION = "156"
+# "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "153" -> "154" adds 101_server_page_socials.sql (server_pages.socials / terms / extra_title / extra_body). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "152" -> "153" adds 100_server_page_animation.sql (server_pages.animation). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -5829,6 +5830,11 @@ class Database:
         server_panel_usage_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "025_server_panel_usage.sql"
         if server_panel_usage_migration.exists():
             await conn.execute(server_panel_usage_migration.read_text())
+
+        # Owner panel Top commands screen: command_usage_daily. See modules/command_usage.py. Additive/idempotent.
+        command_usage_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "103_command_usage.sql"
+        if command_usage_migration.exists():
+            await conn.execute(command_usage_migration.read_text())
 
         # Top.gg vote XP boost — topgg_votes (global, one row per voter). See
         # api/topgg_webhook.py. Additive/idempotent like 001-025.
