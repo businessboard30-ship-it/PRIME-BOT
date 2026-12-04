@@ -56,8 +56,8 @@ def test_accent_rules():
     for bad in ("", "red", "#fff", "#gggggg", "javascript:1"):
         assert sp.normalize_accent(bad) is None
     assert sp.effective_accent("midnight", "#ff00ff") == "#ff00ff"
-    assert sp.effective_accent("midnight", "#141b33") == sp.THEMES["midnight"]["accent"]      # invisible on the surface: ignored
-    assert sp.effective_accent("nonsense", None) == sp.THEMES["midnight"]["accent"]
+    assert sp.effective_accent("midnight", sp.THEMES["midnight"]["surface"]) == sp.THEMES["midnight"]["accent"]      # invisible on the surface: ignored
+    assert sp.effective_accent("nonsense", None) == sp.THEMES[sp.DEFAULT_THEME]["accent"]
     assert sp.on_accent("#ffffff") == "#000000" and sp.on_accent("#000000") == "#ffffff"
 
 
@@ -203,7 +203,7 @@ def test_update_page_cleans_and_ignores_unknown_fields(monkeypatch):
     sql, args = log[-1]
     assert "slug" not in sql and "taken_down" not in sql and "guild_id" not in sql.split("SET")[1].split("WHERE")[0]
     assert args[0] == 1 and args[1] is None
-    assert "midnight" in args and None in args and "Hi" in args and "[]" in args                 # cleaned values, not the raw ones
+    assert sp.DEFAULT_THEME in args and None in args and "Hi" in args and "[]" in args                 # cleaned values, not the raw ones
     import pglast
     pglast.parse_sql(sql.replace("$3", "1").replace("$4", "1").replace("$5", "1").replace("$6", "1").replace("$7", "1")
                      .replace("$1", "1").replace("$2", "1"))
@@ -319,15 +319,15 @@ def test_premium_themes_are_readable_and_gated():
     for tid, t in sp.PREMIUM_THEMES.items():
         assert sp.contrast(t["text"], t["bg"]) >= 7 and sp.contrast(t["text"], t["surface"]) >= 7, tid
         assert sp.accent_ok(t["accent"], tid), tid
-    assert sp.usable_theme("ocean", True) == "ocean" and sp.usable_theme("ocean", False) == "midnight"
-    assert sp.usable_theme("aurora", False) == "aurora" and sp.usable_theme("nope", True) == "midnight"
+    assert sp.usable_theme("ocean", True) == "ocean" and sp.usable_theme("ocean", False) == sp.DEFAULT_THEME
+    assert sp.usable_theme("aurora", False) == "aurora" and sp.usable_theme("nope", True) == sp.DEFAULT_THEME
 
 
 def test_premium_limits_in_payload():
     links = [{"label": f"L{i}", "url": f"https://example.com/{i}"} for i in range(20)]
     free = sp.public_payload({**PAGE, "links": links, "theme": "gold"}, [])
     paid = sp.public_payload({**PAGE, "links": links, "theme": "gold"}, [], premium=True)
-    assert len(free["links"]) == sp.MAX_LINKS and free["theme"]["id"] == "midnight" and free["branding"] is True and free["premium"] is False
+    assert len(free["links"]) == sp.MAX_LINKS and free["theme"]["id"] == sp.DEFAULT_THEME and free["branding"] is True and free["premium"] is False
     assert len(paid["links"]) == sp.PREMIUM_MAX_LINKS and paid["theme"]["id"] == "gold" and paid["branding"] is False and paid["premium"] is True
     assert len(sp.clean_links(links, 3)) == 3
 
