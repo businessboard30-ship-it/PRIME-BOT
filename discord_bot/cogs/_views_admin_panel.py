@@ -596,6 +596,45 @@ class BroadcastComposeModal(discord.ui.Modal, title="Compose broadcast"):
         await interaction.response.edit_message(view=self.bview)
 
 
+EDIT_MAX = 2000
+
+
+def edit_outcome_text(result: str, broadcast: Optional[dict]) -> str:
+    """Plain-language answer after editing an outgoing broadcast (also used by tests)."""
+    bid = (broadcast or {}).get("id", "?")
+    if result == "ok":
+        total, sent, failed = (int((broadcast or {}).get(k) or 0) for k in ("total_recipients", "sent_count", "failed_count"))
+        left = max(total - sent - failed, 0)
+        return (f"✅ Broadcast `#{bid}` updated. The {sent} people already messaged keep the old text; the other {left} "
+                f"will get the new text on the sender's next round (about 5 minutes once it is running).")
+    if result == "done":
+        return f"Broadcast `#{bid}` has already finished sending, so there is nothing left to change. Write a new broadcast instead."
+    return "I couldn't find that broadcast."
+
+
+class EditOutgoingModal(discord.ui.Modal, title="Edit outgoing broadcast"):
+    def __init__(self, broadcast: dict):
+        super().__init__(timeout=PANEL_TIMEOUT)
+        self.broadcast_id = broadcast["id"]
+        self.message = discord.ui.TextInput(
+            label="New text for people not messaged yet", style=discord.TextStyle.paragraph, max_length=EDIT_MAX,
+            default=broadcast.get("message") or None)
+        self.add_item(self.message)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.user.id not in DISCORD_OWNER_BROADCAST_IDS:
+            await interaction.response.send_message("Only broadcast owners can do this.", ephemeral=True)
+            return
+        text = (self.message.value or "").strip()
+        if not text:
+            await interaction.response.send_message("The text can't be empty. Nothing was changed.", ephemeral=True)
+            return
+        result = await db.edit_owner_broadcast_message(self.broadcast_id, text)
+        audit(interaction, "broadcast.edit", id=self.broadcast_id, result=result, chars=len(text))
+        row = await db.get_owner_broadcast(self.broadcast_id)
+        await interaction.response.send_message(edit_outcome_text(result, row), ephemeral=True)
+
+
 class BroadcastView(PanelView):
     title = "📢 Broadcast"
 
@@ -651,7 +690,8 @@ class BroadcastView(PanelView):
                 _btn("Confirm & send" if self._confirm else "Send…", G if self._confirm else P,
                      self._send, "📤", disabled=not ready),
             ]
-        items += [_btn("Delivery status", S, self._status, "📊"), _btn("Back", S, self._back, "⬅️")]
+        items += [_btn("Delivery status", S, self._status, "📊"), _btn("Edit outgoing", S, self._edit_outgoing, "✏️"),
+                  _btn("Back", S, self._back, "⬅️")]
         return items
 
     async def _ensure_clones(self):
@@ -704,6 +744,22 @@ class BroadcastView(PanelView):
     async def _status(self, i: discord.Interaction):
         audit(i, "broadcast.status")
         await self.cog.clone_admin.broadcaststatus(i)
+
+    async def _edit_outgoing(self, i: discord.Interaction):
+        """Change the text of your latest broadcast while it is still going out (or stuck)."""
+        if i.user.id not in DISCORD_OWNER_BROADCAST_IDS:
+            await i.response.send_message("Only broadcast owners can do this.", ephemeral=True)
+            return
+        b = await db.get_latest_owner_broadcast(i.user.id)
+        if not b:
+            await i.response.send_message("You haven't sent a broadcast yet.", ephemeral=True)
+        elif b["status"] != "pending":
+            await i.response.send_message(f"Broadcast `#{b['id']}` is already {b['status']}, so its text can't be changed. "
+                                          f"Write a new one instead.", ephemeral=True)
+        elif len(b.get("message") or "") > EDIT_MAX:
+            await i.response.send_message(f"Broadcast `#{b['id']}` is too long to edit here (limit {EDIT_MAX} characters).", ephemeral=True)
+        else:
+            await i.response.send_modal(EditOutgoingModal(b))
 
     async def _back(self, i): await self.go(i, HomeView(self.cog, self.owner_id))
 

@@ -266,3 +266,80 @@ def test_soft_refresh_never_raises(vp):
         i.followup.edit_message = AsyncMock(side_effect=RuntimeError("boom"))
         await v.soft_refresh(i)          # must swallow
     run(go())
+
+
+# ── edit an outgoing / stuck broadcast ───────────────────────────────────
+
+def test_edit_outgoing_button_opens_prefilled_modal_for_pending_broadcast(vp):
+    async def go():
+        vp.db.get_latest_owner_broadcast = AsyncMock(return_value={"id": 5, "status": "pending", "message": "old text"})
+        v = vp.BroadcastView(cog(), OWNER, "broadcast", in_dm=False)
+        assert "Edit outgoing" in buttons(v) and count(v) < 40       # available even outside a DM
+        i = I(); await buttons(v)["Edit outgoing"].callback(i)
+        modal = i.response.send_modal.await_args.args[0]
+        assert isinstance(modal, vp.EditOutgoingModal) and modal.message.default == "old text"
+        assert len(modal.to_components()) == 1
+    run(go())
+
+
+def test_edit_outgoing_refuses_finished_missing_and_non_owner(vp):
+    async def go():
+        v = vp.BroadcastView(cog(), OWNER, "broadcast", in_dm=True)
+        vp.db.get_latest_owner_broadcast = AsyncMock(return_value={"id": 5, "status": "completed", "message": "x"})
+        i = I(); await v._edit_outgoing(i)
+        assert "already completed" in i.response.send_message.await_args.args[0] and not i.response.send_modal.await_count
+        vp.db.get_latest_owner_broadcast = AsyncMock(return_value=None)
+        i = I(); await v._edit_outgoing(i)
+        assert "haven't sent" in i.response.send_message.await_args.args[0]
+        i = I(user=OTHER); await v._edit_outgoing(i)
+        assert "Only broadcast owners" in i.response.send_message.await_args.args[0] and not i.response.send_modal.await_count
+    run(go())
+
+
+def test_edit_outgoing_submit_saves_and_reports_progress(vp):
+    async def go():
+        vp.db.edit_owner_broadcast_message = AsyncMock(return_value="ok")
+        vp.db.get_owner_broadcast = AsyncMock(return_value={"id": 5, "total_recipients": 100, "sent_count": 30, "failed_count": 5})
+        m = vp.EditOutgoingModal({"id": 5, "message": "old"})
+        m.message._value = "  new text  "
+        i = I(); await m.on_submit(i)
+        vp.db.edit_owner_broadcast_message.assert_awaited_once_with(5, "new text")
+        reply = i.response.send_message.await_args.args[0]
+        assert "30 people already messaged" in reply and "other 65" in reply
+        # empty text changes nothing
+        vp.db.edit_owner_broadcast_message.reset_mock()
+        m.message._value = "   "; i = I(); await m.on_submit(i)
+        vp.db.edit_owner_broadcast_message.assert_not_awaited()
+        # a non-owner who somehow gets the modal changes nothing
+        m.message._value = "x"; i = I(user=OTHER); await m.on_submit(i)
+        vp.db.edit_owner_broadcast_message.assert_not_awaited()
+    run(go())
+
+
+def test_edit_outcome_text_variants(vp):
+    assert "already finished" in vp.edit_outcome_text("done", {"id": 3})
+    assert "couldn't find" in vp.edit_outcome_text("missing", None)
+
+
+def test_db_edit_only_touches_pending_broadcasts():
+    import database
+    class Conn:
+        def __init__(self, updated, status): self.updated, self.status, self.sql = updated, status, []
+        async def fetchrow(self, sql, *a): self.sql.append(sql); return {"id": 1} if self.updated else None
+        async def fetchval(self, sql, *a): return self.status
+    class Pool:
+        def __init__(self, c): self.c = c
+        def acquire(self):
+            c = self.c
+            class _A:
+                async def __aenter__(s): return c
+                async def __aexit__(s, *a): return False
+            return _A()
+    async def run_with(conn):
+        async def gp(): return Pool(conn)
+        orig = database.get_pool; database.get_pool = gp
+        try: return await database.db.edit_owner_broadcast_message(1, "t")
+        finally: database.get_pool = orig
+    c = Conn(True, None);          assert asyncio.run(run_with(c)) == "ok" and "status = 'pending'" in c.sql[0]
+    assert asyncio.run(run_with(Conn(False, "completed"))) == "done"
+    assert asyncio.run(run_with(Conn(False, None))) == "missing"

@@ -15635,6 +15635,20 @@ class Database:
                 broadcast_id
             )
 
+    async def edit_owner_broadcast_message(self, broadcast_id: int, message: str) -> str:
+        """Changes the text of a broadcast that is still going out (status 'pending', which includes a stuck one).
+        Returns 'ok', 'done' (already completed, nothing to change) or 'missing'. The sender re-reads the row on every
+        round, so people not messaged yet get the new text; people already messaged keep what they received."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "UPDATE discord_owner_broadcasts SET message = $2 WHERE id = $1 AND status = 'pending' RETURNING id",
+                broadcast_id, message)
+            if row:
+                return "ok"
+            status = await conn.fetchval("SELECT status FROM discord_owner_broadcasts WHERE id = $1", broadcast_id)
+            return "missing" if status is None else "done"
+
     async def mark_announcement_sent(self, announcement_id: int) -> None:
         """One-off (interval_minutes IS NULL) announcements are deactivated;
         repeating ones get next_run_at pushed forward by their interval so
