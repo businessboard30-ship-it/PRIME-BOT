@@ -778,7 +778,10 @@ class LevelingCog(GuildOnlyCog):
         chief_seat = await db.get_chief_seat_for_user(interaction.guild_id, target.id, clone_id=clone_id)
         if chief_seat:
             lines.append(f"👑 Chief of **{chief_seat['clan_slug']}**")
-        buttons = [ActionButton("Leaderboard", discord.ButtonStyle.secondary, self, "leaderboard", emoji="🏆")]
+        buttons = [
+            ActionButton("Leaderboard", discord.ButtonStyle.secondary, self, "leaderboard", emoji="🏆"),
+            ActionButton("More", discord.ButtonStyle.primary, self, "rank_more", emoji="✨", args=(target.id,)),
+        ]
         card = NavCardView(f"{target.display_name} — level {p['level']}", lines, discord.Color.blurple(), buttons)
         # A member with an active Level Pass shows their own designed card here too (best effort; otherwise the
         # plain card below is all that is sent).
@@ -793,6 +796,54 @@ class LevelingCog(GuildOnlyCog):
         except Exception:
             logger.warning("[v0] couldn't send the custom rank card", exc_info=True)
         await interaction.followup.send(view=card)
+
+    async def rank_more(self, interaction: discord.Interaction, target_id: int):
+        """ActionButton target for /rank's More button (a plain helper, not a slash command): a private Components V2
+        panel with the member's status, what they can do with AI chat, and the server's Premium state."""
+        await interaction.response.defer(ephemeral=True)
+        clone_id = _clone_id_of(interaction)
+        guild = interaction.guild
+        target = guild.get_member(target_id) if guild else None
+        name = target.display_name if target else "Member"
+        lines = []
+        try:
+            row = await db.get_xp(interaction.guild_id, target_id, clone_id=clone_id)
+            p = leveling.xp_progress(row["total_xp"])
+            rank_row = await db.get_xp_rank(interaction.guild_id, target_id, clone_id=clone_id)
+            pos = (rank_row or {}).get("rank")
+            lines.append("**Status**")
+            lines.append(f"Level `{p['level']}` · `{p['total_xp']}` total XP" + (f" · server rank `#{pos}`" if pos else ""))
+            lines.append(f"`{p['xp_needed_for_next_level'] - p['current_xp_in_level']}` XP to level {p['level'] + 1}")
+        except Exception:
+            logger.warning("[v0] rank_more status failed", exc_info=True)
+        lines.append("")
+        lines.append("**AI chat**")
+        lines.append("`/aichat` — ask the AI anything (anime questions, recommendations, general chat)")
+        lines.append("`/aistore newchat` — start a chat with an AI persona, then `/aistore ask`")
+        lines.append("")
+        lines.append("**Premium**")
+        try:
+            if await db.is_guild_premium_active(interaction.guild_id, clone_id) or await db.is_guild_pro(interaction.guild_id, clone_id):
+                sub = await db.get_guild_premium(interaction.guild_id, clone_id)
+                exp = f" — renews/ends <t:{int(sub['expires_at'].timestamp())}:D>" if sub and sub.get("expires_at") else ""
+                lines.append(f"✅ This server has Premium{exp}")
+            else:
+                lines.append("This server isn't on Premium yet — tap below to see what it unlocks.")
+        except Exception:
+            logger.warning("[v0] rank_more premium lookup failed", exc_info=True)
+            lines.append("Tap below to see what Premium unlocks.")
+        buttons = [
+            ActionButton("Premium", discord.ButtonStyle.success, self, "rank_premium", emoji="💎"),
+            ActionButton("Leaderboard", discord.ButtonStyle.secondary, self, "leaderboard", emoji="🏆"),
+        ]
+        await interaction.followup.send(
+            view=NavCardView(f"{name} — more", lines, discord.Color.blurple(), buttons), ephemeral=True)
+
+    async def rank_premium(self, interaction: discord.Interaction):
+        """ActionButton target: opens the same Premium pitch as /premium."""
+        from discord_bot.cogs._views_premium import send_premium_pitch
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await send_premium_pitch(interaction, interaction.guild_id, _clone_id_of(interaction))
 
     @app_commands.command(name="levelcard", description="Design your level-up card: colours, font, bio, background and logo")
     async def levelcard(self, interaction: discord.Interaction):

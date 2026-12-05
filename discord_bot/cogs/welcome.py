@@ -1575,9 +1575,31 @@ class WelcomeCog(GuildOnlyCog):
             await interaction.followup.send(f"⚠️ Welcome cards not enabled. {problem}", ephemeral=True)
             return
         perm_check.clear(interaction.guild_id, _clone_id_of(interaction), "welcome_post")
-        await db.set_welcome_config(interaction.guild_id, clone_id=_clone_id_of(interaction), enabled=True, channel_id=channel.id)
-        await refresh_posted_wizard(self.bot, interaction.guild_id, _clone_id_of(interaction))
-        await interaction.followup.send(f"✅ Welcome cards enabled in {channel.mention}.", ephemeral=True)
+        clone_id = _clone_id_of(interaction)
+        await db.set_welcome_config(interaction.guild_id, clone_id=clone_id, enabled=True, channel_id=channel.id)
+        await refresh_posted_wizard(self.bot, interaction.guild_id, clone_id)
+        confirm = f"✅ Welcome cards enabled in {channel.mention}."
+        # Post the persistent Components V2 control panel (status, channel,
+        # delivery, message, card look, toggles) where the command was run.
+        # invoker_id=None so anyone with Manage Server can use it, and every
+        # component is a DynamicItem with a DB-stored pointer, so the panel
+        # keeps working and keeps refreshing across bot restarts.
+        try:
+            config = await db.get_welcome_config(interaction.guild_id, clone_id=clone_id)
+            goodbye = await fetch_goodbye(interaction.guild_id, clone_id)
+            view, tv_kwargs = await open_wizard_message(
+                interaction, interaction.guild_id, clone_id, None, config, goodbye=goodbye)
+            panel = await interaction.channel.send(view=view, **tv_kwargs) if interaction.channel else None
+            if panel is not None:
+                await db.set_welcome_wizard_pointer(
+                    interaction.guild_id, panel.channel.id, panel.id, None, clone_id=clone_id)
+                confirm += f"\nControl panel posted: {panel.jump_url}"
+        except (discord.Forbidden, discord.HTTPException) as e:
+            logger.info(f"[welcome] enable panel not posted for guild {interaction.guild_id}: {e}")
+            confirm += "\nI couldn't post the control panel here — run `/welcome setup` for it."
+        except Exception as e:
+            logger.error(f"[welcome] enable panel failed for guild {interaction.guild_id}: {e}")
+        await interaction.followup.send(confirm, ephemeral=True)
 
     @group.command(name="disable", description="Turn welcome cards off")
     async def disable(self, interaction: discord.Interaction):
