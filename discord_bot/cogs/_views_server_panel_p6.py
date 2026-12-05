@@ -83,9 +83,32 @@ class FeaturesView(ServerPanelView):
             _btn("Counting", P, self._counting, "🔢"),
             _btn("Confessions", P, self._confessions, "💬"),
             _btn("Birthdays", P, self._birthdays, "🎂"),
+            _btn("Level-up card", P, self._level_card, "🎨"),
+            _btn("Bot name & AI", P, self._bot_profile, "🤖"),
+            _btn("Premium plans", S, self._premium, "💎"),
             _btn("Permission check", P, self.nav_p6("HealthView"), "🩺"),
             self.back_button(HomeView),
         ]
+
+    async def _level_card(self, interaction: discord.Interaction):
+        """Opens the level-up card designer (same as /levelcard) as its own ephemeral message."""
+        from discord_bot.cogs._views_card_customize import open_customize_wizard
+        await interaction.response.defer(ephemeral=True)
+        await open_customize_wizard(interaction, interaction.guild_id, self.clone_id)
+
+    async def _bot_profile(self, interaction: discord.Interaction):
+        """Opens the bot profile wizard (name, avatar, banner, bio and the AI's name)."""
+        from discord_bot.cogs._views_bot_profile import _check_access, open_profile_wizard
+        if not await _check_access(interaction, self.guild_id):
+            return
+        await interaction.response.defer(ephemeral=True)
+        await open_profile_wizard(interaction, self.guild_id, self.clone_id)
+
+    async def _premium(self, interaction: discord.Interaction):
+        """Opens the Premium plan picker (monthly, yearly, lifetime, Plus)."""
+        from discord_bot.cogs._views_premium_v2 import open_premium_wizard
+        await interaction.response.defer(ephemeral=True)
+        await open_premium_wizard(interaction, interaction.guild, self.clone_id)
 
     async def _counting(self, interaction: discord.Interaction):
         """Opens the counting setup panel (persistent Components V2, re-checks Manage Server on every admin click)

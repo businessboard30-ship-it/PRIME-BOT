@@ -461,16 +461,33 @@ class PremiumView(ServerPanelView):
         else:
             lines = ["Status: **not active**"]
         lines.append("Premium unlocks the extra welcome card packs, honeypot extras and more for the whole server.")
+        try:
+            import config
+            from modules import premium_perks as pp
+            lines.append("**Plans**")
+            lines.append(f"🗓️ Monthly **${config.PREMIUM_FEE_USD:g}** · ⭐ Yearly **${config.PREMIUM_YEARLY_FEE_USD:g}** "
+                         f"(save {pp.yearly_savings_pct()}%) · ♾️ Lifetime **${config.PREMIUM_LIFETIME_FEE_USD:g}**")
+            lines.append(f"✨ Plus: **${config.PREMIUM_PLUS_FEE_USD:g}**/month or **${config.PREMIUM_PLUS_YEARLY_FEE_USD:g}**/year")
+        except Exception:
+            logger.warning("server panel: premium plan prices unavailable", exc_info=True)
         return lines
 
     def controls(self):
         label = "Renew" if self.data.get("premium", {}).get("active") else "Go Premium"
         return [
-            _btn(label, discord.ButtonStyle.success, self._checkout, "💎"),
+            _btn(f"{label} — pick a plan", discord.ButtonStyle.success, self._plans, "💎"),
+            _btn("Yearly (best value)", discord.ButtonStyle.primary, self._plans, "⭐"),
+            _btn("Compare perks", discord.ButtonStyle.secondary, self._pitch, "📊"),
             self.back_button(),
         ]
 
-    async def _checkout(self, interaction: discord.Interaction):
+    async def _plans(self, interaction: discord.Interaction):
+        """The Premium plan picker: monthly, yearly, lifetime and Plus, each tap goes straight to checkout."""
+        from discord_bot.cogs._views_premium_v2 import open_premium_wizard
+        await interaction.response.defer(ephemeral=True)
+        await open_premium_wizard(interaction, interaction.guild, clone_id_of(interaction))
+
+    async def _pitch(self, interaction: discord.Interaction):
         from discord_bot.cogs._views_premium import send_premium_pitch
         await interaction.response.defer(ephemeral=True)
         await send_premium_pitch(interaction, interaction.guild_id, clone_id_of(interaction))
