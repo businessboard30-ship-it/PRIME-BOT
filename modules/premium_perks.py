@@ -69,10 +69,12 @@ def perks() -> Tuple[Perk, ...]:
     from modules import cat_setup as cs
     from modules.anime_feed import FREE_FOLLOW_LIMIT as anime_free
     from modules.anime_plus import PLUS_FOLLOW_LIMIT as anime_plus
+    from modules import ai_bulk
 
     free_colours = sum(1 for c in apps.COLORS if not c[3])
     all_colours = len(apps.COLORS)
     plus_ai = config.PREMIUM_PLUS_SCAM_VISION_DAILY
+    bulk_free, bulk_prem = ai_bulk.caps_for(False), ai_bulk.caps_for(True)
     cat_free, cat_prem = cs.FREE, cs.PREMIUM
 
     return (
@@ -114,6 +116,13 @@ def perks() -> Tuple[Perk, ...]:
                      f"{all_colours} colours · auto-role"),
         Perk("custom_roles", "community", "🎨", "Custom Roles",
              "Every member styles their own role."),
+        Perk("xp_admin", "community", "🧮", "Level admin",
+             "Set any member's level or XP from the /xp panel, with level-reward roles kept in step.",
+             in_pitch=False),          # the one-screen pitch is a plain message with a 2000-character cap; the wizard shows it
+        Perk("xp_events", "community", "🎄", "XP events & gift giveaways",
+             "Start a 1.5x to 5x XP event for the whole server (up to 7 days) and post ready-made giveaways whose "
+             "winners are granted the prize automatically (/christmas, giveaways by the server owner).",
+             in_pitch=False),
         Perk("feeds", "community", "🔔", "Notification Feeds",
              "YouTube uploads and Roblox game updates posted in your channels, with an optional ping role.",
              pitch="YouTube & Roblox game feeds in your channels"),
@@ -154,6 +163,12 @@ def perks() -> Tuple[Perk, ...]:
              premium=f"{ai.REPLY_CAP_PREMIUM} a day per person",
              plus=f"{config.PREMIUM_PLUS_REPLY_CAP} a day per person",
              pitch=f"{ai.REPLY_CAP_PREMIUM} a day per person (free: {ai.REPLY_CAP_NORMAL})"),
+        Perk("ai_bulk", "ai", "⚡", "Bigger AI bulk jobs",
+             f"Ask the AI to create up to {bulk_prem['create']} channels or {bulk_prem['create_roles']} roles, or delete up to "
+             f"{bulk_prem['delete_channels']} channels or {bulk_prem['delete_roles']} roles, in one request.",
+             free=f"{bulk_free['create']} channels · {bulk_free['create_roles']} roles per request",
+             premium=f"{bulk_prem['create']} channels · {bulk_prem['create_roles']} roles per request",
+             in_pitch=False),
         # ── Style & cards ─────────────────────────────────────────────────
         Perk("welcome_cards", "style", "🎴", "Welcome Cards",
              "Premium themes, your own background and Welcome Studio (gallery, effects, frames, saved designs).",
@@ -199,9 +214,11 @@ def limit_rows() -> Tuple[Tuple[str, str, str, str], ...]:
     from modules import cat_setup as cs
     from modules.anime_feed import FREE_FOLLOW_LIMIT as anime_free
     from modules.anime_plus import PLUS_FOLLOW_LIMIT as anime_plus
+    from modules import ai_bulk
 
     free_colours = sum(1 for c in apps.COLORS if not c[3])
     all_colours = len(apps.COLORS)
+    bulk_free, bulk_prem = ai_bulk.caps_for(False), ai_bulk.caps_for(True)
     return (
         ("AI chat per day",     str(ai.REPLY_CAP_NORMAL), str(ai.REPLY_CAP_PREMIUM), str(config.PREMIUM_PLUS_REPLY_CAP)),
         ("AI scam checks/day",  str(sv.FREE_GUILD_DAILY), str(sv.PREMIUM_GUILD_DAILY), str(config.PREMIUM_PLUS_SCAM_VISION_DAILY)),
@@ -210,6 +227,8 @@ def limit_rows() -> Tuple[Tuple[str, str, str, str], ...]:
         ("Questions per form",  str(apps.MAX_QUESTIONS_FREE), str(apps.MAX_QUESTIONS_PREMIUM), str(apps.MAX_QUESTIONS_PREMIUM)),
         ("Form colours",        str(free_colours), str(all_colours), str(all_colours)),
         ("Cat channels",        str(cs.FREE.max_channels), str(cs.PREMIUM.max_channels), str(cs.PREMIUM.max_channels)),
+        ("AI bulk channels",    str(bulk_free["create"]), str(bulk_prem["create"]), str(bulk_prem["create"])),
+        ("AI bulk roles",       str(bulk_free["create_roles"]), str(bulk_prem["create_roles"]), str(bulk_prem["create_roles"])),
         ("Anime follows",       str(anime_free), str(anime_plus), str(anime_plus)),
         ("Music plays/day",     str(config.MUSIC_FREE_DAILY_LISTENS), INFINITY, INFINITY),
         ("Music uploads/day",   str(config.MUSIC_FREE_DAILY_UPLOADS), INFINITY, INFINITY),

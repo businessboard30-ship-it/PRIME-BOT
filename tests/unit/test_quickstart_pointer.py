@@ -196,3 +196,25 @@ def test_dm_guide_closed_dms_handled():
     qp, it = _guild_interaction(dm_ok=False)
     run(qp.DmGuideButton(GUILD_ID, 7).callback(it))
     assert "couldn't DM" in it.followup.send.await_args.args[0]
+
+
+def test_both_quickstart_variants_carry_a_go_premium_button_for_this_server():
+    qp = importlib.import_module(QP)
+    for dm, jump in ((False, None), (True, "https://discord.com/channels/1/2")):
+        v = qp.QuickstartPointerView(GUILD_ID, 7, guild_name="G", jump_url=jump, dm=dm)
+        prem = [c for c in walk(v) if isinstance(c, discord.ui.DynamicItem)
+                and c.item.custom_id.startswith("join_dm_feat:go_premium:")]
+        assert len(prem) == 1 and prem[0].item.custom_id == f"join_dm_feat:go_premium:{GUILD_ID}:7"
+        assert "Go Premium" in labels(v)
+        row = next(c for c in walk(v) if isinstance(c, discord.ui.ActionRow))
+        assert len(row.children) <= 5                      # Discord's cap per row
+
+
+def test_a_failing_premium_button_never_breaks_the_quickstart_message(monkeypatch):
+    qp = importlib.import_module(QP)
+    jd = importlib.import_module("discord_bot.cogs._views_join_dm")
+    def boom(*a, **k): raise RuntimeError("no button today")
+    monkeypatch.setattr(jd, "_FeatureToggleButton", boom)
+    v = qp.QuickstartPointerView(GUILD_ID, None, guild_name="G", dm=False)
+    ls = labels(v)
+    assert "Open server panel" in ls and "Full setup guide" in ls and "Go Premium" not in ls

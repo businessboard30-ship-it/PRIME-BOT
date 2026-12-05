@@ -184,6 +184,14 @@ class QuickstartPointerView(discord.ui.LayoutView):
         buttons.append(FullGuideButton(guild_id, clone_id))
         if not dm:
             buttons.append(DmGuideButton(guild_id, clone_id))
+        try:
+            # Same persistent "Go Premium" button the join DM and the follow-up nudge carry: opens the Premium pitch for THIS
+            # server (works from a DM or a channel, re-checks Manage Server on click). Best-effort: an upsell button must
+            # never be able to break the quick-start message itself.
+            from discord_bot.cogs._views_join_dm import _FeatureToggleButton
+            buttons.append(_FeatureToggleButton("go_premium", guild_id, clone_id))
+        except Exception:
+            logger.debug("quick-start: Go Premium button skipped", exc_info=True)
         container.add_item(discord.ui.ActionRow(*buttons))
         self.add_item(container)
 
