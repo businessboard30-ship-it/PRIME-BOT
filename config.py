@@ -455,9 +455,10 @@ PREMIUM_DAYS = 30
 PREMIUM_SUB_DAYS = 33
 PREMIUM_GRACE_DAYS = 0   # no grace: Premium ends exactly at expires_at
 PREMIUM_REMINDER_DAYS = 3
+PREMIUM_WINBACK_ENABLED = os.getenv("PREMIUM_WINBACK_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")   # one-time "Premium ended" DM
 
 # Longer Premium plans (one-time payments, per server, same perks as monthly).
-# Yearly = $16 (about 78% off 12 x the $5.99 monthly price). Lifetime is stored as a
+# Yearly = $15 (about 79% off 12 x the $5.99 monthly price). Lifetime is stored as a
 # far-future expiry (100 years), so no schema change and reminders never fire.
 PREMIUM_YEARLY_FEE_USD = 15
 PREMIUM_YEARLY_DAYS = 365

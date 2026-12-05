@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "156"
+SCHEMA_VERSION = "157"
+# "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "153" -> "154" adds 101_server_page_socials.sql (server_pages.socials / terms / extra_title / extra_body). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -5836,6 +5837,11 @@ class Database:
         if command_usage_migration.exists():
             await conn.execute(command_usage_migration.read_text())
 
+        # One-time "Premium ended" win-back DM (winback_for on discord_guild_subscriptions). See modules/premium_winback.py. Additive/idempotent.
+        premium_winback_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "104_premium_winback.sql"
+        if premium_winback_migration.exists():
+            await conn.execute(premium_winback_migration.read_text())
+
         # Top.gg vote XP boost — topgg_votes (global, one row per voter). See
         # api/topgg_webhook.py. Additive/idempotent like 001-025.
         topgg_votes_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "026_topgg_votes.sql"
@@ -9463,6 +9469,32 @@ class Database:
                 "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2",
                 guild_id, clone_id, expires_at,
             )
+
+    async def claim_premium_winbacks(self, clone_id: Optional[int], after_days: int, until_days: int, limit: int) -> List[Dict]:
+        """Servers whose Premium ended between after_days and until_days ago and haven't had their win-back DM for this
+        expiry. Claimed atomically (marked in the same statement that returns them), so a repeated or overlapping tick,
+        or two processes, can never send it twice. A renewal changes expires_at, which makes the server eligible again
+        at its next lapse."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                WITH due AS (
+                    SELECT guild_id FROM discord_guild_subscriptions
+                    WHERE clone_id IS NOT DISTINCT FROM $1
+                      AND expires_at <= NOW() - make_interval(days => $2)
+                      AND expires_at > NOW() - make_interval(days => $3)
+                      AND winback_for IS DISTINCT FROM expires_at
+                    ORDER BY expires_at LIMIT $4
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE discord_guild_subscriptions s SET winback_for = s.expires_at
+                FROM due WHERE s.guild_id = due.guild_id AND s.clone_id IS NOT DISTINCT FROM $1
+                RETURNING s.*
+                """,
+                clone_id, after_days, until_days, limit,
+            )
+            return [dict(r) for r in rows]
 
     # --- Free-tier daily usage caps -----------------------------------------
     # 10 listens/day, 3 uploads/day, 3 downloads/day — see discord_music_usage

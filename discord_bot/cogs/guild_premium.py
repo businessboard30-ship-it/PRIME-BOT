@@ -17,6 +17,7 @@ feature (/pay /status /createpremium /listpremium /premiumadmin /editpremium
 /togglepremium /verify — 8 commands) freed enough headroom to add this one
 without risking that wall again."""
 
+import asyncio
 import logging
 
 import discord
@@ -26,6 +27,7 @@ from discord.ext import commands, tasks
 import config
 from database import db
 from discord_bot.cogs._views_premium import PremiumSubscribeButton, send_premium_pitch
+from modules import premium_winback
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,7 @@ class GuildPremiumCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._reminder_loop.start()
+        self._winback_loop.start()
 
     @app_commands.command(name="premium", description="Go Premium — unlock every feature for this whole server")
     @app_commands.guild_only()
@@ -44,6 +47,7 @@ class GuildPremiumCog(commands.Cog):
 
     async def cog_unload(self):
         self._reminder_loop.cancel()
+        self._winback_loop.cancel()
 
     @tasks.loop(hours=1)
     async def _reminder_loop(self):
@@ -69,6 +73,48 @@ class GuildPremiumCog(commands.Cog):
                 logger.exception("[premium] reminder DM failed for guild %s", row["guild_id"])
             # Marked even when the DM failed (closed DMs) so we don't retry hourly.
             await db.mark_premium_reminded(row["guild_id"], clone_id, row["expires_at"])
+
+    @tasks.loop(hours=1)
+    async def _winback_loop(self):
+        try:
+            await self._winback_tick()
+        except Exception:
+            logger.exception("[premium] win-back tick failed")
+
+    async def _winback_tick(self) -> int:
+        """One honest DM per lapsed expiry to whoever activated Premium (see modules/premium_winback.py). The claim marks
+        the rows in the same query that returns them, so nothing is ever sent twice; a closed DM is final. Returns DMs sent."""
+        if not config.PREMIUM_WINBACK_ENABLED:
+            return 0
+        clone_id = getattr(self.bot, "clone_id", None)
+        rows = await db.claim_premium_winbacks(clone_id, premium_winback.WINBACK_AFTER_DAYS,
+                                               premium_winback.WINBACK_UNTIL_DAYS, premium_winback.BATCH)
+        sent = 0
+        for row in rows:
+            guild = self.bot.get_guild(row["guild_id"])
+            if guild is None or not row.get("activated_by"):
+                continue
+            try:
+                # Renewed another way (a Plus plan, a gift, a late payment): no "it ended" message.
+                if await db.is_guild_premium_active(row["guild_id"], clone_id) or await db.is_guild_pro(row["guild_id"], clone_id):
+                    continue
+                view = discord.ui.View(timeout=None)
+                view.add_item(PremiumSubscribeButton(row["guild_id"], clone_id))
+                user = await self.bot.fetch_user(int(row["activated_by"]))
+                await user.send(premium_winback.message(guild.name, int(row["expires_at"].timestamp()), bool(row.get("is_trial"))), view=view)
+                sent += 1
+            except discord.HTTPException:
+                logger.info("[premium] couldn't DM win-back for guild %s", row["guild_id"])
+            except Exception:
+                logger.exception("[premium] win-back DM failed for guild %s", row["guild_id"])
+            await asyncio.sleep(1)          # stay far from Discord's DM rate limits
+        if sent:
+            logger.info("[premium] sent %d win-back DM(s)", sent)
+        return sent
+
+    @_winback_loop.before_loop
+    async def _before_winback_loop(self):
+        await self.bot.wait_until_ready()
 
     @staticmethod
     async def _reminder_text(row: dict, guild, ts: int) -> str:
