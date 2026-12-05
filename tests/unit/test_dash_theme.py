@@ -18,9 +18,8 @@ def _vars(block):
     return dict(re.findall(r"--([a-z0-9-]+):([^;]+);", block))
 
 
-DARK = _vars(_block(r"^:root"))
-LIGHT = _vars(_block(r':root\[data-theme="light"\]'))
-AUTO_LIGHT = _vars(re.search(r"@media \(prefers-color-scheme: light\)\{\s*:root:not\(\[data-theme\]\)\{(.*?)\}\s*\}", CSS, re.S).group(1))
+LIGHT = _vars(_block(r':root,:root\[data-theme="light"\]'))   # the default look (NaijaFreeDownload style)
+DARK = _vars(_block(r':root\[data-theme="dark"\]'))
 
 
 def _rgba(value, over=(255, 255, 255)):
@@ -49,13 +48,14 @@ def _ratio(a, b):
 
 
 def test_light_palette_defines_every_dark_variable():
-    layout_only = {"mono", "sans", "hdr", "side"}
-    missing = {k for k in DARK if k not in LIGHT and k not in layout_only}
+    missing = {k for k in DARK if k not in LIGHT}
     assert not missing, f"light palette missing: {sorted(missing)}"
+    assert {k for k in LIGHT if k not in DARK} <= {"font", "mono", "radius", "hdr", "side", "orange"}
 
 
-def test_auto_block_matches_explicit_light_block():
-    assert AUTO_LIGHT == LIGHT
+def test_light_is_the_default_without_a_theme_attribute():
+    assert re.search(r"^:root,:root\[data-theme=\"light\"\]\{", CSS, re.M)
+    assert "prefers-color-scheme" not in CSS and "var(--fx-" not in CSS   # no particle background, no auto-only block
 
 
 def test_components_use_variables_not_colour_literals():
@@ -103,11 +103,11 @@ def test_theme_script_stores_only_the_display_preference():
     assert "innerHTML" not in THEME_JS and "eval(" not in THEME_JS
 
 
-def test_theme_modes_and_background_follow_theme():
+def test_theme_modes_default_to_light_and_background_is_gone():
     assert 'MODES = ["auto", "light", "dark"]' in THEME_JS
-    bg = (DASH / "assets" / "bg.js").read_text(encoding="utf-8")
-    assert "--fx-line" in bg and "pb-theme" in bg
-    assert "--fx-line" in CSS and "--fx-op" in CSS
+    assert '? v : "light"' in THEME_JS                      # nothing stored -> light, like the catalogue site
+    assert not (DASH / "assets" / "bg.js").exists() and "bgfx" not in HTML
+    assert "font-face" in CSS and (DASH / "assets" / "fonts" / "figtree-latin-400-normal.woff2").exists()  # self-hosted (CSP font-src 'self')
 
 
 def test_no_hardcoded_logo_colours_that_vanish_on_light():

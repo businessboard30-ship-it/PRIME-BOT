@@ -7,7 +7,7 @@
   var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
 
   function read() {
-    try { var v = localStorage.getItem(KEY); return MODES.indexOf(v) > 0 ? v : "auto"; } catch (e) { return "auto"; }
+    try { var v = localStorage.getItem(KEY); return MODES.indexOf(v) >= 0 ? v : "light"; } catch (e) { return "light"; }
   }
   function resolve(mode) { return mode === "auto" ? (mq && mq.matches ? "light" : "dark") : mode; }
 
@@ -17,14 +17,14 @@
     root.setAttribute("data-theme-mode", mode);
     var scheme = document.getElementById("metaScheme"), tc = document.getElementById("metaTheme");
     if (scheme) scheme.setAttribute("content", eff);
-    if (tc) tc.setAttribute("content", eff === "light" ? "#f3f7fb" : "#020407");
+    if (tc) tc.setAttribute("content", eff === "light" ? "#ffffff" : "#121212");
     var b = document.getElementById("themeBtn");
     if (b) { b.textContent = "Theme: " + LABEL[mode]; b.setAttribute("aria-label", "Colour theme: " + LABEL[mode] + ". Activate to change."); }
     try { window.dispatchEvent(new Event("pb-theme")); } catch (e) { /* old browsers */ }
   }
   function set(mode) {
     if (MODES.indexOf(mode) < 0) return;
-    try { if (mode === "auto") localStorage.removeItem(KEY); else localStorage.setItem(KEY, mode); } catch (e) { /* storage blocked: still applies for this page view */ }
+    try { localStorage.setItem(KEY, mode); } catch (e) { /* storage blocked: still applies for this page view */ }
     paint();
   }
   function next() { var m = read(); set(MODES[(MODES.indexOf(m) + 1) % MODES.length]); }
