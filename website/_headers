@@ -19,6 +19,9 @@
   Cache-Control: public, max-age=0, must-revalidate
 /assets/config.js
   Cache-Control: public, max-age=0, must-revalidate
+/assets/fonts/*
+  Cache-Control: public, max-age=86400
+
 /*.webp
   Cache-Control: public, max-age=86400
 
