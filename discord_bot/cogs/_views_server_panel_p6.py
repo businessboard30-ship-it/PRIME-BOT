@@ -86,9 +86,17 @@ class FeaturesView(ServerPanelView):
             _btn("Level-up card", P, self._level_card, "🎨"),
             _btn("Bot name & AI", P, self._bot_profile, "🤖"),
             _btn("Premium plans", S, self._premium, "💎"),
+            _btn("More admin tools", P, self.nav_p8, "🧰"),
             _btn("Permission check", P, self.nav_p6("HealthView"), "🩺"),
             self.back_button(HomeView),
         ]
+
+    async def nav_p8(self, interaction: discord.Interaction):
+        """Opens the More admin tools hub (lazy import avoids a cycle)."""
+        from discord_bot.cogs import _views_server_panel_p8 as p8
+        await interaction.response.defer()
+        view = await p8.MoreToolsView.create(self._ctx(interaction))
+        await interaction.edit_original_response(view=view)
 
     async def _level_card(self, interaction: discord.Interaction):
         """Opens the level-up card designer (same as /levelcard) as its own ephemeral message."""
