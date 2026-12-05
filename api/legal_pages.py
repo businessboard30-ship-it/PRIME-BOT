@@ -115,109 +115,31 @@ TERMS_HTML = f"""
 
 PRIVACY_HTML = f"""
 <h1>Privacy Policy</h1>
-<p class="updated">{BOT_NAME}</p>
-<p>This page explains what data {BOT_NAME} ("the bot") collects and how
-it's used.</p>
-
-<h2>What we collect</h2>
+<p class="updated">Last updated 5 December 2026 · {BOT_NAME}</p>
+<p>{BOT_NAME} is operated by {OPERATOR_NAME}, an independent developer. This notice covers PRIME BOT, Welcome Bot and other bot instances operated through this service.</p>
+<h2>Data we process</h2>
 <ul>
-<li>Discord IDs (user, server, and channel IDs) needed to operate features
-you use — e.g. your economy balance, XP/level, warns, or premium status are
-all stored against your Discord user ID and the server's ID.</li>
-<li>Message content only where a feature requires it (e.g. automod's
-word/invite/spam filters scan message text to enforce rules you or a
-server admin configured; AI chat/image features send your prompt to the
-underlying AI provider to generate a response).</li>
-<li>Payment references (not full card details — payments are handled by a
-third-party payment processor) when you use a paid feature.</li>
-<li>Messages that Scam Shield removes as known scams: a copy (text and attachments, with the server and user IDs) is saved to a private channel run by the operator, so the scam rules can be improved.</li>
-<li>Optional linked accounts (media server, cloud folder) only if you
-choose to connect one, stored so the relevant feature keeps working until you
-disconnect it.</li>
-<li>Server membership events: when someone joins or leaves a server where the
-bot is added, the bot sees their Discord ID, username, account creation date
-and join or leave time, and which invite they used if the invite tracker is
-turned on. This is used for welcome messages, verification, the join gate,
-invite tracking and moderation, and it is stored with the server's ID.</li>
+<li>Discord user, server and channel IDs; username/display information and account creation date when needed for membership, welcome, verification, invite tracking, moderation, leaderboard and feature records.</li>
+<li>Feature data associated with IDs: XP/levels, economy balances, settings, warnings, premium status, join/leave events, invite attribution, forms, games and other records needed to run features you or an administrator enable.</li>
+<li>Message text is processed as messages arrive for commands, triggers, XP, automod and spam/invite filters. Ordinary message text is not persisted in the bot database. Spam detection may keep a short-lived one-way fingerprint to detect repeats.</li>
+<li>Scam Shield evidence: when the feature removes a known scam, a text/attachment copy with server and user identifiers may be sent to the operator’s private Discord review channel for rule improvement. Database records retain metadata (who/where/when/rule) rather than the text and are purged after 180 days.</li>
+<li>Payment references and entitlement/plan status, not full payment-card details. Gumroad and Paystack process payments.</li>
+<li>Optional connected services (such as a media server, cloud folder or read-only GitHub connection) and encrypted credentials/tokens needed to operate them until disconnected or deleted.</li>
 </ul>
-
-<h2>Why the bot reads members and messages</h2>
-<p>The bot uses two Discord permissions that need Discord's approval. The
-<b>Server Members</b> permission lets it react when someone joins or leaves and
-look up members for the features above. The <b>Message Content</b> permission
-lets it read messages as they are sent to award XP, to run automod filters,
-and to answer commands and triggers a server admin configured. Message text is
-processed as it arrives and is not kept, apart from the Scam Shield copy
-described above. The bot does not use message content to train AI or machine
-learning models, and does not store messages outside Discord and the
-operator's private review channel.</p>
-
-<h2>Bots run from this service</h2>
-<p>This policy also covers every bot run from the same service, including
-white-label bots such as Welcome Bot. For those bots the operator is still
-{OPERATOR_NAME}. If a server owner registers their own bot with us, we keep the
-details needed to run it, encrypted, until they remove it.</p>
-
-<h2>What we don't do</h2>
-<p>We don't sell your data. We don't read or store messages outside of
-what a feature you're actively using needs in order to work.</p>
-
-<h2>Website dashboard</h2>
-<ul>
-<li>AI chats you have on the website are not stored by us. Only a weekly
-count of how many you used is kept. Closing the page clears the conversation.</li>
-<li>If you add your own AI provider key, it is encrypted, never shown again,
-and used only to answer your own chats. It is deleted 30 days after your
-Developer plan ends, or whenever you remove it.</li>
-<li>Member messages (friends from your servers) are text only. Both people
-can delete a conversation or unfriend at any time, and messages are deleted
-automatically after 30 days. If you report a person, the last messages of
-that conversation (up to 20) are copied to the owner's review queue and are
-deleted 90 days after the report is resolved. Friend requests can be switched
-off, and an optional Discord DM notice is off unless you turn it on.</li>
-</ul>
-
-<h2>Third parties</h2>
-<p>Depending on which features you use, data may be sent to: the AI
-provider powering chat/image features, the payment processor handling paid
-features, and (only if you connect one yourself) a media server, cloud
-storage provider, or another Discord bot's application.</p>
-
-<h2>Data retention & deletion</h2>
-<p>Feature-related data (balances, XP, warns, linked accounts, join records)
-is kept while you continue using the bot in a server. You can disconnect a
-linked account at any time with its corresponding command, and you can mute
-level-up pings from the leveling leaderboard. Server admins can turn off
-leveling, automod and invite tracking in their own server. To request full
-deletion of your data, or to opt out of having your activity tracked,
-email {CONTACT_EMAIL} with your Discord user ID; we will delete it or tell you
-why we cannot (for example payment records we must keep).</p>
-
-<h2>Web dashboard</h2>
-<p>If you sign in to the web dashboard with Discord, we store a record that you
-signed in, with your Discord display name and avatar (used to show you on the global
-leaderboard unless you switch that off on the Leaderboard page; everyone else sees
-"Hidden player" and no user ID is shown), the days you used the dashboard (kept 90 days
-and visible only to the bot owner), your level-up card design and uploads, any AI
-provider keys you add (encrypted, never shown again), your scheduled jobs, renewal
-reminders, and receipts for exports you save (the files are encrypted). If you connect
-GitHub (read-only) we keep an encrypted access key until you disconnect, which deletes
-it. If you use member messaging, we store your friends list and messages (deleted after
-30 days, or when you delete your data). AI chats on the dashboard are not stored. You can delete all of this
-yourself under Privacy &amp; data in the dashboard. Payment records, your plans,
-weekly chat counters and in-server records (XP, coins, moderation) are kept.</p>
-
-<h2>Children's privacy</h2>
-<p>The bot is not directed at children under 13, consistent with Discord's
-own minimum age requirement.</p>
-
-<h2>Changes</h2>
-<p>This policy may be updated from time to time; continued use after a
-change means you accept the updated policy.</p>
-
-<h2>Contact</h2>
-<p>Questions about this policy, or to request data deletion:
-{CONTACT_EMAIL}, or use the bot's /feedback command.</p>
+<h2>Discord permissions and use</h2>
+<p>Server Members access enables join/leave events and member lookup. Message Content access is used for XP, configured automod filters, commands and triggers. Message content is processed as needed and not stored in the bot database except the Scam Shield evidence workflow described above. We do not use message content to train AI or machine-learning models.</p>
+<h2>Dashboard and website</h2>
+<p>Discord sign-in stores display name/avatar and dashboard activity metadata. Leaderboard display can be hidden in dashboard settings; other viewers see “Hidden player” and no user ID. Dashboard usage days are kept 90 days and are owner-visible. Stored dashboard records may include level-up card designs/uploads, encrypted AI provider keys, scheduled jobs, renewal reminders, encrypted export receipts, GitHub token (encrypted/read-only), friends list and text-only member messages. Member messages are automatically deleted after 30 days or when you delete your data; reported conversations may copy up to 20 recent messages to an owner review queue, deleted 90 days after report resolution. AI chats on the website are not stored; only a weekly usage count is retained. You can manage/delete dashboard data under Privacy &amp; data.</p>
+<h2>Why and third parties</h2>
+<p>We process data to provide requested features, security/abuse prevention, payment fulfillment, troubleshooting and legal/accounting compliance. Depending on features used, data may be shared with Discord, the AI provider for prompts/responses, Gumroad or Paystack for payments, and external media/cloud/GitHub services only when you connect or invoke them. Those providers operate under their own terms and privacy notices. We do not sell personal data.</p>
+<h2>Retention and deletion</h2>
+<p>Use <code>/mydata</code> in a server or DM and type <strong>DELETE MY DATA</strong> to confirm account-data deletion. Dashboard data can be deleted under Privacy &amp; data. Removing the bot from a server triggers a 14-day grace period before server-scoped data is purged; re-add within that window to restore it. Leaving a server removes your records for that server only. Payment records, plans/entitlements, weekly usage counters and moderation/security records may be retained for accounting, limit enforcement, disputes or safety. Scam Shield metadata is retained 180 days; AI command logs and dashboard usage days 90 days; dashboard member messages and server-listing network/browser hashes 30 days. See <a href="/data-deletion">Data Deletion</a>. Email {CONTACT_EMAIL} with requests; we will action them or explain lawful retention.</p>
+<h2>Children</h2>
+<p>The Service is not directed at children under 13, consistent with Discord’s minimum age requirements. Users must meet Discord’s age requirements and applicable local law.</p>
+<h2>Website</h2>
+<p>The static marketing site is not configured to use analytics or advertising cookies. External links, Discord sign-in and payment pages are operated by their respective providers and may collect data under their own policies.</p>
+<h2>Changes and contact</h2>
+<p>We may update this notice and its effective date. Questions or data requests: {CONTACT_EMAIL} or the bot’s <code>/feedback</code> command.</p>
 """
 
 
