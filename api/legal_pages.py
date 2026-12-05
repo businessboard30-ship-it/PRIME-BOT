@@ -146,104 +146,44 @@ PRIVACY_HTML = f"""
 from modules.user_subs import PLANS as _USER_PLANS
 
 PRICING_HTML = f"""
-<h1>Pricing</h1>
-<p class="updated">{BOT_NAME}</p>
-<p>{BOT_NAME} is free to add and use. Paid features are optional
-per-server or per-user unlocks. Go Premium comes as a monthly, yearly or lifetime plan; everything
-else below is a one-time purchase. All prices in USD.</p>
-
-<h2>Go Premium (per server: monthly, yearly or lifetime)</h2>
-<ul>
-<li>Yearly: ${PREMIUM_YEARLY_FEE_USD:g} one-time for 365 days. Lifetime: ${PREMIUM_LIFETIME_FEE_USD:g} one-time, no expiry (for as long as the bot service operates).</li>
-<li>${PREMIUM_FEE_USD:g}/month for the whole server — unlocks every premium
-feature (giveaways, tickets, Music Pro, welcome cards, fonts, custom roles,
-higher AI chat limit and future features).</li>
-<li>Global checkout (Gumroad) renews automatically and can be cancelled any
-time. local Paystack checkout covers 30 days per payment and does not
-auto-renew.</li>
-</ul>
-
-<h2>Personal plans (web dashboard)</h2>
-<ul>
-<li>Card plan: ${_USER_PLANS['card_plan']['price_usd']:g}/month, custom level-up card.</li>
+<h1>Pricing</h1><p class="updated">Last checked 5 December 2026 · {BOT_NAME}</p>
+<p>{BOT_NAME} is free to add and use. Paid features are optional. Server Premium, personal dashboard plans and one-time purchases are separate entitlements. Prices below are USD; checkout can display local currency, tax or provider fees.</p>
+<h2>Server Premium</h2><ul>
+<li>Monthly: ${PREMIUM_FEE_USD:g} per server. Gumroad subscription renews monthly until cancelled; Paystack is a one-time 30-day payment and does not auto-renew.</li>
+<li>Yearly: ${PREMIUM_YEARLY_FEE_USD:g} for {PREMIUM_YEARLY_DAYS} days, paid once and not auto-renewed.</li>
+<li>Lifetime: ${PREMIUM_LIFETIME_FEE_USD:g} once, valid for as long as the bot service operates—not a guarantee of perpetual service.</li>
+<li>Premium currently includes upgrades to giveaways, tickets, music, welcome-card options, AI daily usage, forms, bot branding and Anti-raid Pro. Availability can evolve; see the public Features page.</li></ul>
+<p>Start checkout with <code>/premium</code> in your Discord server and select Gumroad (global) or Paystack (local). The marketing site does not directly take payment.</p>
+<h2>Personal dashboard plans</h2><ul>
+<li>Card plan: ${_USER_PLANS['card_plan']['price_usd']:g}/month; see dashboard checkout for exact inclusions.</li>
 <li>Developer mode: ${_USER_PLANS['dev_monthly']['price_usd']:g}/month or ${_USER_PLANS['dev_yearly']['price_usd']:g}/year.</li>
-<li>Anime feed upgrade (Discord): ${_USER_PLANS['anime_plus']['price_usd']:g}/month, more follows, DM alerts and quiet hours.</li>
-<li>Renew automatically; cancel any time and keep access to the end of the period.</li>
-</ul>
-
-<h2>One-time unlocks</h2>
-<ul>
-<li>Welcome Card Pack — ${WELCOME_CARD_PACK_FEE_USD:g}</li>
-<li>Ultra Welcome Pack — ${ULTRA_PACK_FEE_USD:g}</li>
-<li>Custom Role — ${CUSTOM_ROLE_FEE_USD:g}</li>
-<li>Music Pro — {MUSIC_PRO_PRICE_LABEL}</li>
-<li>Level Pass — ${LEVEL_PASS_FEE_USD:g} once: your own level-up card for {LEVEL_PASS_CARD_DAYS} days plus one XP boost
-({XP_BOOST_MULTIPLIER:g}x XP for {XP_BOOST_DURATION_DAYS} days). One payment, no subscription.</li>
-</ul>
-
-<h2>XP Boost (personal)</h2>
-<ul>
-<li>The Level Pass (above) includes one personal boost: {XP_BOOST_MULTIPLIER:g}x XP for {XP_BOOST_DURATION_DAYS} days,
-just for you</li>{_boost_bundle_items()}
-</ul>
-
-<h2>XP Server Boost (whole-server multiplier)</h2>
-<ul>
-{"".join(f'<li>{t["label"]} — ${t["fee_usd"]:g}</li>' for t in XP_SERVER_BOOST_TIERS.values())}
-</ul>
-
-<p>Exact checkout amounts may be shown in a local currency equivalent at
-payment time. See our <a href="/refund">Refund Policy</a> for how refunds
-work.</p>
-
-<h2>Contact</h2>
-<p>Questions about pricing: {CONTACT_EMAIL}, or use the bot's /feedback
-command.</p>
+<li>Anime Feed Upgrade: ${_USER_PLANS['anime_plus']['price_usd']:g}/month, a personal subscription; its upgrade flow describes current included features.</li>
+<li>Recurring personal plans are managed through the payment provider’s subscription controls.</li></ul>
+<h2>One-time purchases</h2><ul>
+<li>Welcome Card Pack: ${WELCOME_CARD_PACK_FEE_USD:g} server-wide extra card themes.</li>
+<li>Ultra Welcome Pack: ${ULTRA_PACK_FEE_USD:g} server-wide custom welcome-card background unlock.</li>
+<li>Custom Role: ${CUSTOM_ROLE_FEE_USD:g} personal role customization unlock.</li>
+<li>Music Pro: {MUSIC_PRO_PRICE_LABEL}, server-wide expanded music entitlement.</li>
+<li>Level Pass: ${LEVEL_PASS_FEE_USD:g}; see the current in-bot purchase flow for bundled card/boost details.</li>
+<li>Personal XP Boost: ${XP_BOOST_FEE_USD:g}, ${XP_BOOST_MULTIPLIER:g}x XP for {XP_BOOST_DURATION_DAYS} days.</li>{_boost_bundle_items()}</ul>
+<h2>Server XP multipliers</h2><ul>
+<li>2.0x server XP for 24 hours — $3.</li><li>1.5x server XP for 30 days — $10.</li></ul>
+<p>Digital purchases are applied after payment confirmation. See <a href="/refund">Refund Policy</a> or contact {CONTACT_EMAIL} / <code>/feedback</code>.</p>
 """
 
 REFUND_HTML = f"""
-<h1>Refund Policy</h1>
-<p class="updated">{BOT_NAME}</p>
-<p>All purchases are digital — one-time unlocks, plus the optional monthly
-Go Premium plan. See our <a href="/pricing">Pricing</a> page for what's
-available.</p>
-
-<h2>Go Premium (monthly)</h2>
-<ul>
-<li>Cancel any time. Cancelling stops future renewals; Premium stays active
-until the end of the period you already paid for.</li>
-<li>Paystack (local checkout) payments are a single 30-day purchase and never renew
-on their own, so there is nothing to cancel.</li>
-<li>If Premium was paid for but never activated on your server, or doesn't
-work as described because of a fault on our end, contact us and we'll fix it
-or refund that payment.</li>
-<li>A period of Premium that was already active and working is generally not
-refundable, and we don't give partial refunds for unused days after
-cancelling.</li>
-</ul>
-
-<h2>How refunds work (one-time unlocks)</h2>
-<ul>
-<li>If a purchase hasn't been delivered/activated yet (e.g. still pending
-manual approval), you can request a full refund at any time before it's
-approved.</li>
-<li>If a purchase was delivered/activated but doesn't work as described
-due to a fault on our end, contact us and we'll fix it or refund it.</li>
-<li>Digital unlocks that have already been delivered and are working as
-described (e.g. a server-wide XP boost that already ran its full
-duration, or XP wallet credit that's already been spent/gifted) are
-generally not refundable, since the value has already been received —
-but reach out if something looks wrong and we'll look into it.</li>
-</ul>
-
-<h2>How to request one</h2>
-<p>Email {CONTACT_EMAIL} with your Discord user ID, the server ID (for
-server-wide purchases), and your payment reference. We aim to respond
-within a few business days.</p>
-
-<h2>Changes</h2>
-<p>This policy may be updated from time to time; continued use after a
-change means you accept the updated policy.</p>
+<h1>Refund Policy</h1><p class="updated">Last updated 5 December 2026 · {BOT_NAME}</p>
+<p>Purchases are digital. This policy applies to server Premium, personal subscriptions and one-time unlocks. See <a href="/pricing">Pricing</a> for current price, scope and duration. Mandatory consumer rights under applicable law are not waived.</p>
+<h2>Recurring subscriptions</h2><ul>
+<li>Cancel through the payment provider’s subscription controls before the next renewal to stop future charges; access generally remains through the paid period.</li>
+<li>If an entitlement was not delivered or is materially faulty due to an issue on our side, contact us. We will investigate and repair delivery or refund as appropriate.</li>
+<li>Unused time after cancellation of a correctly delivered and working subscription is generally not refunded, subject to mandatory law and provider rules.</li></ul>
+<h2>Yearly, lifetime and one-time digital purchases</h2><ul>
+<li>If payment succeeded but the entitlement was not delivered, contact us promptly so we can verify and activate it or refund as appropriate.</li>
+<li>If a purchase is duplicate, unauthorized, misdescribed or faulty, contact us for investigation and a remedy consistent with applicable law.</li>
+<li>Digital access/items delivered and functioning as described are generally not refundable once consumed or used. This does not restrict statutory consumer rights.</li></ul>
+<h2>How to request a refund</h2><p>Email {CONTACT_EMAIL} with your Discord user ID, server ID if relevant, payment provider and transaction/reference ID, date and product purchased. Do not send card numbers, passwords or security codes. We aim to respond within a few business days. The provider may separately require a request through its own support system.</p>
+<h2>Changes</h2><p>This policy may be updated; the effective date above indicates the latest revision. Changes do not remove rights that apply under mandatory law.</p>
 """
 
 
