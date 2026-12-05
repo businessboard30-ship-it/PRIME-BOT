@@ -86,7 +86,7 @@ def build_setup_view(guild: discord.Guild, cfg: dict, premium: bool, note: Optio
     box.add_item(discord.ui.TextDisplay(_config_text(guild, cfg, premium) + (f"\n-# {note}" if note else "")))
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.ActionRow(PickChannelSelect()))
-    box.add_item(discord.ui.ActionRow(ToggleButton(bool(cfg.get("enabled"))), StatsButton(), ResetButton()))
+    box.add_item(discord.ui.ActionRow(CreateChannelButton(), ToggleButton(bool(cfg.get("enabled"))), StatsButton(), ResetButton()))
     box.add_item(discord.ui.ActionRow(MathButton(premium), SavesButton(premium), MilestoneButton(premium)))
     view.add_item(box)
     return view
@@ -156,6 +156,38 @@ class PickChannelSelect(_Fixed, discord.ui.DynamicItem[discord.ui.ChannelSelect]
                 f"I need **View Channel, Send Messages, Add Reactions** and **Read Message History** in "
                 f"{channel.mention if channel else 'that channel'}. Fix its permissions or pick another one.", ephemeral=True)
         await _save(interaction, channel_id=channel.id)
+
+
+class CreateChannelButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^count:create$"):
+    """Makes a #counting channel (or reuses one with that name) and picks it, so no channel needs to exist first."""
+
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Create channel", emoji="➕", style=discord.ButtonStyle.primary,
+                                           custom_id="count:create"))
+
+    async def callback(self, interaction: discord.Interaction):
+        if not await _admin(interaction):
+            return
+        from discord_bot.auto_create import create_text_channel
+        guild = interaction.guild
+        await interaction.response.defer()
+        channel, err = await create_text_channel(
+            guild, "counting", "Count up together: one number each, never twice in a row. 🔢",
+            reason=f"Counting channel created from the setup panel by {interaction.user}")
+        if err or channel is None:
+            return await interaction.followup.send(err or "I couldn't create the channel.", ephemeral=True)
+        if not _can_play(channel, guild):
+            return await interaction.followup.send(
+                f"I made/found {channel.mention} but I need **View Channel, Send Messages, Add Reactions** and "
+                f"**Read Message History** there. Fix its permissions, then pick it.", ephemeral=True)
+        clone_id = _clone(interaction)
+        cfg = await store.set_config(guild.id, clone_id, channel_id=channel.id)
+        cog = _cog(interaction)
+        if cog is not None:
+            cfg = cog.apply_config(cfg)
+        premium = await _is_premium(guild.id, clone_id)
+        await interaction.edit_original_response(view=build_setup_view(
+            guild, cfg, premium, note=f"Created {channel.mention}. Tap Turn on to start counting."))
 
 
 class ToggleButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^count:toggle$"):
@@ -275,7 +307,7 @@ class MilestoneButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], templat
         await interaction.response.send_modal(_MilestoneModal(cfg))
 
 
-DYNAMIC_ITEMS = (PickChannelSelect, ToggleButton, StatsButton, ResetButton, MathButton, SavesButton, MilestoneButton)
+DYNAMIC_ITEMS = (PickChannelSelect, CreateChannelButton, ToggleButton, StatsButton, ResetButton, MathButton, SavesButton, MilestoneButton)
 
 
 # ── the cog ─────────────────────────────────────────────────────────────
