@@ -24,7 +24,7 @@ CONTACT_EMAIL = "maxwelldumenya5@outlook.com"
 # from the contact email pending confirmation; correct this if the exact
 # legal name/spelling is wrong.
 OPERATOR_NAME = "Maxwell Dumenya"
-OPERATOR_LOCATION = ""
+OPERATOR_LOCATION = "Ghana"
 
 # Pricing table below is generated from these — edit config.py's own
 # constants (WELCOME_CARD_PACK_FEE_USD, XP_SERVER_BOOST_TIERS, etc.), not the
@@ -82,57 +82,35 @@ def _page(title: str, body_html: str) -> bytes:
 
 TERMS_HTML = f"""
 <h1>Terms of Service</h1>
-<p class="updated">{BOT_NAME}</p>
-<p>{BOT_NAME} is operated by {OPERATOR_NAME}, an independent developer based in
-Contact: {CONTACT_EMAIL}.</p>
-<p>By adding or using {BOT_NAME} ("the bot") in a Discord server, or by
-installing it to your own account, you agree to these terms. These terms also
-apply to every bot run from the same service, including {BOT_NAME}'s
-white-label bots such as Welcome Bot, and the bot's website and dashboard.</p>
-
-<h2>Use of the bot</h2>
-<p>The bot provides Discord commands and features including moderation
-tools, an in-server economy, leveling, AI chat/image features, and optional
-paid premium roles or credits configured by individual server admins. You
-must comply with Discord's own Terms of Service and Community Guidelines
-while using it.</p>
-
-<h2>Paid features</h2>
-<p>Some features (premium roles, AI Store credits)
-involve real payment. See our <a href="/pricing">Pricing</a> page for a
-full list of paid features and current prices. Payments are processed by
-a third-party payment provider; see our <a href="/refund">Refund
-Policy</a> for how refunds work.</p>
-
-<h2>No warranty</h2>
-<p>The bot is provided "as is," without warranty of any kind. Features may
-change, be added, or be removed at any time. We are not liable for lost
-data, lost currency/credits, moderation actions taken by the bot on a
-server's behalf, or service interruptions.</p>
-
-<h2>Server owners</h2>
-<p>If you add the bot to a server, you are responsible for how its features
-(welcome messages, verification, join gate, leveling, automod and moderation)
-are configured there, and for following Discord's Terms and Community
-Guidelines and the rules that apply to you for your community.</p>
-
-<h2>Linked accounts</h2>
-<p>If you link an external account (e.g. a media server or Google Drive
-folder) to the bot, you are responsible for that account and can disconnect it
-at any time using the relevant command.</p>
-
-<h2>Termination</h2>
-<p>We may suspend or remove the bot's access to a server, or disable a
-user's access to specific features, for violations of these terms or
-Discord's own policies.</p>
-
-<h2>Changes</h2>
-<p>These terms may be updated from time to time. Continued use of the bot
-after a change means you accept the updated terms.</p>
-
+<p class="updated">Effective 5 December 2026 · {BOT_NAME}</p>
+<p>{BOT_NAME} is operated by {OPERATOR_NAME}, an independent developer. Contact: {CONTACT_EMAIL}.</p>
+<p>By inviting, installing, accessing or using the bot, website, dashboard or any bot instance operated through this service (including Welcome Bot and branded/clone instances), you agree to these Terms. If you do not agree, do not use the Service. The Privacy, Refund, Pricing and Data Deletion pages explain related matters.</p>
+<h2>Service</h2>
+<p>PRIME BOT provides Discord community/server tools including welcome and goodbye cards/messages, onboarding, verification, tickets, moderation and automod, anti-raid and quarantine tools, leveling and XP, economy and games, AI chat/images, music and utilities, directories/archives, clone services and optional paid upgrades. Features, limits and availability can vary by server, plan, provider or rollout; not every feature is continuously available.</p>
+<h2>Eligibility and platform rules</h2>
+<p>You must meet Discord's minimum age and eligibility requirements and any applicable local age requirement. You must comply with Discord's Terms of Service, Community Guidelines, applicable law and these Terms. You are responsible for activity performed through your account.</p>
+<h2>Acceptable use</h2>
+<ul><li>Do not use the Service for raids, spam, harassment, threats, scams, phishing, malware, moderation evasion or unlawful activity.</li><li>Do not exploit bugs, manipulate balances or purchases, bypass premium limits, abuse payment/reward systems, or attempt unauthorized access to the bot, dashboard, APIs, databases or other users' accounts.</li><li>Do not use verification, moderation, clone, AI, download or automation features to violate Discord rules, other services' terms, privacy rights, copyright or access restrictions.</li><li>Do not overload, disrupt, reverse engineer for abuse, or interfere with the Service or its infrastructure.</li></ul>
+<p>We may investigate suspected abuse and restrict, suspend or remove access when reasonably necessary to protect users, servers, providers or the Service. Where practical, we will provide a reason or support route.</p>
+<h2>Server owners and administrators</h2>
+<p>Server owners and people configuring features are responsible for their settings, permissions, notices and moderation decisions. Review requested Discord permissions before inviting the bot. Automated moderation, verification, anti-raid and join-gate decisions can be imperfect; maintain human oversight and an appeal route. You are responsible for the consequences of settings you enable.</p>
+<h2>AI, external services and content</h2>
+<p>AI output may be inaccurate, incomplete or unsuitable; verify it before relying on it. It is not professional advice or a substitute for human judgment. Prompts may be processed by providers described in the Privacy Policy. You must have rights and permission to submit content, images, links or files. Third-party services may have separate terms and availability.</p>
+<h2>Paid plans and billing</h2>
+<p>Free use is available; optional plans and digital unlocks are listed on Pricing. Prices are in USD, though checkout may show local currency, taxes or provider fees. Gumroad and Paystack process payments; we do not store full payment-card details.</p>
+<ul><li>Monthly Premium is USD $5.99 per server. Gumroad monthly checkout auto-renews until cancelled; Paystack is a 30-day payment and does not auto-renew.</li><li>Yearly Premium is USD $15 for 365 days, paid once and not automatically renewed; promotional terms appear at checkout.</li><li>Lifetime Premium is USD $99.99, a one-time entitlement for as long as the bot service operates—not a promise of perpetual service.</li><li>Dashboard plans and one-time add-ons have the price, duration and scope shown on Pricing. Entitlements apply to the account/server specified at checkout and are not transferable unless stated.</li></ul>
+<p>Digital entitlements are applied after payment confirmation. If delivery fails, contact support with transaction details. Refunds and statutory consumer rights are described in the Refund Policy; nothing here removes rights that cannot legally be waived. Do not submit fraudulent payment claims or seek duplicate entitlements.</p>
+<h2>Availability, changes and termination</h2>
+<p>The Service is provided as available. We do not promise uninterrupted operation, error-free features, a response time, permanent data retention or compatibility with every server/device. Maintenance, bugs, abuse, infrastructure failures, Discord changes and third-party outages may interrupt it. We may modify, retire or add features, limits, integrations and prices. Lifetime means no scheduled expiry while the Service operates, not a guarantee the service will exist forever.</p>
+<p>You may stop using the bot, remove it, disconnect linked services or cancel recurring plans through the relevant provider. We may suspend or terminate access for serious/repeated violations, security risks, legal requirements, payment fraud or operational necessity. Records may be retained where needed for security, accounting, disputes or legal obligations; see Privacy.</p>
+<h2>Disclaimer and liability</h2>
+<p>To the extent permitted by law, the Service is provided “as is” and “as available,” without warranties of merchantability, fitness for a particular purpose, non-infringement or uninterrupted availability. We are not responsible for server configuration choices, user content, third-party services, moderation decisions, or loss of virtual balances, XP, items or settings caused by bugs, resets, abuse, outages or changes. Nothing excludes liability that applicable law does not permit us to exclude, including mandatory consumer rights.</p>
+<h2>Privacy and data requests</h2>
+<p>Processing and retention are explained in the Privacy Policy. Use <code>/mydata</code> where available or follow the Data Deletion page to access or request deletion of data.</p>
+<h2>Changes and general terms</h2>
+<p>We may revise these Terms and update the effective date. Material changes will be communicated through the website or Service where reasonably practical. Continued use after revised Terms take effect means acceptance to the extent permitted by law. If a provision is unenforceable, the rest remains in effect. Mandatory law and consumer protections continue to apply.</p>
 <h2>Contact</h2>
-<p>Questions about these terms: {CONTACT_EMAIL}, or use the bot's
-/feedback command.</p>
+<p>Questions, complaints or account/payment issues: {CONTACT_EMAIL} or the bot's <code>/feedback</code> command. For refund requests, see the Refund Policy.</p>
 """
 
 PRIVACY_HTML = f"""
