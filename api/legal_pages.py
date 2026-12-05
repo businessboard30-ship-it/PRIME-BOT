@@ -151,7 +151,7 @@ PRICING_HTML = f"""
 <h2>Server Premium</h2><ul>
 <li>Monthly: ${PREMIUM_FEE_USD:g} per server. Gumroad subscription renews monthly until cancelled; Paystack is a one-time 30-day payment and does not auto-renew.</li>
 <li>Yearly: ${PREMIUM_YEARLY_FEE_USD:g} for {PREMIUM_YEARLY_DAYS} days, paid once and not auto-renewed.</li>
-<li>Lifetime: ${PREMIUM_LIFETIME_FEE_USD:g} once, valid for as long as the bot service operates—not a guarantee of perpetual service.</li>
+<li>Lifetime: ${PREMIUM_LIFETIME_FEE_USD:g} once, valid for as long as the bot service operates—not a guarantee of perpetual service.</li><li>Premium Plus: ${PREMIUM_PLUS_FEE_USD:g}/month or ${PREMIUM_PLUS_YEARLY_FEE_USD:g}/year (${PREMIUM_PLUS_YEARLY_DAYS} days), includes Premium plus ${PREMIUM_PLUS_REPLY_CAP} AI chat replies/person/day and ${PREMIUM_PLUS_SCAM_VISION_DAILY} AI Scam Shield image checks/server/day.</li>
 <li>Premium currently includes upgrades to giveaways, tickets, music, welcome-card options, AI daily usage, forms, bot branding and Anti-raid Pro. Availability can evolve; see the public Features page.</li></ul>
 <p>Start checkout with <code>/premium</code> in your Discord server and select Gumroad (global) or Paystack (local). The marketing site does not directly take payment.</p>
 <h2>Personal dashboard plans</h2><ul>
