@@ -140,7 +140,7 @@ def test_setup_panel_builds_for_free_and_premium_and_items_are_persistent():
         kids = list(view.walk_children())
         assert view.timeout is None and view.to_components() and len(kids) <= 40
         ids = {getattr(k, "custom_id", "") for k in kids}
-        assert {"count:channel", "count:toggle", "count:stats", "count:reset", "count:math", "count:saves",
+        assert {"count:channel", "count:create", "count:toggle", "count:stats", "count:reset", "count:math", "count:saves",
                 "count:milestone"} <= ids
     free_text = "\n".join(k.content for k in cc.build_setup_view(g, cfg, False).walk_children() if isinstance(k, discord.ui.TextDisplay))
     assert "Premium perks" in free_text and "Maths counting" in free_text
