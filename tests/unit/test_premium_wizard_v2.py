@@ -87,7 +87,7 @@ def test_registry_and_the_one_screen_pitch_never_disagree():
     in_pitch = {p.title for p in pp.perks() if p.in_pitch}
     assert in_pitch == pitch_titles, (in_pitch ^ pitch_titles)
     # ...and the perks that are Premium-gated in code but were never in the pitch are marked as such.
-    assert {p.key for p in pp.perks() if not p.in_pitch} == {"honeypot", "goodbye"}
+    assert {p.key for p in pp.perks() if not p.in_pitch} == {"honeypot", "goodbye", "xp_admin", "xp_events", "ai_bulk"}
 
 
 def test_numbers_are_read_live_not_retyped(monkeypatch):
@@ -465,3 +465,28 @@ def test_pitch_text_is_generated_fits_a_message_and_has_the_new_perks():
     for title in ("Cats", "Birthdays", "Anime Feed", "Verification Pro", "Server Level Card", "Notification Feeds", "Auto Bump" if False else "Welcome Cards"):
         assert f"**{title}**" in text, title
     assert "5x" not in text                       # the old hard-coded "5x daily limit (30/day)" is gone
+
+
+def test_perks_for_xp_tools_and_bulk_ai_are_listed_and_match_the_code_that_enforces_them():
+    """These three were already Premium-only in code but missing from the registry (so never advertised)."""
+    from pathlib import Path
+    from modules import ai_bulk
+    from modules import premium_perks as pp
+    by = {p.key: p for p in pp.perks()}
+    assert by["xp_admin"].free == "" and "/xp" in by["xp_admin"].blurb
+    assert by["xp_events"].free == "" and "/christmas" in by["xp_events"].blurb
+    # The numbers in the XP-event blurb are the real limits on /christmas xpevent.
+    src = Path("discord_bot/cogs/christmas.py").read_text()
+    assert "Range[float, 1.5, 5.0]" in src and "Range[int, 1, 168]" in src and "1.5x to 5x" in by["xp_events"].blurb and "7 days" in by["xp_events"].blurb
+    # Bulk caps are read from ai_bulk, never retyped.
+    free, prem = ai_bulk.caps_for(False), ai_bulk.caps_for(True)
+    b = by["ai_bulk"]
+    assert str(prem["create"]) in b.blurb and str(prem["delete_roles"]) in b.blurb
+    assert b.free == f"{free['create']} channels · {free['create_roles']} roles per request"
+    assert prem["create"] > free["create"] and prem["create_roles"] > free["create_roles"]
+    rows = {r[0]: r for r in pp.limit_rows()}                                       # and the compare table reads them live too
+    assert rows["AI bulk channels"][1:3] == (str(free["create"]), str(prem["create"]))
+    assert rows["AI bulk roles"][1:3] == (str(free["create_roles"]), str(prem["create_roles"]))
+    for p in pp.perks():                                   # one perk key, one emoji + title, no empty copy
+        assert p.title and p.blurb and p.emoji
+    assert len({p.key for p in pp.perks()}) == len(pp.perks())
