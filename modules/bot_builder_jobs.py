@@ -111,7 +111,7 @@ async def run_order(order: Dict, steps: Steps, store: Store, now: datetime) -> O
             if not repo:
                 raise RuntimeError("activation returned no repo_url")
             if await store.mark_active(oid, repo):
-                await steps.notify({**claimed, "repo_url": repo}, ACTIVATE)
+                await steps.notify({**claimed, **(result or {})}, ACTIVATE)   # result may carry a one-time database_url: DM it, never store it
         elif action in (LATE_ALERT, GIVE_UP_ALERT):
             if await store.stamp(oid, _STAMPS[action], now):
                 await steps.alert_staff(order, action)

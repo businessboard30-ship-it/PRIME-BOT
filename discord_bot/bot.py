@@ -428,6 +428,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.dthings_stats")
         await self.load_extension("discord_bot.cogs.rate_limit_alerts")
         await self.load_extension("discord_bot.cogs.payment_watch")
+        await self.load_extension("discord_bot.cogs.bot_builder_jobs")
         # Loaded on clones too now, not just the main bot: a clone can host
         # its own "Build Bot" wizard / /registerclone for sub-clones. Each
         # sub-clone still gets its own independent bot token supplied by
