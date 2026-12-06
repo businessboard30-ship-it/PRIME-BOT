@@ -291,18 +291,18 @@ def test_failed_post_gives_the_network_slot_back(monkeypatch):
     assert store.used == 0 and store.rows[1]["status"] == "failed"
 
 
-def test_approval_sends_to_review_not_to_the_channel(monkeypatch):
+def test_approval_is_gone_confessions_post_straight_away(monkeypatch):
     review = MagicMock(spec=discord.TextChannel)
     review.id = 6
     review.send = AsyncMock(return_value=SimpleNamespace(id=1))
-    cfg = {**CFG, "approval_on": True, "review_channel_id": 6}
+    cfg = {**CFG, "approval_on": True, "review_channel_id": 6}        # an old server that had approval on
     store = FakeStore(cfg)
     cog, inter, channel = _setup(monkeypatch, store)
     inter.guild.get_channel.side_effect = lambda cid: review if cid == 6 else channel
     run(cog.submit(inter, "this is my confession", False))
-    review.send.assert_awaited_once()
-    channel.send.assert_not_awaited()
-    assert store.rows[1]["status"] == "pending" and "review" in _said(inter)
+    channel.send.assert_awaited_once()
+    review.send.assert_not_awaited()
+    assert store.rows[1]["status"] == "posted" and "#1" in _said(inter)
 
 
 # ═════════════════ pictures + spawns ═════════════════
@@ -471,23 +471,13 @@ def test_a_failed_post_deletes_the_stored_picture_row(monkeypatch):
     assert store.rows[1]["status"] == "failed" and store.purged == [1] and not store.images
 
 
-def test_approval_keeps_pictures_in_storage_and_posts_them_after_approval(monkeypatch):
-    review = MagicMock(spec=discord.TextChannel)
-    review.id = 6
-    review.send = AsyncMock(return_value=SimpleNamespace(id=1))
+def test_a_picture_confession_posts_at_once_with_its_picture_even_if_approval_was_on(monkeypatch):
     store = PicStore({**CFG, "images_on": True, "approval_on": True, "review_channel_id": 6})
     cog, inter, channel = _setup(monkeypatch, store)
-    inter.guild.get_channel.side_effect = lambda cid: review if cid == 6 else channel
     _with_storage(cog)
     run(cog.submit(inter, "this is my confession", False, [_Att()]))
-    assert review.send.await_args.kwargs["files"] and store.images
-    channel.send.assert_not_awaited()
-
-    # approve: the picture is fetched back from storage and posted with the confession
-    cog.load_images = AsyncMock(return_value=[("confession_1_1.jpg", b"bytes")])
-    conf = store.rows[1]
-    run(cog.publish(conf, dict(store.cfg), False))
-    assert channel.send.await_args.kwargs["files"][0].filename == "confession_1_1.jpg"
+    assert store.images and channel.send.await_args.kwargs["files"]
+    assert store.rows[1]["status"] == "posted"
 
 
 def test_taking_a_confession_down_deletes_its_stored_pictures(monkeypatch):
@@ -550,3 +540,138 @@ def test_confess_modal_has_an_upload_box_only_when_allowed():
     assert len(cc.ConfessModal(False, 1).to_components()) == 2
     assert len(cc.ConfessModal(False, 0).to_components()) == 1            # pictures off
     assert len(cc.ConfessModal(True, 5).to_components()) == 1             # never on the network
+
+
+# ═════════════════ pull buttons + panel refresh ═════════════════
+
+def _items(view):
+    """Every button/select inside a Components V2 view, in order."""
+    out, stack = [], list(view.children)
+    while stack:
+        node = stack.pop(0)
+        if isinstance(node, discord.ui.ActionRow):
+            out.extend(node.children)
+        elif hasattr(node, "children"):
+            stack = list(node.children) + stack
+    return out
+
+
+class PullStore(PicStore):
+    def __init__(self, cfg, **kw):
+        super().__init__(cfg, **kw)
+        self.pulls, self.due_panels = [], []
+
+    async def pick_pull(self, g, c=None, scope="server", exclude_ids=()):
+        self.pulls.append((scope, list(exclude_ids)))
+        pool = getattr(self, "pool", {}).get(scope)
+        return pool
+
+    async def panels_to_refresh(self, c, version, limit=30): return list(self.due_panels)
+
+
+NET = {"guild_id": 1, "enabled": True, "channel_id": 5, "network_in": True, "network_out": True}
+
+
+def _pull_inter(inter):
+    inter.user = SimpleNamespace(id=77)
+    return inter
+
+
+def test_panel_has_the_pull_buttons():
+    def ids(cfg):
+        return [_custom_id(i) for i in _items(cc.panel_view(cfg, False))]
+    assert "conf:pull" in ids({"guild_id": 1, "enabled": True, "channel_id": 5})
+    assert "conf:pullnet" not in ids({"guild_id": 1, "enabled": True, "channel_id": 5})
+    full = ids({**NET, "alert_role_id": 9})
+    assert "conf:pull" in full and "conf:pullnet" in full and len(full) <= 5     # one action row holds 5
+
+
+def test_setup_no_longer_offers_approval_or_a_review_picker():
+    ids = [_custom_id(i) for i in _items(cc.setup_view(_guild(), {**CFG, "approval_on": True}, False))]
+    assert "conf:s:approval" not in ids and "conf:s:review" not in ids
+
+
+def test_pull_posts_a_random_archive_confession_with_buttons(monkeypatch):
+    store = PullStore({**CFG})
+    store.pool = {"server": {"id": 4, "number": 9, "content": "an old secret", "guild_id": 1}}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(return_value=[("confession_4_1.jpg", b"x")])
+    run(cog.pull(_pull_inter(inter), "server"))
+    kw = channel.send.await_args.kwargs
+    assert kw["files"][0].filename == "confession_4_1.jpg"
+    assert store.posts and store.posts[-1][3] == 99 and "#9" in _said(inter)
+    # the same server doesn't get the same confession again right away
+    inter.user = SimpleNamespace(id=78)
+    cog._pull_at.clear()
+    run(cog.pull(inter, "server"))
+    assert store.pulls[-1][1] == [4]
+
+
+def test_pull_from_network_needs_receive_on_and_never_loads_pictures(monkeypatch):
+    store = PullStore({**CFG, "network_in": False})
+    cog, inter, channel = _setup(monkeypatch, store)
+    run(cog.pull(_pull_inter(inter), "network"))
+    channel.send.assert_not_awaited()
+    assert "Receive" in _said(inter)
+
+    store = PullStore({**CFG, "network_in": True})
+    store.pool = {"network": {"id": 8, "number": 3, "content": "from far away", "guild_id": 2}}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(side_effect=AssertionError("network confessions carry no pictures"))
+    run(cog.pull(_pull_inter(inter), "network"))
+    channel.send.assert_awaited_once()
+    assert store.pulls[0][0] == "network"
+
+
+def test_pull_has_a_cooldown_and_says_so_when_there_is_nothing_to_pull(monkeypatch):
+    store = PullStore({**CFG})
+    store.pool = {"server": {"id": 4, "number": 9, "content": "an old secret", "guild_id": 1}}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(return_value=[])
+    run(cog.pull(_pull_inter(inter), "server"))
+    run(cog.pull(inter, "server"))
+    assert channel.send.await_count == 1 and "⏳" in _said(inter)
+
+    cog, inter, channel = _setup(monkeypatch, PullStore({**CFG}))
+    run(cog.pull(_pull_inter(inter), "server"))
+    channel.send.assert_not_awaited()
+    assert "no confessions" in _said(inter)
+
+
+def test_refresh_panel_edits_the_posted_panel_in_place(monkeypatch):
+    store = PullStore({**NET, "panel_message_id": 321})
+    cog, inter, channel = _setup(monkeypatch, store)
+    old = MagicMock()
+    old.edit = AsyncMock()
+    old.delete = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=old)
+    assert run(cog.refresh_panel(channel.guild)) is True
+    old.edit.assert_awaited_once()
+    old.delete.assert_not_awaited()
+    channel.send.assert_not_awaited()                                  # edited, not reposted
+    assert store.saved["panel_ver"] == cf.PANEL_VERSION
+
+
+def test_refresh_panel_posts_a_new_one_only_when_the_old_is_gone(monkeypatch):
+    store = PullStore({**NET, "panel_message_id": 321})
+    cog, inter, channel = _setup(monkeypatch, store)
+    channel.fetch_message = AsyncMock(side_effect=discord.NotFound(MagicMock(status=404), "gone"))
+    assert run(cog.refresh_panel(channel.guild)) is True
+    channel.send.assert_awaited_once()
+    assert store.saved["panel_message_id"] == 99
+
+
+def test_panel_pass_updates_old_panels_and_does_not_retry_forever(monkeypatch):
+    store = PullStore({**NET, "panel_message_id": 321})
+    store.due_panels = [dict(store.cfg)]
+    cog, inter, channel = _setup(monkeypatch, store)
+    monkeypatch.setattr(cc.asyncio, "sleep", AsyncMock())
+    old = MagicMock()
+    old.edit = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=old)
+    assert run(cog.panel_pass()) == 1
+    # unreachable channel: counted as handled so it is not retried every pass
+    store.saved.clear()
+    channel.fetch_message = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    assert run(cog.panel_pass()) == 0
+    assert store.saved["panel_ver"] == cf.PANEL_VERSION
