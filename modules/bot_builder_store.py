@@ -48,6 +48,11 @@ async def ensure_tables() -> None:
         # What we asked the gateway to charge (set by us at checkout, never taken from the buyer). The webhook must match it exactly.
         await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS charge_amount_minor BIGINT")
         await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS charge_currency TEXT")
+        # The secure page keeps only these: the application id and name Discord reported, and where to send the repo.
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS application_id BIGINT")
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS bot_name TEXT")
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS github_username TEXT")
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS secure_attempts INTEGER NOT NULL DEFAULT 0")
         await conn.execute("CREATE INDEX IF NOT EXISTS bot_builds_owner_idx ON bot_builds (owner_user_id, created_at DESC)")
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS bot_builds_payment_uq ON bot_builds (provider, provider_ref)

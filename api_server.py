@@ -167,6 +167,7 @@ ROUTES = {
     "/api/editorial": "api.editorial",
     "/api/public_clones": "api.public_clones",
     "/api/verify_captcha": "api.verify_captcha",
+    "/api/bot_builder_secure": "api.bot_builder_secure",
     "/api/dash": "api.dash",
     # Discord app-verification requires real, permanently reachable ToS/
     # Privacy URLs — these were written in api/legal_pages.py but never

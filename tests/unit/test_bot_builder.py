@@ -164,8 +164,11 @@ def test_picker_offers_every_function_allows_three_and_preselects_saved_picks():
     assert [o.value for o in sel.options] == list(bb.FUNCTIONS)
     assert sel.min_values == 1 and sel.max_values == 3
     assert {o.value for o in sel.options if o.default} == {"music", "tickets"}
-    locked = [i for i in _items(vb.builder_view(None, [])) if isinstance(i, discord.ui.Button)]
-    assert locked and all(b.disabled for b in locked)               # checkout isn't live yet
+    def go(picks):
+        return [i for i in _items(vb.builder_view(None, picks)) if isinstance(getattr(i, "item", i), discord.ui.Button)
+                and getattr(getattr(i, "item", i), "custom_id", "").startswith("bb:go:")]
+    assert go([]) and all(b.item.disabled for b in go([]))           # nothing picked: Continue is locked
+    assert go(["music"]) and not any(b.item.disabled for b in go(["music"]))
 
 
 def _inter(user_id=42, values=("music",)):
