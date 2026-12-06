@@ -6,10 +6,11 @@ Confessions: anonymous posts in a channel, optionally shared with other servers.
 ONE slash command, /confess. It opens a small hub (confess, send to the network, staff setup). Everything else is buttons
 on persistent Components V2 messages, so nothing times out and nothing needs another command:
 
-  * a panel in the confession channel (Confess, Send to network, Alerts role toggle)
+  * a panel in the confession channel (Confess, Send to network, Pull one, Pull from network, Alerts role toggle);
+    posted panels are edited in place when the buttons change, never reposted
   * under every confession: Reply (anonymous, in a thread), Report, Delete (the author or staff)
-  * a setup panel (channel, review channel, on/off, auto-create channel and roles, approval, network, premium extras)
-  * a staff review queue (Approve / Reject) when approval is on, and moderation by confession NUMBER, which never
+  * a setup panel (channel, on/off, auto-create channel and roles, network, premium extras). No approval: it posts at once
+  * moderation by confession NUMBER (old pending review items can still be decided), which never
     reveals who wrote it: remove, ban, unban
 
 Entry points to the setup (all open the same panel): /confess hub, the join DM (page 1 and More features), the server
@@ -64,6 +65,8 @@ SPAWN_PER_PASS = 20
 SPAWN_NOW_COOLDOWN = 60
 NUDGE_PASS_HOURS = 6
 _NONE = discord.AllowedMentions.none()
+PANEL_FIELDS = frozenset({"network_in", "network_out", "images_on", "title", "color", "alert_role_id", "enabled", "channel_id"})
+PANEL_PASS_MINUTES = 15
 _POST_PERMS = ("view_channel", "send_messages", "read_message_history")
 
 
@@ -116,12 +119,17 @@ def _gallery(names) -> Optional[discord.ui.MediaGallery]:
 
 
 def post_view(cfg: dict, premium: bool, conf_id: int, number: int, content: str, network: bool,
-              image_names=(), spawn: bool = False) -> discord.ui.LayoutView:
+              image_names=(), spawn: bool = False, pull: Optional[str] = None) -> discord.ui.LayoutView:
     title, color = _look(cfg, premium)
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=color)
-    box.add_item(discord.ui.TextDisplay(cf.spawn_text(number, content, title) if spawn
-                                        else cf.post_text(number, content, title, network)))
+    if pull:
+        text = cf.pull_text(number, content, title, pull == "network")
+    elif spawn:
+        text = cf.spawn_text(number, content, title)
+    else:
+        text = cf.post_text(number, content, title, network)
+    box.add_item(discord.ui.TextDisplay(text))
     gallery = _gallery(image_names)
     if gallery is not None:
         box.add_item(gallery)
@@ -162,6 +170,8 @@ def panel_view(cfg: dict, premium: bool) -> discord.ui.LayoutView:
     lines = [f"## 💬 {title}s",
              "Share something anonymously. Nobody in the server sees who wrote it, and staff can't see it either.",
              "-# The bot keeps a private record only so staff can block abuse. Be kind: no threats, doxxing or hate."]
+    lines.insert(2, "🎲 Tap **Pull one** to read a random confession from this server's archive"
+                    + (", or **Pull from network** for one from another server." if cfg.get("network_in") else "."))
     if cfg.get("network_out"):
         lines.insert(2, "🌐 You can also send one to the **confession network** (other servers will see it).")
     if cfg.get("images_on", True):
@@ -171,6 +181,9 @@ def panel_view(cfg: dict, premium: bool) -> discord.ui.LayoutView:
     row: List[discord.ui.Item] = [SubmitButton()]
     if cfg.get("network_out"):
         row.append(NetworkSubmitButton())
+    row.append(PullButton())
+    if cfg.get("network_in"):
+        row.append(PullNetworkButton())
     if cfg.get("alert_role_id"):
         row.append(AlertsButton())
     box.add_item(discord.ui.ActionRow(*row))
@@ -205,17 +218,16 @@ def hub_view(cfg: dict, premium: bool, can_setup: bool) -> discord.ui.LayoutView
 
 def _setup_text(guild: discord.Guild, cfg: dict, premium: bool) -> str:
     ch = guild.get_channel(cfg["channel_id"]) if cfg.get("channel_id") else None
-    rv = guild.get_channel(cfg["review_channel_id"]) if cfg.get("review_channel_id") else None
     mod = guild.get_role(cfg["mod_role_id"]) if cfg.get("mod_role_id") else None
     alert = guild.get_role(cfg["alert_role_id"]) if cfg.get("alert_role_id") else None
     on = bool(cfg.get("enabled") and ch)
     lines = [
         "## 💬 Confession setup",
-        "Members confess anonymously in a channel. Tap **Create channel** to let me make everything for you.",
+        "Members confess anonymously in a channel and it posts straight away, no approval needed. "
+        "Tap **Create channel** to let me make everything for you.",
         "",
         f"**Status:** {'✅ On' if on else '⏸️ Off (pick or create a channel, then turn on)'}",
         f"**Channel:** {ch.mention if ch else 'not set'}",
-        f"**Review channel:** {rv.mention if rv else 'not set'} · **Approval:** {_flag(bool(cfg.get('approval_on')))}",
         f"**Roles:** {mod.mention if mod else 'no mod role'} · {alert.mention if alert else 'no alerts role'}",
         f"**🌐 Network:** receive {_flag(bool(cfg.get('network_in')))} · send {_flag(bool(cfg.get('network_out')))}"
         f" ({cf.FREE_NETWORK_DAILY} a day per person{', no limit with Premium' if not premium else ', no limit: Premium'})",
@@ -245,11 +257,10 @@ def setup_view(guild: discord.Guild, cfg: dict, premium: bool, note: Optional[st
     box.add_item(discord.ui.TextDisplay(_setup_text(guild, cfg, premium) + (f"\n-# {note}" if note else "")))
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.ActionRow(ChannelSelect()))
-    box.add_item(discord.ui.ActionRow(ReviewChannelSelect()))
     box.add_item(discord.ui.ActionRow(
         ToggleButton(bool(cfg.get("enabled"))), CreateChannelButton(), CreateRolesButton(), PostPanelButton()))
     box.add_item(discord.ui.ActionRow(
-        ApprovalButton(bool(cfg.get("approval_on"))), NetInButton(bool(cfg.get("network_in"))),
+        NetInButton(bool(cfg.get("network_in"))),
         NetOutButton(bool(cfg.get("network_out"))), ImagesButton(bool(cfg.get("images_on", True))),
         SpawnButton(bool(cfg.get("spawn_on")))))
     box.add_item(discord.ui.ActionRow(
@@ -293,8 +304,8 @@ def nudge_view(bot_name: str, guild_id: int) -> discord.ui.LayoutView:
     box = discord.ui.Container(accent_colour=discord.Color.from_rgb(179, 136, 255))
     box.add_item(discord.ui.TextDisplay(
         "## 💬 Anonymous confessions aren't set up yet\n"
-        f"{bot_name} can run a confession channel where members post anonymously, with a staff review queue, "
-        "anonymous replies and an optional network that shares confessions between servers.\n"
+        f"{bot_name} can run a confession channel where members post anonymously, with anonymous replies, "
+        "pulling random confessions and an optional network that shares confessions between servers.\n"
         "Tap **Set up confessions** and let me create the channel and roles for you in one tap.\n"
         "-# Only people with **Manage Server** can use the button. This reminder is sent once and never again."))
     box.add_item(discord.ui.Separator())
@@ -330,6 +341,10 @@ async def _redraw(interaction: discord.Interaction, note: Optional[str] = None, 
         await interaction.edit_original_response(view=view)
     else:
         await interaction.response.edit_message(view=view)
+    if PANEL_FIELDS & set(fields) and cfg.get("enabled") and cfg.get("channel_id"):
+        cog = _cog(interaction)
+        if cog is not None:
+            cog._spawn(cog.refresh_panel(guild, cfg))                  # the posted panel follows the settings
 
 
 # -- public: confess, network, alerts ---------------------------------------------------------------
@@ -359,6 +374,30 @@ class NetworkSubmitButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], tem
         if interaction.guild is None:
             return await _say(interaction, "Use this inside a server.")
         await interaction.response.send_modal(ConfessModal(network=True))
+
+
+class PullButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:pull$"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Pull one", emoji="🎲", style=discord.ButtonStyle.secondary,
+                                           custom_id="conf:pull"))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog = _cog(interaction)
+        if cog is None:
+            return await _say(interaction, "Confessions aren't available right now.")
+        await cog.pull(interaction, "server")
+
+
+class PullNetworkButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:pullnet$"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Pull from network", emoji="🌐", style=discord.ButtonStyle.secondary,
+                                           custom_id="conf:pullnet"))
+
+    async def callback(self, interaction: discord.Interaction):
+        cog = _cog(interaction)
+        if cog is None:
+            return await _say(interaction, "Confessions aren't available right now.")
+        await cog.pull(interaction, "network")
 
 
 class AlertsButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:alerts$"):
@@ -522,7 +561,7 @@ class ReviewChannelSelect(_Fixed, discord.ui.DynamicItem[discord.ui.ChannelSelec
         problem = _ok_channel(channel, interaction.guild)
         if problem:
             return await _say(interaction, problem)
-        await _redraw(interaction, review_channel_id=channel.id)
+        await _redraw(interaction, review_channel_id=channel.id)      # old setup panels only: used for report alerts
 
 
 class ToggleButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:toggle$"):
@@ -621,14 +660,7 @@ class ApprovalButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template
     async def callback(self, interaction: discord.Interaction):
         if not await _admin(interaction):
             return
-        cfg = await store.get_config(interaction.guild.id, _clone(interaction))
-        turning_on = not cfg.get("approval_on")
-        if turning_on:
-            rv = interaction.guild.get_channel(cfg["review_channel_id"]) if cfg.get("review_channel_id") else None
-            if rv is None:
-                return await _say(interaction, "Pick a review channel first (or tap **Create channel**), "
-                                               "so there's somewhere for staff to approve confessions.")
-        await _redraw(interaction, approval_on=turning_on)
+        await _say(interaction, "Confessions no longer need approval: they post straight away.")
 
 
 class NetInButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:netin$"):
@@ -659,9 +691,6 @@ class NetOutButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r
         turning_on = not cfg.get("network_out")
         await _redraw(interaction, note=f"Members get {cf.FREE_NETWORK_DAILY} network confessions a day each." if turning_on else None,
                       network_out=turning_on)
-        cog = _cog(interaction)
-        if cog is not None and cfg.get("enabled"):
-            await cog.ensure_panel(interaction.guild, _clone(interaction), refresh=True)
 
 
 class ImagesButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"^conf:s:images$"):
@@ -838,7 +867,7 @@ class ModUnbanButton(_ModButton, discord.ui.DynamicItem[discord.ui.Button], temp
 
 
 DYNAMIC_ITEMS = (
-    SubmitButton, NetworkSubmitButton, AlertsButton, OpenSetupButton, NudgeButton, ReplyButton, ReportButton,
+    SubmitButton, NetworkSubmitButton, PullButton, PullNetworkButton, AlertsButton, OpenSetupButton, NudgeButton, ReplyButton, ReportButton,
     DeleteButton, ApproveButton, RejectButton, ChannelSelect, ReviewChannelSelect, ToggleButton, CreateChannelButton,
     CreateRolesButton, PostPanelButton, ApprovalButton, NetInButton, NetOutButton, LookButton, ThreadsButton,
     PingButton, ModerateButton, ModRemoveButton, ModBanButton, ModUnbanButton, ImagesButton, SpawnButton,
@@ -1006,7 +1035,7 @@ async def create_channels(guild: discord.Guild, cfg: dict, user):
             if mod is not None:
                 overwrites[mod] = discord.PermissionOverwrite(view_channel=True, read_message_history=True)
             review = await guild.create_text_channel(
-                REVIEW_NAME, topic="Staff only: approve or reject confessions.", overwrites=overwrites,
+                REVIEW_NAME, topic="Staff only: alerts when a confession is hidden after reports.", overwrites=overwrites,
                 reason=f"Confessions set up by {user}")
             notes.append(f"Created {review.mention} (staff only).")
         fields["review_channel_id"] = review.id
@@ -1026,6 +1055,8 @@ class ConfessionCog(GuildOnlyCog):
         self._premium_until: Dict[int, tuple] = {}
         self._tasks: set = set()
         self._spawn_now_at: Dict[int, float] = {}
+        self._pull_at: Dict[tuple, float] = {}                 # (guild, user) / (guild, 0) -> monotonic time of last pull
+        self._recent_pulls: Dict[int, list] = {}               # guild -> ids pulled lately
 
     @property
     def clone_id(self):
@@ -1034,10 +1065,12 @@ class ConfessionCog(GuildOnlyCog):
     async def cog_load(self):
         self.nudge_loop.start()
         self.spawn_loop.start()
+        self.panel_loop.start()
 
     async def cog_unload(self):
         self.nudge_loop.cancel()
         self.spawn_loop.cancel()
+        self.panel_loop.cancel()
 
     # -- the one command
 
@@ -1096,8 +1129,109 @@ class ConfessionCog(GuildOnlyCog):
             msg = await channel.send(view=panel_view(cfg, premium), allowed_mentions=_NONE)
         except (discord.Forbidden, discord.HTTPException):
             return False
-        await store.set_config(guild.id, clone_id, panel_message_id=msg.id)
+        await store.set_config(guild.id, clone_id, panel_message_id=msg.id, panel_ver=cf.PANEL_VERSION)
         return True
+
+    async def refresh_panel(self, guild: discord.Guild, cfg: Optional[dict] = None) -> bool:
+        """Edits the posted panel in place so it shows the current buttons (no delete, no repost). If the panel message
+        is gone it posts a fresh one. Returns whether the channel now has an up-to-date panel."""
+        cfg = cfg or await store.get_config(guild.id, self.clone_id)
+        channel = guild.get_channel(cfg["channel_id"]) if cfg.get("channel_id") else None
+        if not cfg.get("enabled") or channel is None or _ok_channel(channel, guild):
+            return False
+        premium = await self.premium(guild.id)
+        old_id = cfg.get("panel_message_id")
+        if old_id:
+            try:
+                msg = await channel.fetch_message(int(old_id))
+                await msg.edit(view=panel_view(cfg, premium), allowed_mentions=_NONE)
+                await store.set_config(guild.id, self.clone_id, panel_ver=cf.PANEL_VERSION)
+                return True
+            except discord.NotFound:
+                pass
+            except (discord.Forbidden, discord.HTTPException):
+                return False
+        if await self.ensure_panel(guild, self.clone_id):
+            await store.set_config(guild.id, self.clone_id, panel_ver=cf.PANEL_VERSION)
+            return True
+        return False
+
+    @tasks.loop(minutes=PANEL_PASS_MINUTES)
+    async def panel_loop(self):
+        try:
+            await self.panel_pass()
+        except Exception:
+            logger.exception("[confessions] panel refresh pass failed")
+
+    @panel_loop.before_loop
+    async def _before_panel(self):
+        await self.bot.wait_until_ready()
+
+    async def panel_pass(self) -> int:
+        """Brings every posted panel up to the current version (new buttons appear on panels that were posted before)."""
+        done = 0
+        for cfg in await store.panels_to_refresh(self.clone_id, cf.PANEL_VERSION):
+            guild = self.bot.get_guild(cfg["guild_id"])
+            if guild is None:
+                continue
+            try:
+                if await self.refresh_panel(guild, cfg):
+                    done += 1
+                else:                                   # can't reach it now: stop retrying this version for this server
+                    await store.set_config(guild.id, self.clone_id, panel_ver=cf.PANEL_VERSION)
+            except Exception:
+                logger.exception("[confessions] couldn't refresh the panel in guild %s", guild.id)
+            await asyncio.sleep(1)
+        return done
+
+    # -- pulling a confession (a member asks for one: from this server's archive or from the network)
+
+    async def pull(self, interaction: discord.Interaction, scope: str) -> None:
+        guild, user = interaction.guild, interaction.user
+        if guild is None:
+            return await _say(interaction, "Use this inside a server.")
+        await interaction.response.defer(ephemeral=True)
+        cfg = await store.get_config(guild.id, self.clone_id)
+        channel = guild.get_channel(cfg["channel_id"]) if cfg.get("channel_id") else None
+        if not cfg.get("enabled") or channel is None:
+            return await interaction.followup.send("Confessions aren't turned on in this server.", ephemeral=True)
+        if scope == "network" and not cfg.get("network_in"):
+            return await interaction.followup.send(
+                "This server doesn't receive confessions from other servers. An admin can turn on **Receive** in the setup.",
+                ephemeral=True)
+        if _ok_channel(channel, guild):
+            return await interaction.followup.send("I can't post in the confession channel right now. Tell the staff.",
+                                                   ephemeral=True)
+        now = time.monotonic()
+        if now - self._pull_at.get((guild.id, 0), -1e9) < cf.PULL_GUILD_COOLDOWN_SECONDS:
+            return await interaction.followup.send("⏳ Someone just pulled one. Try again in a few seconds.", ephemeral=True)
+        wait = cf.cooldown_left(self._pull_at.get((guild.id, user.id)), now, cf.PULL_COOLDOWN_SECONDS)
+        if wait:
+            return await interaction.followup.send(f"⏳ Try again in {wait}s.", ephemeral=True)
+        recent = self._recent_pulls.setdefault(guild.id, [])
+        conf = await store.pick_pull(guild.id, self.clone_id, scope, exclude_ids=recent)
+        if conf is None and recent:                      # everything was pulled lately: start over
+            recent.clear()
+            conf = await store.pick_pull(guild.id, self.clone_id, scope)
+        if conf is None:
+            return await interaction.followup.send(
+                "There are no confessions on the network yet." if scope == "network" else
+                "There are no confessions in this server's archive yet. Be the first!", ephemeral=True)
+        premium = await self.premium(guild.id)
+        images = [] if scope == "network" else await self.load_images(conf)
+        view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], scope == "network",
+                         image_names=[n for n, _ in images], pull=scope)
+        try:
+            msg = await channel.send(view=view, files=self._discord_files(images), allowed_mentions=_NONE)
+        except (discord.Forbidden, discord.HTTPException):
+            return await interaction.followup.send("I couldn't post it. Try again later.", ephemeral=True)
+        await store.add_post(conf["id"], guild.id, channel.id, msg.id, kind="pull")
+        self._pull_at[(guild.id, 0)] = self._pull_at[(guild.id, user.id)] = now
+        recent.append(conf["id"])
+        del recent[:-cf.PULL_MEMORY]
+        if len(self._pull_at) > 5000:
+            self._pull_at.clear()
+        await interaction.followup.send(f"🎲 Pulled confession **#{conf['number']}** in {channel.mention}.", ephemeral=True)
 
     # -- submitting
 
@@ -1123,11 +1257,6 @@ class ConfessionCog(GuildOnlyCog):
         text = cf.scrub(text, network)
         premium = await self.premium(guild.id)
 
-        approval = bool(cfg.get("approval_on"))
-        review = guild.get_channel(cfg["review_channel_id"]) if cfg.get("review_channel_id") else None
-        if approval and _ok_channel(review, guild):      # the queue is broken: refuse rather than skip staff review
-            return await interaction.followup.send(
-                "Confessions need approval but I can't reach the review channel. Tell the staff.", ephemeral=True)
         if _ok_channel(channel, guild):
             return await interaction.followup.send(
                 "I can't post in the confession channel right now. Tell the staff.", ephemeral=True)
@@ -1165,7 +1294,7 @@ class ConfessionCog(GuildOnlyCog):
 
         number = await store.next_number(guild.id, self.clone_id)
         conf_id = await store.add_confession(guild.id, self.clone_id, number, user.id, text, network,
-                                             "pending" if approval else "posted")
+                                             "posted")
         conf = await store.get_confession(conf_id)
         files: List[tuple] = []                     # (file name, bytes) of this confession's pictures
         if pictures:
@@ -1177,22 +1306,6 @@ class ConfessionCog(GuildOnlyCog):
                 await store.set_status(conf_id, "failed")
                 return await interaction.followup.send(
                     "I couldn't save your picture. Try again later, or send it without one.", ephemeral=True)
-        if approval:
-            try:
-                msg = await review.send(view=review_view(conf, image_names=[n for n, _ in files]),
-                                        files=self._discord_files(files), allowed_mentions=_NONE)
-                await store.add_post(conf_id, guild.id, review.id, msg.id, kind="review")
-            except (discord.Forbidden, discord.HTTPException):
-                await store.set_status(conf_id, "failed")
-                await self.purge_images(conf_id)
-                if network:
-                    await store.release_network_slot(user.id, day)
-                return await interaction.followup.send("I couldn't reach the review channel. Try again later.", ephemeral=True)
-            self._stamp(guild.id, user.id)
-            return await interaction.followup.send(
-                f"📝 Your confession (#{number}) was sent to the staff for review. It will be posted once approved.",
-                ephemeral=True)
-
         posted = await self.publish(conf, cfg, premium, images=files)
         if not posted:
             await store.set_status(conf_id, "failed")
