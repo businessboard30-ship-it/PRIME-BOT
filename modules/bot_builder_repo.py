@@ -154,7 +154,7 @@ def entry_point(cogs: List[str]) -> str:
     loads = "\n".join(f'        await bot.load_extension("discord_bot.cogs.{c}")' for c in cogs)
     return (
         '"""Entry point of your bot. Set DISCORD_TOKEN, DATABASE_URL and LICENSE_KEY in your host\'s environment variables."""\n'
-        "import asyncio\nimport os\n\nimport discord\nfrom discord.ext import commands\n\n\n"
+        "import asyncio\nimport os\n\nos.environ[\"BUILT_BOT\"] = \"1\"  # every feature in this bot counts as Premium\n\nimport discord\nfrom discord.ext import commands\n\n\n"
         "async def main():\n"
         "    token = os.environ[\"DISCORD_TOKEN\"]\n"
         "    bot = commands.Bot(command_prefix=commands.when_mentioned, intents=discord.Intents.all())\n"

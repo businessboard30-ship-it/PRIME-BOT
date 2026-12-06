@@ -9251,6 +9251,10 @@ class Database:
         """True until config.PREMIUM_GRACE_DAYS after expires_at."""
         if not guild_id:
             return False
+        import config as _cfg
+        if getattr(_cfg, "BUILT_BOT", False):
+            # A bot made by "Build your own bot" only ships the functions the owner paid for, so every feature in it counts as Premium.
+            return True
         from config import PREMIUM_GRACE_DAYS
         try:
             row = await self.get_guild_premium(guild_id, clone_id)
