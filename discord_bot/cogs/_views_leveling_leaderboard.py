@@ -205,7 +205,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
     # the bottom of the function — it doesn't depend on anything else
     # computed here, so there's no reason for it to sit at the end of a
     # sequential chain of DB round-trips.
-    premium_task = asyncio.create_task(db.is_guild_premium_active(guild.id, clone_id))
     # The server's own branding (accent colour, what they call "level"); {} when none, never raises.
     from modules import guild_brand
     _brand = await guild_brand.get(guild.id, clone_id)
@@ -225,7 +224,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         rows, total = await db.get_global_xp_leaderboard_page(limit=PAGE_SIZE, offset=raw_offset)
 
     if not total:
-        premium_task.cancel()
         return None
 
     total_pages = max(1, math.ceil(total / PAGE_SIZE))
@@ -433,11 +431,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
             container.add_item(link_row)
 
         container.add_item(discord.ui.Separator())
-        try:
-            is_prem = await premium_task
-        except Exception:
-            logger.warning("swallowed exception in build_leaderboard_view._assemble", exc_info=True)
-            is_prem = False
         # XP controls (Boost XP, level-up pings, Clans, server boost) live in one tabbed wizard behind the "XP & Clans"
         # button. "My card" and "Gift" sit next to it; Gift is a Premium feature, so on other servers it opens the pay options.
         boost_row = discord.ui.ActionRow()
@@ -447,20 +440,6 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         boost_row.add_item(LeaderboardGiftButton(guild.id, clone_id))   # non-premium servers: tapping it opens the Premium pay options
         container.add_item(boost_row)
 
-        # Go Premium footer — only show if guild isn't already premium.
-        # premium_task was kicked off at the very top of this function, so by
-        # the time we get here (after several DB round-trips + a gateway
-        # query_members call) it's almost certainly already resolved — this
-        # just collects the result instead of firing a brand-new query and
-        # waiting on it cold.
-        if not is_prem:
-            import config as _config
-            prem_row = discord.ui.ActionRow()
-            prem_row.add_item(_LeaderboardGoPremiumButton(guild.id, clone_id))
-            container.add_item(discord.ui.TextDisplay(          # no separator here: the page is at Discord's 40-component ceiling
-                f"-# 💎 **Go Premium** — ${_config.PREMIUM_FEE_USD:g}/month unlocks every feature for this server."
-            ))
-            container.add_item(prem_row)
 
         view.add_item(container)
         return view
@@ -873,31 +852,7 @@ class ClanPickSelect(discord.ui.Select):
         )
 
 
-class _LeaderboardGoPremiumButton(discord.ui.DynamicItem[discord.ui.Button],
-                                   template=r"^lvllb_goprem:(\d+):(-|\d+)$"):
-    def __init__(self, guild_id: int, clone_id):
-        self.guild_id = guild_id
-        self.clone_id = clone_id
-        import config as _config
-        super().__init__(discord.ui.Button(
-            label=f"Go Premium 💎 — ${_config.PREMIUM_FEE_USD:g}/month",
-            style=discord.ButtonStyle.primary,
-            custom_id=f"lvllb_goprem:{guild_id}:{_clone_part(clone_id)}",
-        ))
-
-    @classmethod
-    async def from_custom_id(cls, interaction, item, match):
-        clone_part = match.group(2)
-        clone_id = None if clone_part == "-" else int(clone_part)
-        return cls(int(match.group(1)), clone_id)
-
-    async def callback(self, interaction: discord.Interaction):
-        from discord_bot.cogs._views_premium import send_premium_pitch
-        await interaction.response.defer(ephemeral=True)
-        await send_premium_pitch(interaction, self.guild_id, self.clone_id)
-
-
 DYNAMIC_ITEMS = (LeaderboardModeSelect, LeaderboardNavButton, LeaderboardMyRankButton,
-                 LeaderboardClansButton, LeaderboardPingButton, _LeaderboardGoPremiumButton,
+                 LeaderboardClansButton, LeaderboardPingButton,
                  LeaderboardXPOptionsButton, LeaderboardCardButton, LeaderboardGiftButton, LeaderboardSettingsButton, LevelUpPingButton,
                  LevelPingToggleButton)
