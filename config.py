@@ -377,6 +377,8 @@ GUMROAD_PRODUCT_LINKS = {
     "card_plan": os.getenv("GUMROAD_CARD_PLAN_LINK", ""),
     # Level Pass ($1.99 one-time): leave empty, the bot auto-creates (or adopts by name) it via gumroad_autocreate.py.
     "level_pass": os.getenv("GUMROAD_LEVEL_PASS_LINK", ""),
+    # Build Your Own Bot ($20 one-time, see modules/bot_builder.py): leave empty, the bot auto-creates (or adopts by name) it.
+    "bot_builder": os.getenv("GUMROAD_BOT_BUILDER_LINK", ""),
     "dev_monthly": os.getenv("GUMROAD_DEV_MONTHLY_LINK", ""),
     "dev_yearly": os.getenv("GUMROAD_DEV_YEARLY_LINK", ""),
     "anime_plus": os.getenv("GUMROAD_ANIME_PLUS_LINK", ""),
@@ -402,6 +404,7 @@ GUMROAD_PRODUCT_IDS = {
     "ad_placement": os.getenv("GUMROAD_AD_PLACEMENT_ID", ""),
     "card_plan": os.getenv("GUMROAD_CARD_PLAN_ID", ""),
     "level_pass": os.getenv("GUMROAD_LEVEL_PASS_ID", ""),
+    "bot_builder": os.getenv("GUMROAD_BOT_BUILDER_ID", ""),
     "dev_monthly": os.getenv("GUMROAD_DEV_MONTHLY_ID", ""),
     "dev_yearly": os.getenv("GUMROAD_DEV_YEARLY_ID", ""),
     "anime_plus": os.getenv("GUMROAD_ANIME_PLUS_ID", ""),

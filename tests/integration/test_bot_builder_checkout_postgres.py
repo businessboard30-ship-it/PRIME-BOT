@@ -1,11 +1,11 @@
-"""Real-Postgres tests for the $20 checkout (modules/bot_builder_checkout.py): one payment pays one order exactly once.
+"""Real-Postgres tests for the Gumroad $20 checkout (modules/bot_builder_checkout.py): one payment pays one order exactly once.
 
 Skipped unless BOT_BUILDER_TEST_DSN is the ADMIN url of a DISPOSABLE Postgres. It uses its own scratch database.
 """
 import asyncio
 import os
-from urllib.parse import urlparse
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 import pytest
 
@@ -14,6 +14,7 @@ pytestmark = pytest.mark.skipif(not DSN, reason="BOT_BUILDER_TEST_DSN not set")
 
 SCRATCH = "bb_checkout_scratch"
 OWNER, OTHER = 5001, 5002
+REF = "gum_bot_builder_5001_abcd1234"
 
 
 def scenario(fn):
@@ -42,14 +43,13 @@ def scenario(fn):
     asyncio.new_event_loop().run_until_complete(main())
 
 
-async def awaiting(co, store, database, owner=OWNER, minor=2000, currency="USD", ref="bb-ref-1"):
-    """An order the way start_checkout leaves it (without calling Paystack)."""
-    order = await store.save_functions(owner, ["leveling", "music"])
+async def awaiting(store, database, owner=OWNER, ref=REF, functions=("leveling", "music")):
+    """An order the way start_checkout leaves it."""
+    order = await store.save_functions(owner, list(functions))
     pool = await database.get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE bot_builds SET status='awaiting_payment', provider='paystack', provider_ref=$2, charge_amount_minor=$3, "
-            "charge_currency=$4 WHERE id=$1", order["id"], ref, minor, currency)
+        await conn.execute("UPDATE bot_builds SET status='awaiting_payment', provider='gumroad', provider_ref=$2, "
+                           "charge_amount_minor=2000, charge_currency='USD' WHERE id=$1", order["id"], ref)
     return order["id"]
 
 
@@ -61,9 +61,9 @@ async def row(database, build_id):
 
 def test_a_payment_pays_the_order_once_and_sets_the_licence_window():
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
+        bid = await awaiting(store, database)
         now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "USD", now) == co.APPLIED
+        assert await co.mark_paid("gumroad", REF, OWNER, now) == co.APPLIED
         r = await row(database, bid)
         assert r["status"] == "paid" and r["paid_at"] == now
         assert r["activate_by"] == datetime(2026, 12, 6, 18, 0, tzinfo=timezone.utc)      # +6 hours
@@ -71,65 +71,77 @@ def test_a_payment_pays_the_order_once_and_sets_the_licence_window():
     scenario(go)
 
 
-def test_a_repeated_webhook_never_pays_twice():
+def test_a_repeated_ping_never_pays_twice_or_moves_the_dates():
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
+        bid = await awaiting(store, database)
         first = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "USD", first) == co.APPLIED
-        later = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "USD", later) == co.DUPLICATE
-        r = await row(database, bid)
-        assert r["paid_at"] == first                      # the repeat did not move the dates
+        assert await co.mark_paid("gumroad", REF, OWNER, first) == co.APPLIED
+        assert await co.mark_paid("gumroad", REF, OWNER, datetime(2026, 12, 7, tzinfo=timezone.utc)) == co.DUPLICATE
+        assert (await row(database, bid))["paid_at"] == first
     scenario(go)
 
 
-def test_ten_webhooks_at_once_pay_exactly_once():
+def test_ten_pings_at_once_pay_exactly_once():
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
-        results = await asyncio.gather(*[co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "USD") for _ in range(10)])
+        await awaiting(store, database)
+        results = await asyncio.gather(*[co.mark_paid("gumroad", REF, OWNER) for _ in range(10)])
         assert results.count(co.APPLIED) == 1 and results.count(co.DUPLICATE) == 9
     scenario(go)
 
 
-def test_wrong_amount_currency_buyer_or_reference_does_not_pay():
+def test_wrong_buyer_unknown_reference_or_other_provider_does_not_pay():
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 1999, "USD") == co.IGNORED      # underpaid
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "GHS") == co.IGNORED      # wrong currency
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OTHER, 2000, "USD") == co.IGNORED      # someone else's id
-        assert await co.mark_paid("paystack", "other-ref", bid, OWNER, 2000, "USD") == co.IGNORED     # unknown reference
-        assert await co.mark_paid("stripe", "bb-ref-1", bid, OWNER, 2000, "USD") == co.IGNORED        # wrong provider
+        bid = await awaiting(store, database)
+        assert await co.mark_paid("gumroad", REF, OTHER) == co.IGNORED                 # someone else's id
+        assert await co.mark_paid("gumroad", "gum_other", OWNER) == co.IGNORED         # unknown reference
+        assert await co.mark_paid("paystack", REF, OWNER) == co.IGNORED                # other provider
         assert (await row(database, bid))["status"] == "awaiting_payment"
     scenario(go)
 
 
 def test_paying_a_cancelled_order_is_not_applied():
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
+        bid = await awaiting(store, database)
         pool = await database.get_pool()
         async with pool.acquire() as conn:
             await conn.execute("UPDATE bot_builds SET status='cancelled' WHERE id=$1", bid)
-        assert await co.mark_paid("paystack", "bb-ref-1", bid, OWNER, 2000, "USD") == co.IGNORED
+        assert await co.mark_paid("gumroad", REF, OWNER) == co.IGNORED
         assert (await row(database, bid))["status"] == "cancelled"
     scenario(go)
 
 
-def test_order_with_no_stored_amount_can_never_be_paid():
+def test_two_orders_never_share_a_reference():
     async def go(co, store, database):
-        order = await store.save_functions(OWNER, ["welcome"])
+        await awaiting(store, database)
         pool = await database.get_pool()
-        async with pool.acquire() as conn:
-            await conn.execute("UPDATE bot_builds SET provider='paystack', provider_ref='x' WHERE id=$1", order["id"])
-        assert await co.mark_paid("paystack", "x", order["id"], OWNER, 2000, "USD") == co.IGNORED
+        with pytest.raises(Exception):
+            async with pool.acquire() as conn:
+                other = await store.save_functions(OTHER, ["welcome"])
+                await conn.execute("UPDATE bot_builds SET provider='gumroad', provider_ref=$2 WHERE id=$1", other["id"], REF)
     scenario(go)
 
 
-def test_the_paystack_event_pays_the_order_and_ignores_the_rest():
+def test_start_checkout_gives_the_same_link_again_and_logs_one_payment(monkeypatch):
     async def go(co, store, database):
-        bid = await awaiting(co, store, database)
-        event = {"status": "success", "reference": "bb-ref-1", "amount": 2000, "currency": "USD",
-                 "metadata": {"type": "bot_builder", "build_id": bid, "user_id": OWNER}}
-        assert await co.handle_paystack_charge(event) == co.APPLIED
-        assert await co.handle_paystack_charge(event) == co.DUPLICATE
-        assert await co.handle_paystack_charge({**event, "metadata": {"type": "other"}}) is None
+        import gumroad_autocreate as auto
+        logged = []
+
+        async def fake_log(*a, **k):
+            logged.append((a, k))
+
+        async def nothing(*a, **k):
+            return None
+        monkeypatch.setattr(database.db, "log_payment", fake_log)
+        monkeypatch.setattr(auto, "load_runtime", nothing)
+        monkeypatch.setitem(auto.RUNTIME, "bot_builder", {"id": "p1", "url": "https://x.gumroad.com/l/bbot"})
+        await store.save_functions(OWNER, ["tickets"])
+        one = await co.start_checkout(OWNER)
+        two = await co.start_checkout(OWNER)
+        assert one["ok"] and two["ok"] and one["reference"] == two["reference"] and one["url"] == two["url"]
+        assert one["url"].startswith("https://x.gumroad.com/l/bbot?") and one["reference"] in one["url"]
+        assert len(logged) == 1 and logged[0][0][1] == 20.0 and logged[0][1]["payment_type"] == "bot_builder"
+        r = await row(database, one["build_id"])
+        assert r["status"] == "awaiting_payment" and r["charge_amount_minor"] == 2000 and r["charge_currency"] == "USD"
+        # and the ping flow's unlock then pays exactly that order
+        assert await co.mark_paid("gumroad", one["reference"], OWNER) == co.APPLIED
     scenario(go)

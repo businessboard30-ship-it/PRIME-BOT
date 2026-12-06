@@ -1,62 +1,63 @@
-"""Phase 4 checkout: the parts that need no database (amount rules, references, which webhook events are ours)."""
+"""Gumroad-only checkout for Build Your Own Bot: registration in the existing Gumroad flow (no database needed)."""
 import asyncio
 
-import pytest
-
+import config
+import gumroad_autocreate as auto
+import gumroad_payments as gp
+import payments_manual
 from modules import bot_builder as bb
 from modules import bot_builder_checkout as co
 
 
-def run(coro):
-    return asyncio.new_event_loop().run_until_complete(coro)
+def test_the_product_is_auto_created_one_time_at_the_one_price():
+    spec = auto.PRODUCTS["bot_builder"]
+    assert spec["name"] == "Build Your Own Bot" and spec["kind"] == "one_time"
+    assert spec["price"]() == float(bb.PRICE_USD) == 20.0
+    assert auto._cents("bot_builder") == 2000
+    for fact in (str(bb.MAX_FUNCTIONS), str(bb.LICENSE_YEARS), str(bb.ACTIVATION_HOURS)):
+        assert fact in spec["description"]
 
 
-def test_amount_must_match_what_we_stored_exactly():
-    order = {"charge_amount_minor": 23000, "charge_currency": "GHS"}
-    assert co.amount_matches(order, 23000, "GHS")
-    assert co.amount_matches(order, "23000", "ghs")
-    assert not co.amount_matches(order, 22999, "GHS")
-    assert not co.amount_matches(order, 23000, "USD")
-    assert not co.amount_matches(order, None, "GHS")
-    assert not co.amount_matches({}, 23000, "GHS")           # no stored amount: never pays
-    assert not co.amount_matches(order, "abc", "GHS")
+def test_the_gumroad_price_check_uses_the_same_price():
+    assert gp.expected_price_usd("bot_builder") == 20.0
 
 
-def test_references_are_unique_and_carry_the_order_id():
-    refs = {co.new_reference(7) for _ in range(50)}
-    assert len(refs) == 50 and all(r.startswith("bb7-") for r in refs)
+def test_it_is_not_a_server_scoped_payment():
+    assert "bot_builder" not in gp._GUILD_SCOPED_TYPES      # no server needed, so the ping must not hold it for a server pick
 
 
-def test_charge_is_the_twenty_dollar_price_in_the_chosen_currency(monkeypatch):
-    seen = {}
-
-    def fake(usd, currency):
-        seen["args"] = (usd, currency)
-        return 23000, currency
-    monkeypatch.setattr("utils.currency.usd_to_minor_units", fake)
-    monkeypatch.setenv("BOT_BUILDER_CHARGE_CURRENCY", "ghs")
-    assert co.compute_charge() == {"amount_minor": 23000, "currency": "GHS"}
-    assert seen["args"] == (bb.PRICE_USD, "GHS")
+def test_the_unlock_handler_is_wired_and_config_has_the_env_overrides():
+    assert payments_manual.UNLOCK_HANDLERS["bot_builder"] is payments_manual._unlock_bot_builder
+    assert "bot_builder" in config.GUMROAD_PRODUCT_LINKS and "bot_builder" in config.GUMROAD_PRODUCT_IDS
 
 
-def test_usd_charge_is_exactly_2000_cents(monkeypatch):
-    monkeypatch.setenv("BOT_BUILDER_CHARGE_CURRENCY", "USD")
-    assert co.compute_charge() == {"amount_minor": 2000, "currency": "USD"}
+def test_the_checkout_link_carries_the_order_reference(monkeypatch):
+    monkeypatch.setitem(auto.RUNTIME, "bot_builder", {"id": "p1", "url": "https://x.gumroad.com/l/bbot"})
+    monkeypatch.setitem(config.GUMROAD_PRODUCT_LINKS, "bot_builder", "")
+    ref = gp.new_reference("bot_builder", 77)
+    link = gp.build_link("bot_builder", 77, ref)
+    assert link.startswith("https://x.gumroad.com/l/bbot?") and f"reference={ref}" in link and ref.startswith("gum_bot_builder_77_")
 
 
-def test_other_payments_are_not_touched():
-    assert run(co.handle_paystack_charge({"metadata": {"type": "premium_group_join"}, "reference": "x"})) is None
-    assert run(co.handle_paystack_charge({"metadata": None})) is None
-    assert run(co.handle_paystack_charge({})) is None
+def test_start_checkout_refuses_while_the_product_does_not_exist_yet(monkeypatch):
+    from modules import bot_builder_store as store
+
+    async def open_order(_):
+        return {"id": 1, "functions": ["leveling"], "provider": None, "provider_ref": None}
+
+    async def noop(*a, **k):
+        return None
+    monkeypatch.setattr(store, "get_open_order", open_order)
+    monkeypatch.setattr(auto, "load_runtime", noop)
+    monkeypatch.setattr(auto, "link_for", lambda _t: "")
+    result = asyncio.new_event_loop().run_until_complete(co.start_checkout(5))
+    assert result["ok"] is False and "ready" in result["error"]
 
 
-def test_malformed_builder_payments_are_ignored_not_applied():
-    assert run(co.handle_paystack_charge({"metadata": {"type": "bot_builder", "build_id": "x", "user_id": 1}, "reference": "r"})) == co.IGNORED
-    assert run(co.handle_paystack_charge({"metadata": {"type": "bot_builder", "build_id": 1}, "reference": "r"})) == co.IGNORED
-    assert run(co.handle_paystack_charge({"metadata": {"type": "bot_builder", "build_id": 1, "user_id": 2}, "status": "failed",
-                                           "reference": "r"})) == co.IGNORED
-    assert run(co.handle_paystack_charge({"metadata": {"type": "bot_builder", "build_id": 1, "user_id": 2}, "status": "success"})) == co.IGNORED
+def test_start_checkout_needs_a_pick(monkeypatch):
+    from modules import bot_builder_store as store
 
-
-def test_default_checkout_email_matches_the_existing_convention():
-    assert co.default_email(123456789012345678) == "user_123456789012345678@animebot.com"
+    async def none(_):
+        return None
+    monkeypatch.setattr(store, "get_open_order", none)
+    assert asyncio.new_event_loop().run_until_complete(co.start_checkout(5))["ok"] is False

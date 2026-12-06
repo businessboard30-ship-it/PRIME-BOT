@@ -464,6 +464,18 @@ async def _grant_card_days(event_id: str, buyer_id: int, provider: str) -> None:
         period_days=int(config.LEVEL_PASS_CARD_DAYS))
 
 
+async def _unlock_bot_builder(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
+    """Build Your Own Bot: marks the buyer's order paid (starts the 6-hour ready-by and the 2-year licence). Idempotent. The Gumroad
+    ping has already checked the price and the sale before calling this. If the order can't take the payment (cancelled, no match)
+    nothing is retried: the owner is alerted to check and refund."""
+    from modules import bot_builder_checkout as co
+    result = await co.mark_paid("gumroad", reference, buyer_id)
+    if result == co.IGNORED:
+        from gumroad_payments import _alert_owner
+        await _alert_owner(f"\u26a0\ufe0f **Build-your-own-bot payment not applied** (reference `{reference}`, buyer <@{buyer_id}>): "
+                           "the order is missing or was cancelled. Check it and refund or fix by hand.")
+
+
 async def _unlock_level_pass(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
     """Level Pass: ONE payment -> the custom level-up card (card_plan access, LEVEL_PASS_CARD_DAYS days, the same
     entitlement the dashboard and the bot already read) AND one XP boost in the server it was bought from.
@@ -633,6 +645,7 @@ UNLOCK_HANDLERS = {
     "premium_plus_yearly": _unlock_premium_plus_yearly,
     "xp_boost": _unlock_xp_boost,
     "level_pass": _unlock_level_pass,
+    "bot_builder": _unlock_bot_builder,
     "xp_boost_3": _make_unlock_xp_boost_bundle("xp_boost_3"),
     "xp_boost_5": _make_unlock_xp_boost_bundle("xp_boost_5"),
     "xp_server_boost": _make_unlock_xp_server_boost_tier("xp_server_boost"),
