@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="color-scheme" content="dark">
+<title>Build your own bot: secure setup</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d12;color:#eef2f8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(94vw,520px);padding:1.6rem;background:#141821;border:1px solid #262c3a;border-radius:14px}
+h1{margin:0 0 .3rem;font-size:1.3rem}p.sub{margin:0 0 1.2rem;color:#9aa6bd;font-size:.92rem;line-height:1.45}
+label{display:block;margin:1rem 0 .3rem;font-size:.85rem;font-weight:600}
+input[type=text],input[type=password]{width:100%;padding:.65rem .75rem;border-radius:8px;border:1px solid #2f3748;background:#0d1017;color:#fff;font-size:.95rem}
+.hint{margin:.3rem 0 0;color:#8190aa;font-size:.78rem;line-height:1.4}
+.row{display:flex;gap:.6rem;margin-top:.3rem}.row label{display:flex;flex:1;gap:.5rem;align-items:flex-start;margin:0;padding:.6rem;border:1px solid #2f3748;border-radius:8px;font-weight:500;cursor:pointer}
+button{width:100%;margin-top:1.4rem;padding:.8rem;border:0;border-radius:9px;background:#3fa66b;color:#fff;font-size:1rem;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+#msg{min-height:1.3em;margin:.9rem 0 0;font-size:.88rem;color:#ffb4b4}
+.lock{margin-top:1rem;padding:.7rem;border-radius:8px;background:#0f1a14;border:1px solid #1f3a2a;color:#a9d9bd;font-size:.8rem;line-height:1.45}
+</style></head><body>
+<main id="app">
+  <h1>🔒 Secure setup</h1>
+  <p class="sub">Paste your bot's token here, never in Discord. We check it with Discord, keep only the bot's name and id, and throw the token away.</p>
+  <label for="token">Bot token</label>
+  <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="From your application's Bot page">
+  <p class="hint">Discord Developer Portal → your application → Bot → Reset Token.</p>
+  <label for="github">Your GitHub username</label>
+  <input id="github" type="text" autocomplete="off" spellcheck="false" placeholder="octocat">
+  <p class="hint">We add you to a private repo with your bot's code.</p>
+  <label>Database</label>
+  <div class="row">
+    <label><input type="radio" name="db" value="managed" checked><span>Managed by us<br><span class="hint">Recommended. Stops cleanly when the licence ends.</span></span></label>
+    <label><input type="radio" name="db" value="own"><span>My own<br><span class="hint">You host the Postgres.</span></span></label>
+  </div>
+  <button id="go">Continue to payment</button>
+  <p id="msg" role="alert"></p>
+  <div class="lock">Your token goes to our server once, over HTTPS, only to ask Discord whether it is real. It is never saved, logged or put in your repo. You will set it yourself as <b>DISCORD_TOKEN</b> on your own host.</div>
+</main>
+<script>
+(function(){
+  var link = new URLSearchParams(location.search).get("t") || "";
+  history.replaceState(null, "", location.pathname);         // keep the signed link out of the address bar and history
+  var msg = document.getElementById("msg"), go = document.getElementById("go");
+  function fail(t){ msg.textContent = t; go.disabled = false; }
+  if(!link){ fail("Open this page from the Settings button in Discord."); go.disabled = true; }
+  fetch("config.json").then(function(r){return r.json();}).then(function(cfg){
+    go.addEventListener("click", function(){
+      var token = document.getElementById("token").value.trim();
+      var github = document.getElementById("github").value.trim();
+      var db = document.querySelector("input[name=db]:checked").value;
+      if(!token || !github){ return fail("Fill in your bot token and GitHub username."); }
+      go.disabled = true; msg.textContent = "Checking…";
+      fetch(cfg.api_base + "/api/bot_builder_secure", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({t: link, token: token, github: github, db_mode: db})})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        document.getElementById("token").value = "";
+        if(d.ok && d.url){ msg.style.color = "#a9d9bd"; msg.textContent = "Token accepted for " + d.bot_name + ". Opening payment…"; location.href = d.url; }
+        else { fail(d.message || "Something went wrong."); }
+      }).catch(function(){ fail("Couldn't reach the server. Try again."); });
+    });
+  }).catch(function(){ fail("The page failed to load. Refresh and try again."); });
+})();
+</script>
+</body></html>

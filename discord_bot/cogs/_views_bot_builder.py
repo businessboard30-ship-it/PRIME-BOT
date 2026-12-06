@@ -51,9 +51,7 @@ def builder_view(clone_id, picks, note: Optional[str] = None) -> discord.ui.Layo
     box.add_item(discord.ui.Separator())
     box.add_item(discord.ui.TextDisplay(bb.summary_text(picks) + (f"\n{note}" if note else "")))
     box.add_item(discord.ui.ActionRow(BuilderFunctionSelect(clone_id, picks)))
-    box.add_item(discord.ui.ActionRow(discord.ui.Button(
-        label="Secure checkout: coming soon", emoji="🔒", style=discord.ButtonStyle.secondary,
-        disabled=True, custom_id="bb:checkout_soon")))
+    box.add_item(discord.ui.ActionRow(BuilderContinueButton(clone_id, disabled=not picks)))
     view.add_item(box)
     return view
 
@@ -82,6 +80,37 @@ class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^b
         except Exception:
             logger.warning("[bot-builder] couldn't load the open order", exc_info=True)
         await interaction.response.send_message(view=builder_view(self.clone_id, picks), ephemeral=True)
+
+
+class BuilderContinueButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:go:(-|\d+)$"):
+    def __init__(self, clone_id, disabled: bool = False):
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Continue", emoji="🔒", style=discord.ButtonStyle.primary, disabled=disabled,
+            custom_id=f"bb:go:{_clone_part(clone_id)}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(_clone_from(match.group(1)))
+
+    async def callback(self, interaction: discord.Interaction):
+        import config
+        from utils.bot_builder_link import sign_link
+        if not config.BOT_BUILDER_PAGES_URL or not config.VERIFY_SIGNING_SECRET:
+            return await interaction.response.send_message("The secure page isn't switched on yet. Please try again later.", ephemeral=True)
+        try:
+            order = await store.get_open_order(interaction.user.id)
+        except Exception:
+            logger.warning("[bot-builder] couldn't load the open order", exc_info=True)
+            order = None
+        if not order or not order.get("functions"):
+            return await interaction.response.send_message("Pick at least one function first.", ephemeral=True)
+        url = f"{config.BOT_BUILDER_PAGES_URL}/?t={sign_link(config.VERIFY_SIGNING_SECRET, interaction.user.id, order['id'])}"
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(label="Open secure page", emoji="🔒", style=discord.ButtonStyle.link, url=url))
+        await interaction.response.send_message(
+            "Open the secure page to enter your bot token and pay. **Never send your token in Discord.** The link works for 30 minutes and is only for you.",
+            view=view, ephemeral=True)
 
 
 class XPAdminButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:xp:(-|\d+)$"):
@@ -127,4 +156,4 @@ class BuilderFunctionSelect(discord.ui.DynamicItem[discord.ui.Select], template=
         await interaction.response.edit_message(view=builder_view(self.clone_id, list(order["functions"]), "✅ Saved."))
 
 
-DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect)
+DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect, BuilderContinueButton)
