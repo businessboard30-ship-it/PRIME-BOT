@@ -153,7 +153,7 @@ def _items(view):
 
 
 def test_hub_has_both_entries_and_ids_survive_a_restart():
-    ids = [i.custom_id for i in _items(vb.hub_view(5))]
+    ids = [i.custom_id for i in _items(vb.hub_view(5, 1))]
     assert ids == ["bb:open:5", "bb:xp:5"]
     for cls, cid in ((vb.BuilderOpenButton, "bb:open:-"), (vb.XPAdminButton, "bb:xp:12"), (vb.BuilderFunctionSelect, "bb:fn:-")):
         assert cls.__discord_ui_compiled_template__.match(cid)
