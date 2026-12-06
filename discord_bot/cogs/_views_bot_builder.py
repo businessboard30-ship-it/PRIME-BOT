@@ -18,6 +18,8 @@ from typing import Optional
 
 import discord
 
+from database import db
+
 from modules import bot_builder as bb
 from modules import bot_builder_store as store
 
@@ -32,14 +34,17 @@ def _clone_from(part: str):
     return None if part == "-" else int(part)
 
 
-def hub_view(clone_id) -> discord.ui.LayoutView:
+def hub_view(clone_id, guild_id: int, show_premium: bool = False) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=discord.Color.blurple())
     box.add_item(discord.ui.TextDisplay(
         "## ⚙️ Settings\n"
         "🛠️ **Build your own bot**: your own Discord bot made from PRIME BOT's modules.\n"
         "⚡ **XP admin**: reset or adjust XP (needs Manage Server)."))
-    box.add_item(discord.ui.ActionRow(BuilderOpenButton(clone_id), XPAdminButton(clone_id)))
+    row = discord.ui.ActionRow(BuilderOpenButton(clone_id), XPAdminButton(clone_id))
+    if show_premium:
+        row.add_item(SettingsPremiumButton(guild_id, clone_id))
+    box.add_item(row)
     view.add_item(box)
     return view
 
@@ -58,7 +63,17 @@ def builder_view(clone_id, picks, note: Optional[str] = None) -> discord.ui.Layo
 
 async def open_settings_hub(interaction: discord.Interaction, clone_id) -> None:
     """The leaderboard Settings button: open the hub for whoever tapped it."""
-    await interaction.response.send_message(view=hub_view(clone_id), ephemeral=True)
+    is_premium = False
+    if interaction.guild:
+        try:
+            is_premium = await db.is_guild_premium_active(interaction.guild.id, clone_id)
+        except Exception:
+            logger.warning('[settings] premium status lookup failed', exc_info=True)
+    await interaction.response.send_message(
+        view=hub_view(clone_id, interaction.guild.id if interaction.guild else 0,
+                      show_premium=bool(interaction.guild and not is_premium)),
+        ephemeral=True,
+    )
 
 
 class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:open:(-|\d+)$"):
@@ -127,6 +142,25 @@ class XPAdminButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:xp
     async def callback(self, interaction: discord.Interaction):
         from discord_bot.cogs._views_xp_admin import open_xp_admin     # checks Manage Server and Premium itself
         await open_xp_admin(interaction, self.clone_id)
+ 
+
+class SettingsPremiumButton(discord.ui.DynamicItem[discord.ui.Button],
+                            template=r"^bb:premium:(\d+):(-|\d+)$"):
+    def __init__(self, guild_id: int, clone_id):
+        self.guild_id = guild_id
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Go Premium", emoji="💎", style=discord.ButtonStyle.primary,
+            custom_id=f"bb:premium:{guild_id}:{_clone_part(clone_id)}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(int(match.group(1)), _clone_from(match.group(2)))
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_premium import send_premium_pitch
+        await interaction.response.defer(ephemeral=True)
+        await send_premium_pitch(interaction, self.guild_id, self.clone_id)
 
 
 class BuilderFunctionSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"^bb:fn:(-|\d+)$"):
