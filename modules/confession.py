@@ -25,6 +25,11 @@ REPORTS_TO_HIDE = 3              # this many different reporters hide a post eve
 DEFAULT_TITLE = "Anonymous Confession"
 DEFAULT_COLOR = 0xB388FF
 
+PULL_COOLDOWN_SECONDS = 20       # per person per server for the Pull buttons
+PULL_GUILD_COOLDOWN_SECONDS = 5  # per server, so a button mash can't flood the channel
+PULL_MEMORY = 12                 # a server doesn't get the same confession again within this many pulls
+PANEL_VERSION = 2                # bump when the public panel gains or loses buttons: posted panels are edited in place
+
 SPAWN_INTERVALS = (30, 60, 120, 180, 360, 720, 1440)      # minutes between throwback spawns
 DEFAULT_SPAWN_INTERVAL = 360
 
@@ -138,3 +143,8 @@ def interval_label(minutes) -> str:
 
 def spawn_text(number: int, content: str, title: Optional[str]) -> str:
     return "\n".join((f"## 🎲 {title or DEFAULT_TITLE} #{number}", content, "-# 🕰️ A throwback from the archive"))
+
+
+def pull_text(number: int, content: str, title: Optional[str], network: bool) -> str:
+    foot = "-# 🌐 Pulled from the confession network" if network else "-# 🎲 Pulled from this server's archive"
+    return "\n".join((f"## 🎲 {title or DEFAULT_TITLE} #{number}", content, foot))

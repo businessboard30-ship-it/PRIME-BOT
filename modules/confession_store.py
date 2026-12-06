@@ -25,7 +25,7 @@ _ready = False
 SETTING_FIELDS = (
     "enabled", "channel_id", "review_channel_id", "approval_on", "network_in", "network_out",
     "mod_role_id", "alert_role_id", "title", "color", "threads_on", "ping_on", "panel_message_id",
-    "images_on", "spawn_on", "spawn_interval_minutes", "last_spawn_at",
+    "images_on", "spawn_on", "spawn_interval_minutes", "last_spawn_at", "panel_ver",
 )
 
 
@@ -132,6 +132,9 @@ async def ensure_tables() -> None:
         await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS spawn_interval_minutes INTEGER NOT NULL DEFAULT 360")
         await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS last_spawn_at TIMESTAMPTZ")
         await conn.execute("ALTER TABLE discord_confessions ADD COLUMN IF NOT EXISTS spawned_at TIMESTAMPTZ")
+        await conn.execute("ALTER TABLE discord_confession_config ADD COLUMN IF NOT EXISTS panel_ver INTEGER NOT NULL DEFAULT 0")
+        # confessions no longer need approval: switch it off everywhere (old pending ones can still be decided)
+        await conn.execute("UPDATE discord_confession_config SET approval_on = FALSE WHERE approval_on")
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS discord_confession_images (
                 confession_id BIGINT NOT NULL,
@@ -152,7 +155,7 @@ def defaults(guild_id: int, clone_id: Optional[int]) -> Dict:
             "review_channel_id": None, "approval_on": False, "network_in": False, "network_out": False,
             "mod_role_id": None, "alert_role_id": None, "title": None, "color": None, "threads_on": False,
             "ping_on": False, "panel_message_id": None, "next_number": 1, "images_on": True,
-            "spawn_on": False, "spawn_interval_minutes": 360, "last_spawn_at": None}
+            "spawn_on": False, "spawn_interval_minutes": 360, "last_spawn_at": None, "panel_ver": 0}
 
 
 # ── config ───────────────────────────────────────────────────────────────
@@ -362,6 +365,48 @@ async def pick_spawn(guild_id: int, clone_id: Optional[int] = None, min_age_minu
             ORDER BY spawned_at ASC NULLS FIRST, RANDOM() LIMIT 1
             """, guild_id, clone_id, int(min_age_minutes))
     return dict(row) if row else None
+
+
+async def pick_pull(guild_id: int, clone_id: Optional[int] = None, scope: str = "server",
+                    exclude_ids=()) -> Optional[Dict]:
+    """A random posted confession for the Pull buttons. scope 'server' = this server's own archive; 'network' = a
+    confession other servers sent to the network (never this server's own). exclude_ids are the ones pulled recently."""
+    await ensure_tables()
+    pool = await get_pool()
+    ex = [int(i) for i in exclude_ids]
+    async with pool.acquire() as conn:
+        if scope == "network":
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM discord_confessions
+                WHERE guild_id <> $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'posted' AND network
+                  AND NOT (id = ANY($3::bigint[]))
+                ORDER BY RANDOM() LIMIT 1
+                """, guild_id, clone_id, ex)
+        else:
+            row = await conn.fetchrow(
+                """
+                SELECT * FROM discord_confessions
+                WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'posted'
+                  AND NOT (id = ANY($3::bigint[]))
+                ORDER BY RANDOM() LIMIT 1
+                """, guild_id, clone_id, ex)
+    return dict(row) if row else None
+
+
+async def panels_to_refresh(clone_id: Optional[int], version: int, limit: int = 30) -> List[Dict]:
+    """Servers whose posted panel was drawn by an older version of the panel: the bot edits it in place."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT * FROM discord_confession_config
+            WHERE enabled AND channel_id IS NOT NULL AND panel_message_id IS NOT NULL AND panel_ver < $2
+              AND clone_id IS NOT DISTINCT FROM $1
+            ORDER BY updated_at DESC LIMIT $3
+            """, clone_id, int(version), int(limit))
+    return [dict(r) for r in rows]
 
 
 async def mark_spawned(confession_id: int) -> None:
