@@ -42,7 +42,7 @@ STUBS: Dict[str, str] = {
         "def __getattr__(name):\n    return lambda *a, **k: None\n"),
 }
 
-ALWAYS = ("config.py", "database.py", "discord_bot/__init__.py", "modules/__init__.py", "utils/__init__.py")
+ALWAYS = ("config.py", "database.py", "discord_bot/__init__.py", "modules/__init__.py", "utils/__init__.py", "modules/built_license.py")
 ASSET_DIRS = {"__all__": ("assets/fonts",), "leveling": ("assets/images/level_tiers",), "welcome": ("assets/images",)}
 ROOT_FONTS = ("DejaVuSans-Bold.ttf", "FreeSansBold.ttf")
 
@@ -150,21 +150,62 @@ def scan(files: Dict[str, str]) -> List[str]:
     return problems
 
 
+ENTRY_TEMPLATE = '''"""Entry point of your bot. Set DISCORD_TOKEN, DATABASE_URL and LICENSE_KEY in your host's environment variables."""
+import asyncio
+import os
+import sys
+
+os.environ["BUILT_BOT"] = "1"  # every feature in this bot counts as Premium
+
+import discord
+from discord.ext import commands
+
+from modules import built_license
+
+
+async def main():
+    token = os.environ["DISCORD_TOKEN"]
+    license_key = os.environ.get("LICENSE_KEY", "")
+    ok, why, claims = built_license.verify(license_key)
+    if not ok:
+        sys.exit(f"Cannot start: {why}.")
+    bot = commands.Bot(command_prefix=commands.when_mentioned, intents=discord.Intents.all())
+
+    async def guard():
+        while True:                                   # the licence is re-checked every hour, so an expired bot stops by itself
+            await asyncio.sleep(3600)
+            still_ok, reason, _ = built_license.verify(license_key)
+            if not still_ok:
+                print(f"Stopping: {reason}.")
+                await bot.close()
+                return
+
+    async def setup_hook():
+        info = await bot.application_info()
+        ok2, reason, _ = built_license.verify(license_key, application_id=info.id)
+        if not ok2:
+            print(f"Stopping: {reason}.")
+            await bot.close()
+            return
+        asyncio.create_task(guard())
+
+    bot.setup_hook = setup_hook
+    async with bot:
+@@LOADS@@
+        await bot.start(token)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+'''
+
+
 def entry_point(cogs: List[str]) -> str:
     loads = "\n".join(f'        await bot.load_extension("discord_bot.cogs.{c}")' for c in cogs)
-    return (
-        '"""Entry point of your bot. Set DISCORD_TOKEN, DATABASE_URL and LICENSE_KEY in your host\'s environment variables."""\n'
-        "import asyncio\nimport os\n\nos.environ[\"BUILT_BOT\"] = \"1\"  # every feature in this bot counts as Premium\n\nimport discord\nfrom discord.ext import commands\n\n\n"
-        "async def main():\n"
-        "    token = os.environ[\"DISCORD_TOKEN\"]\n"
-        "    bot = commands.Bot(command_prefix=commands.when_mentioned, intents=discord.Intents.all())\n"
-        "    async with bot:\n"
-        f"{loads}\n"
-        "        await bot.start(token)\n\n\n"
-        "if __name__ == \"__main__\":\n    asyncio.run(main())\n")
+    return ENTRY_TEMPLATE.replace("@@LOADS@@", loads)
 
 
-def build(root: Path, keys: Iterable[str], out: Path) -> Plan:
+def build(root: Path, keys: Iterable[str], out: Path, public_key: str = "") -> Plan:
     """Writes the owner's repo folder. Raises RuntimeError if the scan finds anything."""
     root, out = Path(root), Path(out)
     plan = plan_for(root, keys)
@@ -174,6 +215,8 @@ def build(root: Path, keys: Iterable[str], out: Path) -> Plan:
         texts[rel] = sanitize(rel, (root / rel).read_text(encoding="utf-8"))
     for rel in sorted(plan.stubs):
         texts[rel] = STUBS[rel]
+    if "modules/built_license.py" in texts and public_key:
+        texts["modules/built_license.py"] = texts["modules/built_license.py"].replace('PUBLIC_KEY = ""', f'PUBLIC_KEY = "{public_key}"', 1)
     texts["bot.py"] = entry_point(cogs)
     texts[".env.example"] = ENV_EXAMPLE
     texts[".gitignore"] = ".env\n__pycache__/\n"

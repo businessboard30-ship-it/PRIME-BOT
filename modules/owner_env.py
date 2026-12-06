@@ -134,6 +134,8 @@ def _build() -> List[Spec]:
         ("BUILT_BOTS_PUBLIC_HOST", "Built-bots Postgres public host"),
         ("BUILT_BOTS_PUBLIC_PORT", "Built-bots Postgres public port", "int"),
         ("BOT_BUILDER_PAGES_URL", "Secure token page URL", "url"),
+        ("BOT_BUILDER_LICENSE_PRIVATE_KEY", "Licence signing key (auto-created)", "str", True),
+        ("BOT_BUILDER_LICENSE_PUBLIC_KEY", "Licence public key (auto-created)"),
     ])
     add("Fees and timing", [
         ("ANIME_PLUS_FEE_USD", "Anime plus fee (USD)", "float"),
@@ -482,6 +484,7 @@ LIVE = frozenset({
     "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY", "GUMROAD_ACCESS_TOKEN", "GUMROAD_WEBHOOK_SECRET",
     "BOT_BUILDER_GITHUB_TOKEN", "BOT_BUILDER_GITHUB_ORG", "BUILT_BOTS_ADMIN_DATABASE_URL",
     "BUILT_BOTS_PUBLIC_HOST", "BUILT_BOTS_PUBLIC_PORT",
+    "BOT_BUILDER_LICENSE_PRIVATE_KEY", "BOT_BUILDER_LICENSE_PUBLIC_KEY",
 })
 LIVE_TTL = 30
 _live_at = 0.0
