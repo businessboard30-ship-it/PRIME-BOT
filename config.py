@@ -1018,3 +1018,7 @@ BACKEND_URL_RESEND_TOKEN = "2026-12-02-a"
 
 # API watchdog (discord_bot/cogs/api_watch.py): DM the owner once each time the main bot starts, with the API's status.
 API_WATCH_BOOT_DM = False
+
+
+# Set only by the generated entry point of a bot made with "Build your own bot" (modules/bot_builder_repo.py). Never set on PRIME BOT itself.
+BUILT_BOT = os.getenv("BUILT_BOT", "") == "1"
