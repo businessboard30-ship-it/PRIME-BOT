@@ -27,6 +27,9 @@ class BotBuilderJobsCog(commands.Cog):
             from modules import bot_builder_delivery as delivery
             from modules import bot_builder_jobs as jobs
             from modules.bot_builder_jobs_store import PgStore
+            from modules import owner_env
+
+            await owner_env.refresh_live(force=True)      # settings saved with /admin envsetup apply without a restart
 
             async def notify(order, kind):
                 text = delivery.owner_message(order, kind)

@@ -4,8 +4,9 @@
 Hand-over for "Build your own bot": builds the owner's repo, puts it in a PRIVATE GitHub repo and invites the buyer, and (for the
 managed database mode) creates their isolated database. This is the `activate` step of modules/bot_builder_jobs.py.
 
-Env (all ours, none ever shipped): BOT_BUILDER_GITHUB_TOKEN (fine-grained, repo creation only), BOT_BUILDER_GITHUB_ORG (optional;
-without it repos are created under the token's own account), BUILT_BOTS_ADMIN_DATABASE_URL (separate Postgres, see bot_builder_db).
+Settings (ours, never shipped) live in the database like the bot's other keys: fill them in with /admin envsetup, group "Build your own
+bot" (BOT_BUILDER_GITHUB_TOKEN, BOT_BUILDER_GITHUB_ORG, BUILT_BOTS_ADMIN_DATABASE_URL, BUILT_BOTS_PUBLIC_HOST/PORT). They are encrypted
+at rest, read at call time (no redeploy), and Railway variables of the same name still work as the fallback.
 
 Rules kept here
   * Safe to run again: an existing repo is reused and force-pushed, an existing database role gets a fresh password.
@@ -27,6 +28,7 @@ import aiohttp
 
 from modules import bot_builder as bb
 from modules import bot_builder_repo as repo
+from modules import owner_env
 
 API = "https://api.github.com"
 USERNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
@@ -49,10 +51,10 @@ def git_env(token: str) -> Dict[str, str]:
 
 
 def _settings() -> Dict[str, str]:
-    token = os.environ.get("BOT_BUILDER_GITHUB_TOKEN", "").strip()
+    token = owner_env.env("BOT_BUILDER_GITHUB_TOKEN").strip()
     if not token:
         raise RuntimeError("BOT_BUILDER_GITHUB_TOKEN is not set")
-    return {"token": token, "org": os.environ.get("BOT_BUILDER_GITHUB_ORG", "").strip()}
+    return {"token": token, "org": owner_env.env("BOT_BUILDER_GITHUB_ORG").strip()}
 
 
 async def _gh(session: aiohttp.ClientSession, method: str, path: str, token: str, body: Optional[dict] = None):
@@ -104,8 +106,8 @@ async def invite(session, token: str, full_name: str, username: str) -> None:
 
 async def managed_database_url(order: Dict) -> str:
     from modules import bot_builder_db as bdb
-    host = os.environ.get("BUILT_BOTS_PUBLIC_HOST", "").strip()
-    port = int(os.environ.get("BUILT_BOTS_PUBLIC_PORT", "5432"))
+    host = owner_env.env("BUILT_BOTS_PUBLIC_HOST").strip()
+    port = int(owner_env.env("BUILT_BOTS_PUBLIC_PORT", "5432"))
     if not host:
         raise RuntimeError("BUILT_BOTS_PUBLIC_HOST is not set")
     conn = await bdb.connect_admin()
