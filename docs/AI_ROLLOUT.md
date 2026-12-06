@@ -1,6 +1,6 @@
 # Autonomous AI: rollout, operations and recovery (Phase 8)
 
-Covers phases 1-7 (command execution, planner/retries, scheduler, memory, skills, agents, hardening). Read `AUTONOMOUS_AI_HANDOFF.md` for the design;
+Covers phases 1-7 (command execution, planner/retries, scheduler, memory, skills, agents, hardening). Read `PRIME-BOT_Autonomous_AI_Phased_Plan.md` for the design;
 this file is what you need to ship and run it.
 
 ## 1. What is switched on by default
