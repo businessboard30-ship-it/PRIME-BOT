@@ -73,9 +73,10 @@ def same_server(url_a: str, url_b: str) -> bool:
 
 
 async def connect_admin(url: Optional[str] = None):
-    """Opens the admin connection to the built-bots Postgres (env BUILT_BOTS_ADMIN_DATABASE_URL). Refuses the main bot's database server."""
+    """Opens the admin connection to the built-bots Postgres (setting BUILT_BOTS_ADMIN_DATABASE_URL, saved with /admin envsetup). Refuses the main bot's database server."""
     import asyncpg
-    url = url or os.environ.get("BUILT_BOTS_ADMIN_DATABASE_URL", "")
+    from modules import owner_env
+    url = url or owner_env.env("BUILT_BOTS_ADMIN_DATABASE_URL")
     if not url:
         raise RuntimeError("BUILT_BOTS_ADMIN_DATABASE_URL is not set")
     main = os.environ.get("DATABASE_URL", "")

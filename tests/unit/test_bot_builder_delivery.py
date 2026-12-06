@@ -28,3 +28,21 @@ def test_activation_dm_shows_database_url_only_when_given():
 def test_every_job_message_exists():
     for kind in ("late_alert", "give_up_alert", "remind_30", "remind_7", "expire"):
         assert d.owner_message(ORDER, kind)
+
+
+def test_builder_settings_are_saved_in_the_database_like_the_other_keys(monkeypatch):
+    from modules import owner_env as oe
+    names = {"BOT_BUILDER_GITHUB_TOKEN", "BOT_BUILDER_GITHUB_ORG", "BUILT_BOTS_ADMIN_DATABASE_URL", "BUILT_BOTS_PUBLIC_HOST",
+             "BUILT_BOTS_PUBLIC_PORT", "BOT_BUILDER_PAGES_URL"}
+    assert names <= set(oe.BY_NAME) and "Build your own bot" in oe.GROUPS
+    assert oe.BY_NAME["BOT_BUILDER_GITHUB_TOKEN"].secret and oe.BY_NAME["BUILT_BOTS_ADMIN_DATABASE_URL"].secret
+    assert (names - {"BOT_BUILDER_PAGES_URL"}) <= oe.LIVE          # re-read while running, no redeploy
+    # the delivery code reads them through owner_env, so a value saved in the database is what it uses
+    monkeypatch.setattr(oe, "env", lambda name, default="": {"BOT_BUILDER_GITHUB_TOKEN": "tok", "BOT_BUILDER_GITHUB_ORG": "acme"}.get(name, default))
+    assert d._settings() == {"token": "tok", "org": "acme"}
+
+
+def test_builder_settings_are_encrypted_when_saved():
+    from modules import owner_env as oe
+    spec = oe.BY_NAME["BOT_BUILDER_GITHUB_TOKEN"]
+    assert oe.shown(spec, "ghp_x") == "set (hidden)"
