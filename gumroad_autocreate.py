@@ -36,6 +36,18 @@ NOTIFIED_KEY = "gumroad_auto_notified:{ptype}"
 REFRESH_SECONDS = 60
 RETRY_SECONDS = 6 * 3600
 
+def _bot_builder_price():
+    from modules import bot_builder as bb
+    return float(bb.PRICE_USD)
+
+
+def _bot_builder_description():
+    from modules import bot_builder as bb
+    return (f"Your own Discord bot made from up to {bb.MAX_FUNCTIONS} functions (Leveling, Welcome, Tickets, AutoMod, Confessions, Music). "
+            f"One-time payment, covers {bb.LICENSE_YEARS} years. You get a private GitHub repo within {bb.ACTIVATION_HOURS} hours to deploy "
+            "on your own host. Always buy through the link the bot gives you, it carries your order.")
+
+
 def _plan_price(product):
     from modules import user_subs
     return user_subs.price_usd(product)
@@ -92,6 +104,11 @@ PRODUCTS = {
         "name": "Anime Feed Upgrade - Monthly", "legacy": [], "kind": "membership", "period": "monthly",
         "price": lambda: _plan_price("anime_plus"),
         "description": "Follow up to 50 anime, DM alerts and quiet hours, in any server. Renews monthly, cancel any time.",
+    },
+    "bot_builder": {
+        "name": "Build Your Own Bot", "legacy": [], "kind": "one_time",
+        "price": _bot_builder_price,
+        "description": _bot_builder_description(),
     },
     "disguild_boost_7d": {
         "name": "Disguild Boost - 7 days", "legacy": [], "kind": "one_time",

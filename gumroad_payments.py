@@ -63,6 +63,9 @@ def expected_price_usd(payment_type: str) -> Optional[float]:
     from modules import user_subs
     if user_subs.is_plan(payment_type):
         return user_subs.price_usd(payment_type)
+    if payment_type == "bot_builder":
+        from modules import bot_builder as bb          # the one place the $20 lives
+        return float(bb.PRICE_USD)
     if payment_type in _PRICE_ATTRS:
         return float(getattr(config, _PRICE_ATTRS[payment_type]))
     tier = config.XP_SERVER_BOOST_TIERS.get(payment_type)

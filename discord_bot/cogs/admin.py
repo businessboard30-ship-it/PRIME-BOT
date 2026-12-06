@@ -375,6 +375,7 @@ class AdminCog(commands.Cog):
         "premium": "Premium subscriptions",
         "hardcore_roast": "Hardcore roast",
         "ad_placement": "Ad placements",
+        "bot_builder": "Build Your Own Bot orders",
     }
 
     @admin.command(name="revenue", description="[Owner] Revenue dashboard across all paid features")
