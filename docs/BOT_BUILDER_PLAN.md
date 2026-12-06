@@ -25,6 +25,9 @@ Everything above is already encoded in `modules/bot_builder.py` (one place for e
 
 ### 2.1 Database: one isolated database per bot (changed from my first suggestion)
 
+> **Update 6 Dec 2026: zero setup.** No database variable is needed. By default the provisioner uses the bot's own `DATABASE_URL` server (the same way clones share it) and finds the public address itself (`DATABASE_URL`, Railway's TCP proxy variables, or `DATABASE_PUBLIC_URL`). Because that server is then reachable from owners' hosts, `harden_instance()` grants the admin role access and then removes PUBLIC connect from every other database, so a buyer's role can reach only its own `bb_<id>` database. A separate Postgres is still supported and still the safer choice later: save `BUILT_BOTS_ADMIN_DATABASE_URL` (and `BUILT_BOTS_PUBLIC_HOST`/`PORT`) in `/admin envsetup`. If `DATABASE_URL` is an internal address and Railway's TCP proxy is off, activation fails with a clear message instead of guessing.
+
+
 My first suggestion was "the built bot calls our API with a key instead of touching our database". After reading the code that does not work: **128 of 237 cogs call the 20,000-line `database.py` directly** (asyncpg), and its schema is created by `database.py` itself. A gateway would mean rewriting that data layer, and your modules are the thing you want reused.
 
 The same goal (a buyer can never read other servers' data, and we can switch a bot off) is reached another way:
