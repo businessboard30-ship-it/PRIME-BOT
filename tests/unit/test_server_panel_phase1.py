@@ -238,11 +238,11 @@ def test_premium_lapsed_shows_locked_state(env):
     async def go():
         v = await env.views.PremiumView.create(interaction())
         assert "not active" in text_of(v)
-        assert "Go Premium" in buttons(v)
+        assert any((l or "").startswith("Go Premium") for l in buttons(v))      # "Go Premium — pick a plan" since #710
         env.db.is_guild_premium_active.return_value = True
         env.db.get_guild_premium.return_value = {"expires_at": NOW + timedelta(days=5)}
         v2 = await env.views.PremiumView.create(interaction())
-        assert "Renew" in buttons(v2)
+        assert any((l or "").startswith("Renew") for l in buttons(v2))
     run(go())
 
 
