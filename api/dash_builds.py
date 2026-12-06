@@ -46,6 +46,7 @@ def _err(status: int, message: str, code: str = None) -> dict:
 async def builds_list(uid, q, db):
     orders = await store.list_orders(int(uid))
     return {"builds": [_view(o) for o in orders if o.get("status") != bb.CANCELLED],
+            "functions": [{"key": f.key, "label": f.label, "emoji": f.emoji, "blurb": f.blurb} for f in bb.FUNCTIONS.values()],
             "rules": {"price_usd": bb.PRICE_USD, "max_functions": bb.MAX_FUNCTIONS, "years": bb.LICENSE_YEARS, "ready_hours": bb.ACTIVATION_HOURS},
             "env": ["DISCORD_TOKEN", "LICENSE_KEY", "DATABASE_URL"]}
 
@@ -114,5 +115,45 @@ async def build_set_github(uid, body, db):
     return {"ok": True, "github_username": name, "invited": invited}
 
 
+async def build_save_functions(uid, body, db):
+    """Step 1 of the web order: the owner's picks (up to the maximum), saved on their open order."""
+    keys = (body or {}).get("functions")
+    if not isinstance(keys, list):
+        return _err(400, "Pick at least one function.")
+    try:
+        order = await store.save_functions(int(uid), [str(k) for k in keys])
+    except ValueError as e:
+        return _err(400, str(e))
+    return {"ok": True, "build": _view(order)}
+
+
+async def build_start(uid, body, db):
+    """Step 2: bot token, GitHub username and database choice, then the checkout link. The token goes to Discord once to be checked and is
+    DISCARDED: it is never stored, logged, returned or put in an order. Only the application id and bot name are kept."""
+    from modules import bot_builder_checkout as checkout
+    from modules import bot_builder_secure as secure
+    order = await store.get_open_order(int(uid))
+    if not order or not order.get("functions"):
+        return _err(400, "Pick at least one function first.")
+    github = secure.clean_github(str((body or {}).get("github") or ""))
+    if not github:
+        return _err(400, "That doesn't look like a GitHub username.")
+    db_mode = secure.clean_db_mode(str((body or {}).get("db_mode") or "managed"))
+    if not db_mode:
+        return _err(400, "Pick managed or your own database.")
+    if not await secure.count_attempt(order["id"], int(uid)):
+        return _err(409, "This order can't take a token any more (already paid, cancelled, or too many tries).")
+    info, error = await secure.check_token(str((body or {}).get("token") or ""))
+    if error:
+        return _err(422, error)
+    if not await secure.save_details(order["id"], int(uid), info["application_id"], info["bot_name"], github, db_mode):
+        return _err(409, "This order can't be changed any more.")
+    started = await checkout.start_checkout(int(uid))
+    if not started.get("ok"):
+        return _err(503, started.get("error") or "Checkout isn't ready yet.")
+    return {"ok": True, "bot_name": info["bot_name"], "url": started["url"]}
+
+
 ROUTES = {"builds_list": builds_list}
-WRITES = {"build_rotate_db": build_rotate_db, "build_set_github": build_set_github}
+WRITES = {"build_rotate_db": build_rotate_db, "build_set_github": build_set_github,
+          "build_save_functions": build_save_functions, "build_start": build_start}

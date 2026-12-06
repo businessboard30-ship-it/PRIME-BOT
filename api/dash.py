@@ -1340,7 +1340,8 @@ async def _route(method: str, query: dict, headers, body: dict):
                                                       "friend_request": (10, 300), "message_send": (15, 60), "message_report": (6, 300),
                                                       "friend_block": (10, 300),
                                                       "member_stepup": (5, 300), "member_data_delete": (3, 3600),
-                                                      "build_rotate_db": (3, 3600), "build_set_github": (5, 300)}.get(action, (30, 60)))
+                                                      "build_rotate_db": (3, 3600), "build_set_github": (5, 300),
+                                                      "build_save_functions": (20, 60), "build_start": (6, 300)}.get(action, (30, 60)))
         from api import dash_dev
         if action in dash_dev.FRESH_WRITES:          # gate first (402), then step-up (403); handlers never see the session
             gate = await dash_dev.require_dev(uid, db)

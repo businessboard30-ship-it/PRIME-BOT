@@ -177,6 +177,9 @@ def _inter(user_id=42, values=("music",)):
     inter.guild = SimpleNamespace(id=1)
     inter.response.send_message = AsyncMock()
     inter.response.edit_message = AsyncMock()
+    inter.response.defer = AsyncMock()
+    inter.followup.send = AsyncMock()
+    inter.edit_original_response = AsyncMock()
     return inter
 
 
@@ -188,7 +191,8 @@ def test_picking_saves_and_redraws(monkeypatch):
     inter = _inter()
     run(item.callback(inter))
     vb.store.save_functions.assert_awaited_once_with(42, ["music", "welcome"], 1, None)
-    inter.response.edit_message.assert_awaited_once()
+    inter.response.defer.assert_awaited_once()                      # acknowledged before the save
+    inter.edit_original_response.assert_awaited_once()
 
 
 def test_a_database_error_is_told_kindly_and_not_raised(monkeypatch):
@@ -197,7 +201,7 @@ def test_a_database_error_is_told_kindly_and_not_raised(monkeypatch):
     item.item._values = ["music"]
     inter = _inter()
     run(item.callback(inter))
-    assert "couldn't save" in inter.response.send_message.await_args.args[0]
+    assert "couldn't save" in inter.followup.send.await_args.args[0]
 
 
 def test_xp_admin_still_reachable_from_the_hub(monkeypatch):
@@ -216,3 +220,33 @@ def test_the_leaderboard_settings_button_now_opens_the_hub(monkeypatch):
     inter = _inter()
     run(lb.LeaderboardSettingsButton(1, None).callback(inter))
     sent.assert_awaited_once_with(inter, None)
+
+
+def test_open_button_needs_no_database_and_points_at_the_dashboard(monkeypatch):
+    boom = AsyncMock(side_effect=AssertionError("must not touch the database"))
+    monkeypatch.setattr(vb.store, "get_open_order", boom)
+    monkeypatch.setattr(vb.store, "save_functions", boom)
+    inter = _inter()
+    run(vb.BuilderOpenButton(None).callback(inter))
+    view = inter.response.send_message.await_args.kwargs["view"]
+    urls = [getattr(i, "url", None) for i in _items(view)]
+    assert any(u and u.endswith("/#/bots") for u in urls)
+    boom.assert_not_awaited()
+
+
+def test_continue_button_sends_to_the_dashboard_not_a_signed_link():
+    inter = _inter()
+    run(vb.BuilderContinueButton(None).callback(inter))
+    view = inter.response.send_message.await_args.kwargs["view"]
+    assert any((getattr(i, "url", "") or "").endswith("/#/bots") for i in _items(view))
+
+
+def test_settings_hub_acknowledges_before_any_lookup(monkeypatch):
+    order = []
+    inter = _inter()
+    inter.response.defer = AsyncMock(side_effect=lambda **k: order.append("defer"))
+    async def slow(*a, **k): order.append("lookup"); return True
+    monkeypatch.setattr(vb.db, "is_guild_premium_active", slow, raising=False)
+    run(vb.open_settings_hub(inter, None))
+    assert order[0] == "defer" and "lookup" in order
+    inter.followup.send.assert_awaited_once()

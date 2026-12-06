@@ -110,3 +110,8 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
 ## 7. Owners' web dashboard (added 6 December 2026)
 
 `#/bots` in the web dashboard ("My bots" under Builders) lists the signed-in owner's own orders: status, picked functions, dates, repo link, database mode. Owners can change the GitHub username that gets the repo invite (a new invite is sent when the bot is already active) and, for a running bot on a database we manage, get a **new database URL** (the answer to "I lost my DATABASE_URL"; shown once, needs the Discord step-up check and a confirmation, 3 per hour). Backend: `api/dash_builds.py`. Everything is scoped to the session user; no licence key, database URL or payment reference is ever listed.
+
+## 8. The whole order on the web (added 6 December 2026)
+
+The Discord buttons were timing out because each one read the database before answering, and Discord drops a click that is not answered within 3 seconds. Now: the Settings hub and the function picker acknowledge first and look things up after (with an 8-second cap on the database), and **Build your own bot** and **Continue** answer instantly with a link to the dashboard's `#/bots` page. The order itself (pick functions, bot token, GitHub username, database choice, checkout) happens there behind the dashboard's Discord sign-in: `build_save_functions` and `build_start` in `api/dash_builds.py` reuse the same token check, attempt cap and Gumroad checkout as the old secure page. The token is checked once with Discord and discarded, never stored or logged. The old signed-link page (`bot-builder-pages/`) still works for links already sent.
+

@@ -12,6 +12,7 @@ Custom ids carry the clone, so panels keep working after a restart.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from typing import Optional
@@ -24,6 +25,21 @@ from modules import bot_builder as bb
 from modules import bot_builder_store as store
 
 logger = logging.getLogger(__name__)
+
+DB_WAIT_SECONDS = 8      # never let a slow database hold a click: Discord drops a button that isn't answered within 3 seconds
+
+
+def dashboard_link_view(text: str, label: str = "Open the dashboard") -> discord.ui.LayoutView:
+    """An ephemeral note with ONE link button to the web dashboard's My bots page (the whole order happens there, behind Discord sign-in)."""
+    import config
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=discord.Color.green())
+    box.add_item(discord.ui.TextDisplay(text))
+    box.add_item(discord.ui.ActionRow(discord.ui.Button(
+        label=label, emoji="🛠️", style=discord.ButtonStyle.link, url=f"{config.DASH_PAGES_URL.rstrip('/')}/#/bots")))
+    view.add_item(box)
+    return view
+
 
 
 def _clone_part(clone_id) -> str:
@@ -62,14 +78,15 @@ def builder_view(clone_id, picks, note: Optional[str] = None) -> discord.ui.Layo
 
 
 async def open_settings_hub(interaction: discord.Interaction, clone_id) -> None:
-    """The leaderboard Settings button: open the hub for whoever tapped it."""
+    """The leaderboard Settings button: open the hub for whoever tapped it. Acknowledges FIRST, then looks things up."""
+    await interaction.response.defer(ephemeral=True)
     is_premium = False
     if interaction.guild:
         try:
-            is_premium = await db.is_guild_premium_active(interaction.guild.id, clone_id)
+            is_premium = await asyncio.wait_for(db.is_guild_premium_active(interaction.guild.id, clone_id), DB_WAIT_SECONDS)
         except Exception:
             logger.warning('[settings] premium status lookup failed', exc_info=True)
-    await interaction.response.send_message(
+    await interaction.followup.send(
         view=hub_view(clone_id, interaction.guild.id if interaction.guild else 0,
                       show_premium=bool(interaction.guild and not is_premium)),
         ephemeral=True,
@@ -88,13 +105,10 @@ class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^b
         return cls(_clone_from(match.group(1)))
 
     async def callback(self, interaction: discord.Interaction):
-        picks = []
-        try:
-            order = await store.get_open_order(interaction.user.id)
-            picks = list(order["functions"]) if order else []
-        except Exception:
-            logger.warning("[bot-builder] couldn't load the open order", exc_info=True)
-        await interaction.response.send_message(view=builder_view(self.clone_id, picks), ephemeral=True)
+        # No database work here, so it can never time out: the whole order (pick, bot token, payment) is on the web dashboard.
+        await interaction.response.send_message(view=dashboard_link_view(
+            f"## 🛠️ Build your own bot\n{bb.terms_text()}\n\nOpen the dashboard to pick your functions, add your bot token and pay. "
+            "You sign in with Discord, so nothing secret goes through this chat."), ephemeral=True)
 
 
 class BuilderContinueButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:go:(-|\d+)$"):
@@ -109,23 +123,9 @@ class BuilderContinueButton(discord.ui.DynamicItem[discord.ui.Button], template=
         return cls(_clone_from(match.group(1)))
 
     async def callback(self, interaction: discord.Interaction):
-        import config
-        from utils.bot_builder_link import sign_link
-        if not config.BOT_BUILDER_PAGES_URL or not config.VERIFY_SIGNING_SECRET:
-            return await interaction.response.send_message("The secure page isn't switched on yet. Please try again later.", ephemeral=True)
-        try:
-            order = await store.get_open_order(interaction.user.id)
-        except Exception:
-            logger.warning("[bot-builder] couldn't load the open order", exc_info=True)
-            order = None
-        if not order or not order.get("functions"):
-            return await interaction.response.send_message("Pick at least one function first.", ephemeral=True)
-        url = f"{config.BOT_BUILDER_PAGES_URL}/?t={sign_link(config.VERIFY_SIGNING_SECRET, interaction.user.id, order['id'])}"
-        view = discord.ui.View(timeout=None)
-        view.add_item(discord.ui.Button(label="Open secure page", emoji="🔒", style=discord.ButtonStyle.link, url=url))
-        await interaction.response.send_message(
-            "Open the secure page to enter your bot token and pay. **Never send your token in Discord.** The link works for 30 minutes and is only for you.",
-            view=view, ephemeral=True)
+        # Old panels may still show this button: send them to the dashboard, which carries on from the saved picks.
+        await interaction.response.send_message(view=dashboard_link_view(
+            "Continue in the dashboard: add your bot token and pay. You sign in with Discord. **Never send your token in Discord.**"), ephemeral=True)
 
 
 class XPAdminButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:xp:(-|\d+)$"):
@@ -178,16 +178,17 @@ class BuilderFunctionSelect(discord.ui.DynamicItem[discord.ui.Select], template=
         return cls(_clone_from(match.group(1)))
 
     async def callback(self, interaction: discord.Interaction):
+        await interaction.response.defer()                       # acknowledge first; the save below may be slow
         guild_id = interaction.guild.id if interaction.guild else None
         try:
-            order = await store.save_functions(interaction.user.id, self.item.values, guild_id, self.clone_id)
+            order = await asyncio.wait_for(
+                store.save_functions(interaction.user.id, self.item.values, guild_id, self.clone_id), DB_WAIT_SECONDS)
         except ValueError as e:
-            return await interaction.response.send_message(str(e), ephemeral=True)
+            return await interaction.followup.send(str(e), ephemeral=True)
         except Exception:
             logger.warning("[bot-builder] couldn't save the picks", exc_info=True)
-            return await interaction.response.send_message("I couldn't save that right now. Try again in a moment.",
-                                                           ephemeral=True)
-        await interaction.response.edit_message(view=builder_view(self.clone_id, list(order["functions"]), "✅ Saved."))
+            return await interaction.followup.send("I couldn't save that right now. Try again in a moment.", ephemeral=True)
+        await interaction.edit_original_response(view=builder_view(self.clone_id, list(order["functions"]), "✅ Saved."))
 
 
 DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect, BuilderContinueButton, SettingsPremiumButton)
