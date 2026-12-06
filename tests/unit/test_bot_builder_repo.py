@@ -64,3 +64,27 @@ def test_each_combination_builds_and_its_cogs_import(combo, tmp_path):
     rp.build(ROOT, combo, tmp_path)
     r = _import_cogs(tmp_path, bb.cogs_for(combo))
     assert r.returncode == 0, r.stderr[-800:]
+
+
+def test_the_built_entry_point_turns_on_built_bot_mode_before_anything_loads(tmp_path):
+    rp.build(ROOT, ["tickets"], tmp_path)
+    text = (tmp_path / "bot.py").read_text()
+    assert text.index('os.environ["BUILT_BOT"] = "1"') < text.index("import discord")
+
+
+def test_built_bot_mode_counts_as_premium_and_prime_bot_itself_does_not(monkeypatch):
+    import asyncio
+    import config
+    from database import db
+
+    async def boom(*a, **k):
+        raise AssertionError("must not look the server up in built mode")
+
+    monkeypatch.setattr(config, "BUILT_BOT", False)
+    assert config.BUILT_BOT is False
+    monkeypatch.setattr(db, "get_guild_premium", lambda *a, **k: asyncio.sleep(0, result=None))
+    assert asyncio.run(db.is_guild_premium_active(123)) is False
+    monkeypatch.setattr(config, "BUILT_BOT", True)
+    monkeypatch.setattr(db, "get_guild_premium", boom)
+    assert asyncio.run(db.is_guild_premium_active(123)) is True
+    assert asyncio.run(db.is_guild_premium_active(0)) is False
