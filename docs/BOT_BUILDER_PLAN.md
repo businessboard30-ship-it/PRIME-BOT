@@ -1,6 +1,6 @@
 # Build Your Own Bot: plan
 
-Status: phase 1 is merged (PR #724). Everything after it is below. Last updated 6 December 2026.
+Status: phases 1 and 2 are built (PRs #724 and the provisioner PR). Everything after it is below. Last updated 6 December 2026.
 
 ## 1. What we are building
 
@@ -89,7 +89,7 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
 | Phase | What | Done when |
 |---|---|---|
 | 1 | Settings hub, picker (max 3), `bot_builds` table, rules module | **Merged (#724)** |
-| 2 | **Database provisioner**: create DB + role, revoke public connect, limits, disable/drop. Tested against a real Postgres | A buyer's role cannot connect to or see any other database; disable and re-enable work |
+| 2 | **Database provisioner**: create DB + role, revoke public connect, limits, disable/drop. Tested against a real Postgres | **Built** (`modules/bot_builder_db.py`): a buyer's role cannot connect to or see any other database; disable and re-enable work |
 | 3 | **Secure web page** on Cloudflare Pages (Discord sign-in, token check, GitHub username, DB choice); token never stored or logged | Token validated and discarded, order moves to awaiting payment |
 | 4 | **Checkout**: Paystack, PayPal (Stripe optional); signed webhooks; idempotent | A test payment marks one order paid exactly once, even if the webhook repeats |
 | 5 | **Repo generator**: manifests, exclusion scan, template, GitHub API, smoke boot test per combination | Every function combination builds and boots in CI |
