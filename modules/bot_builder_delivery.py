@@ -27,6 +27,7 @@ from typing import Dict, Optional
 import aiohttp
 
 from modules import bot_builder as bb
+from modules import bot_builder_license as licence
 from modules import bot_builder_repo as repo
 from modules import owner_env
 
@@ -131,7 +132,8 @@ async def activate(order: Dict, root: Optional[Path] = None) -> Dict:
         result["database_url"] = await managed_database_url(order)
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "bot"
-        await asyncio.to_thread(repo.build, root, order["functions"], out)
+        result["license_key"], public_key = await licence.key_for(order)
+        await asyncio.to_thread(repo.build, root, order["functions"], out, public_key)
         async with aiohttp.ClientSession() as session:
             full = await ensure_repo(session, cfg["token"], cfg["org"], repo_name(order))
             await push_folder(out, full, cfg["token"])
@@ -147,7 +149,7 @@ def owner_message(order: Dict, kind: str) -> str:
         lines = [f"✅ **{name} is ready.** Accept the GitHub invite for **{order['repo_url']}** (check your email or github.com/notifications).",
                  "", "Deploy it on your own host and set these environment variables there (never put them in the repo):",
                  "• `DISCORD_TOKEN` : your bot's token from the Discord developer portal",
-                 "• `LICENSE_KEY` : sent separately before launch of licence checks"]
+                 f"• `LICENSE_KEY` : `{order['license_key']}`"]
         if order.get("database_url"):
             lines += ["• `DATABASE_URL` : `" + order["database_url"] + "` (shown once, save it now; ask for a new one if you lose it)"]
         else:
