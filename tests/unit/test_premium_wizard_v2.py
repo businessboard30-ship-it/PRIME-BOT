@@ -482,7 +482,9 @@ def test_perks_for_xp_tools_and_bulk_ai_are_listed_and_match_the_code_that_enfor
     free, prem = ai_bulk.caps_for(False), ai_bulk.caps_for(True)
     b = by["ai_bulk"]
     assert str(prem["create"]) in b.blurb and str(prem["delete_roles"]) in b.blurb
-    assert b.free == f"{free['create']} channels · {free['create_roles']} roles per request"
+    cf, cp = ai_bulk.close_caps(False), ai_bulk.close_caps(True)
+    assert b.free == f"{free['create']} channels · {free['create_roles']} roles · {cf['close_tickets']} tickets per request"
+    assert f"close up to {cp['close_tickets']} support tickets" in b.blurb and cp["close_tickets"] > cf["close_tickets"] and cp["archive_threads"] > cf["archive_threads"]
     assert prem["create"] > free["create"] and prem["create_roles"] > free["create_roles"]
     rows = {r[0]: r for r in pp.limit_rows()}                                       # and the compare table reads them live too
     assert rows["AI bulk channels"][1:3] == (str(free["create"]), str(prem["create"]))
