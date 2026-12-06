@@ -1,6 +1,6 @@
 # Build Your Own Bot: plan
 
-Status: phases 1 and 2 are built (PRs #724 and the provisioner PR). Everything after it is below. Last updated 6 December 2026.
+Status: phases 1 and 2 are merged (#724, #726); phase 4 Paystack checkout is built (PayPal and Stripe still to add). Everything after it is below. Last updated 6 December 2026.
 
 ## 1. What we are building
 
@@ -91,7 +91,7 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
 | 1 | Settings hub, picker (max 3), `bot_builds` table, rules module | **Merged (#724)** |
 | 2 | **Database provisioner**: create DB + role, revoke public connect, limits, disable/drop. Tested against a real Postgres | **Built** (`modules/bot_builder_db.py`): a buyer's role cannot connect to or see any other database; disable and re-enable work |
 | 3 | **Secure web page** on Cloudflare Pages (Discord sign-in, token check, GitHub username, DB choice); token never stored or logged | Token validated and discarded, order moves to awaiting payment |
-| 4 | **Checkout**: Paystack, PayPal (Stripe optional); signed webhooks; idempotent | A test payment marks one order paid exactly once, even if the webhook repeats |
+| 4 | **Checkout**: Paystack, PayPal (Stripe optional); signed webhooks; idempotent | **Paystack built** (`modules/bot_builder_checkout.py`): a payment marks one order paid exactly once, even if the webhook repeats or ten arrive at once (real-Postgres test). `mark_paid` is provider-agnostic; PayPal Orders and Stripe still to add. Not yet reachable by buyers: the Continue button and secure page are phase 3 |
 | 5 | **Repo generator**: manifests, exclusion scan, template, GitHub API, smoke boot test per combination | Every function combination builds and boots in CI |
 | 6 | **Activation and expiry jobs**: 6-hour target with retries, reminders, expiry, grace, drop, owner DMs | A paid order reaches ACTIVE; an expired one stops |
 | 7 | **Hardening**: terms and refunds, abuse limits, monitoring, owner panel screen for orders | Launch checklist signed off |

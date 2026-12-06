@@ -45,6 +45,9 @@ async def ensure_tables() -> None:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 CONSTRAINT bot_builds_max_functions CHECK (cardinality(functions) <= {bb.MAX_FUNCTIONS})
             )""")
+        # What we asked the gateway to charge (set by us at checkout, never taken from the buyer). The webhook must match it exactly.
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS charge_amount_minor BIGINT")
+        await conn.execute("ALTER TABLE bot_builds ADD COLUMN IF NOT EXISTS charge_currency TEXT")
         await conn.execute("CREATE INDEX IF NOT EXISTS bot_builds_owner_idx ON bot_builds (owner_user_id, created_at DESC)")
         await conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS bot_builds_payment_uq ON bot_builds (provider, provider_ref)
