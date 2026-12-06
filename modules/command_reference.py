@@ -145,6 +145,7 @@ _COMMAND_QUESTION_HINTS = (
     "font", "fonts", "rename", "restyle", "fancy text",
     "lock", "unlock", "lockdown", "schedule", "remind", "announce", "post ", "channel", "role",
     "set up", "setup", "create ", "delete ", "remove ", "drill", "welcome", "clean ", "purge",
+    "confess",
 )
 
 
