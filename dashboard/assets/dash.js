@@ -2033,10 +2033,6 @@
     if (b.expires_at) facts.push((b.status === "expired" ? "Ended " : "Covered until ") + when2(b.expires_at) + (b.status === "active" && b.days_left != null ? " (" + b.days_left + " days left)" : ""));
     facts.push("Database: " + (b.db_mode === "own" ? "your own Postgres" : "managed by us"));
     card.appendChild(h("p", { class: "muted", text: facts.join(" \u00b7 ") }));
-    if (b.status === "draft" || b.status === "awaiting_payment") {
-      card.appendChild(h("p", { text: "Finish this in Discord: Leaderboard, Settings, Build your own bot, then Continue." }));
-      return card;
-    }
     if (b.repo_url) card.appendChild(h("p", null, "Your repo: ", h("a", { href: b.repo_url, target: "_blank", rel: "noopener noreferrer", text: b.repo_url.replace("https://github.com/", "") })));
     if (b.status === "active") {
       card.appendChild(h("p", { class: "muted", text: "On your own host set DISCORD_TOKEN (your bot's token), LICENSE_KEY and DATABASE_URL (both were sent to you in a Discord DM). Never put them in the repo." }));
@@ -2075,18 +2071,60 @@
     card.appendChild(msg);
     return card;
   }
+  function botBuilder(j, open) {
+    var picks = open ? open.functions.map(function (f) { return f.key; }) : [];
+    var card = section(open ? "Finish your order" : "Build a bot");
+    card.appendChild(h("p", { class: "muted", text: "Pick up to " + j.rules.max_functions + " functions. $" + j.rules.price_usd + " once, covered for " + j.rules.years + " years, ready within " + j.rules.ready_hours + " hours. We don't host it: you get a private GitHub repo to deploy on your own host." }));
+    var boxes = [];
+    var list = h("div", { class: "field" });
+    j.functions.forEach(function (f) {
+      var cb = h("input", { type: "checkbox", value: f.key, id: "fn_" + f.key });
+      cb.checked = picks.indexOf(f.key) >= 0; boxes.push(cb);
+      list.appendChild(h("label", { class: "row", for: "fn_" + f.key, style: "display:flex;gap:10px;align-items:flex-start;margin:6px 0" }, cb, h("span", null, h("b", { text: f.emoji + " " + f.label }), h("br"), h("small", { class: "muted", text: f.blurb }))));
+    });
+    function chosen() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); }
+    function limit() { var n = chosen().length; boxes.forEach(function (b) { if (!b.checked) b.disabled = n >= j.rules.max_functions; }); }
+    boxes.forEach(function (b) { b.addEventListener("change", limit); }); limit();
+    card.appendChild(list);
+    var msg = h("p", { class: "muted", role: "status", text: "" });
+    var save = h("button", { class: "btn sm", type: "button", text: open ? "Update picks" : "Save my picks" });
+    save.addEventListener("click", function () {
+      if (!chosen().length) { msg.textContent = "Pick at least one function."; return; }
+      save.disabled = true; msg.textContent = "Saving\u2026";
+      api("build_save_functions", null, { functions: chosen() }).then(function () { renderBots(); })
+        .catch(function (e) { msg.textContent = e.message; save.disabled = false; });
+    });
+    card.appendChild(save);
+    if (open && picks.length) {
+      card.appendChild(h("h3", { text: "Your bot's details", style: "margin-top:20px" }));
+      var tok = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "From your application's Bot page", "aria-label": "Bot token" });
+      var gh = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: "octocat", value: open.github_username || "", "aria-label": "GitHub username" });
+      var dbm = h("select", { "aria-label": "Database" }, h("option", { value: "managed", text: "Managed by us (recommended)" }), h("option", { value: "own", text: "My own Postgres" }));
+      var go = h("button", { class: "btn primary", type: "button", text: "Continue to payment" });
+      go.addEventListener("click", function () {
+        if (!tok.value.trim() || !gh.value.trim()) { msg.textContent = "Fill in your bot token and GitHub username."; return; }
+        go.disabled = true; msg.textContent = "Checking your token with Discord\u2026";
+        api("build_start", null, { token: tok.value.trim(), github: gh.value.trim(), db_mode: dbm.value }).then(function (r) {
+          tok.value = ""; msg.textContent = "Token accepted for " + r.bot_name + ". Opening payment\u2026"; location.href = r.url;
+        }).catch(function (e) { tok.value = ""; msg.textContent = e.message; go.disabled = false; });
+      });
+      card.appendChild(h("div", { class: "field" }, h("label", { text: "Bot token" }), tok, h("small", { class: "muted", text: "Developer Portal, your application, Bot, Reset Token. We check it with Discord once and throw it away. It is never saved or logged. You set it yourself as DISCORD_TOKEN on your own host." })));
+      card.appendChild(h("div", { class: "field" }, h("label", { text: "Your GitHub username" }), gh, h("small", { class: "muted", text: "We add you to a private repo with your bot's code." })));
+      card.appendChild(h("div", { class: "field" }, h("label", { text: "Database" }), dbm));
+      card.appendChild(go);
+    }
+    card.appendChild(msg);
+    return card;
+  }
   function renderBots() {
     var main = renderMemberShell("bots");
     var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
     add(main, [pageHead("For builders", "My bots"), body]);
     api("builds_list").then(function (j) {
       body.textContent = "";
-      if (!j.builds.length) {
-        var c = section("No bots yet");
-        c.appendChild(h("p", { text: "Pick up to " + j.rules.max_functions + " functions and get your own bot for $" + j.rules.price_usd + ", one time, covered for " + j.rules.years + " years. Start in Discord: Leaderboard, Settings, Build your own bot." }));
-        body.appendChild(c); return;
-      }
-      j.builds.forEach(function (b) { body.appendChild(botCard(b, j.rules, renderBots)); });
+      var open = j.builds.filter(function (b) { return b.status === "draft" || b.status === "awaiting_payment"; })[0] || null;
+      body.appendChild(botBuilder(j, open));
+      j.builds.filter(function (b) { return b !== open; }).forEach(function (b) { body.appendChild(botCard(b, j.rules, renderBots)); });
     }).catch(function (e) { body.textContent = ""; fail(body, e); });
   }
 
