@@ -18,6 +18,7 @@ Nothing in here touches Discord -- it is all plain functions so it can be unit-t
 import json
 import re
 import time
+from datetime import datetime
 from typing import Dict, Iterable, List, Optional, Tuple
 
 MAX_CREATE = 15                 # channels made by one request
@@ -53,6 +54,47 @@ def caps_for(premium: bool) -> Dict[str, int]:
         return dict(PREMIUM_CAPS)
     return {"create": MAX_CREATE, "delete_channels": MAX_DELETE_CHANNELS,
             "create_roles": MAX_CREATE_ROLES, "delete_roles": MAX_DELETE_ROLES}
+
+
+# Closing support tickets / archiving quiet threads in one request. Kept apart from caps_for() on purpose (that dict is the
+# channel/role set and has its own tests). Closing a ticket sends a transcript and renames + locks a channel, so the free
+# number is modest; archiving a thread is fully reversible (unarchive it), so that number is higher.
+MAX_CLOSE_TICKETS = 10
+MAX_ARCHIVE_THREADS = 25
+PREMIUM_CLOSE_CAPS = {"close_tickets": 50, "archive_threads": 100}
+
+
+def close_caps(premium: bool) -> Dict[str, int]:
+    """{"close_tickets", "archive_threads"} for a server."""
+    if premium:
+        return dict(PREMIUM_CLOSE_CAPS)
+    return {"close_tickets": MAX_CLOSE_TICKETS, "archive_threads": MAX_ARCHIVE_THREADS}
+
+
+def close_upsell(premium: bool, key: str) -> str:
+    """Like cap_upsell, for the close_caps keys (\"\" when already Premium)."""
+    if premium:
+        return ""
+    try:
+        from modules.premium_perks import trial_hint
+        hint = trial_hint()
+    except Exception:
+        hint = ""
+    return f" Premium raises this to {PREMIUM_CLOSE_CAPS[key]}." + hint
+
+
+def idle_days(last_activity: datetime, now: datetime) -> int:
+    """Whole days since last_activity (never negative; a clock a little ahead of ours counts as 0)."""
+    return max(0, (now - last_activity).days)
+
+
+def select_stale(items: Iterable[Tuple[object, datetime]], min_idle_days: int, now: datetime,
+                 cap: int) -> Tuple[List[Tuple[object, datetime]], int]:
+    """From (key, last_activity) pairs keep those idle for at least min_idle_days, QUIETEST FIRST, at most `cap`.
+    Returns (picked, how_many_more_matched_but_did_not_fit)."""
+    ok = sorted((it for it in items if idle_days(it[1], now) >= max(0, int(min_idle_days))), key=lambda it: it[1])
+    cap = max(0, int(cap))
+    return ok[:cap], max(0, len(ok) - cap)
 
 
 def cap_upsell(premium: bool, key: str) -> str:

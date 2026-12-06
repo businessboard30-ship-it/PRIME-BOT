@@ -75,6 +75,7 @@ def perks() -> Tuple[Perk, ...]:
     all_colours = len(apps.COLORS)
     plus_ai = config.PREMIUM_PLUS_SCAM_VISION_DAILY
     bulk_free, bulk_prem = ai_bulk.caps_for(False), ai_bulk.caps_for(True)
+    close_free, close_prem = ai_bulk.close_caps(False), ai_bulk.close_caps(True)
     cat_free, cat_prem = cs.FREE, cs.PREMIUM
 
     return (
@@ -164,10 +165,11 @@ def perks() -> Tuple[Perk, ...]:
              plus=f"{config.PREMIUM_PLUS_REPLY_CAP} a day per person",
              pitch=f"{ai.REPLY_CAP_PREMIUM} a day per person (free: {ai.REPLY_CAP_NORMAL})"),
         Perk("ai_bulk", "ai", "⚡", "Bigger AI bulk jobs",
-             f"Ask the AI to create up to {bulk_prem['create']} channels or {bulk_prem['create_roles']} roles, or delete up to "
-             f"{bulk_prem['delete_channels']} channels or {bulk_prem['delete_roles']} roles, in one request.",
-             free=f"{bulk_free['create']} channels · {bulk_free['create_roles']} roles per request",
-             premium=f"{bulk_prem['create']} channels · {bulk_prem['create_roles']} roles per request",
+             f"Ask the AI to create up to {bulk_prem['create']} channels or {bulk_prem['create_roles']} roles, delete up to "
+             f"{bulk_prem['delete_channels']} channels or {bulk_prem['delete_roles']} roles, close up to {close_prem['close_tickets']} "
+             f"support tickets or archive {close_prem['archive_threads']} quiet threads, in one request.",
+             free=f"{bulk_free['create']} channels · {bulk_free['create_roles']} roles · {close_free['close_tickets']} tickets per request",
+             premium=f"{bulk_prem['create']} channels · {bulk_prem['create_roles']} roles · {close_prem['close_tickets']} tickets per request",
              in_pitch=False),
         # ── Style & cards ─────────────────────────────────────────────────
         Perk("welcome_cards", "style", "🎴", "Welcome Cards",

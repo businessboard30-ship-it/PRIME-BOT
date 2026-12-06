@@ -38,7 +38,7 @@ _ICON = {DONE: "\u2705", FAILED: "\u274c", SKIPPED: "\u23ed\ufe0f", PENDING: "\u
 
 
 MAX_DESTRUCTIVE_PER_PLAN = 5      # kicks/bans/deletes/purges/removals in ONE plan (bulk commands have their own caps too)
-_DESTRUCTIVE_WORDS = frozenset({"delete", "ban", "kick", "purge", "remove", "cancel", "disconnect", "wipe", "clear"})
+_DESTRUCTIVE_WORDS = frozenset({"delete", "ban", "kick", "purge", "remove", "cancel", "disconnect", "wipe", "clear", "close"})
 
 
 # Most steps one plan may have, per tier (daily AI-action caps still apply on top; the overall ceiling is MAX_STEPS).

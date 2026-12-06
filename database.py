@@ -12288,6 +12288,19 @@ class Database:
                 guild_id, clone_id, status, before_id, limit)
             return [dict(r) for r in rows]
 
+    async def list_open_tickets(self, guild_id: int, clone_id: Optional[int] = None, limit: int = 1000) -> list:
+        """Every open ticket of one server (oldest first), for the AI's bulk close. Read-only."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT * FROM discord_tickets
+                WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'open'
+                ORDER BY id LIMIT $3
+                """,
+                guild_id, clone_id, max(1, min(int(limit), 5000)))
+            return [dict(r) for r in rows]
+
     async def get_ticket_by_id(self, guild_id: int, clone_id: Optional[int], ticket_id: int) -> Optional[Dict]:
         pool = await get_pool()
         async with pool.acquire() as conn:

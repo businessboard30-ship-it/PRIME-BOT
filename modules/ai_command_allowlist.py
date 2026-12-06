@@ -343,6 +343,15 @@ AI_COMMANDS = (
     _adm("thread delete", True, ("manage_threads",), "Permanently delete a thread. Args: `thread`."),
     _adm("thread member-add", True, ("manage_threads",), "Add a member to a thread. Args: `thread`, `member`."),
     _adm("thread member-remove", True, ("manage_threads",), "Remove a member from a thread. Args: `thread`, `member`."),
+    _adm("thread close-inactive", True, ("manage_threads",),
+         "Archive (optionally lock) MANY threads that have gone quiet, in ONE call. Never one call per thread. Args: "
+         "`inactive_days` (quiet for at least this long, default 7), `channel` (only threads in it), `lock`, `limit`. Reversible."),
+    _adm("ticketops list", True, ("manage_channels",),
+         "List the open support tickets, quietest first (only the asker sees it). Args: `inactive_days`, `opener` (member)."),
+    _adm("ticketops close", True, ("manage_channels",),
+         "Close MANY support tickets in ONE call, never one call per ticket: each opener gets a transcript, the channel is "
+         "renamed closed-... and hidden, nothing is deleted. Args: `inactive_days` (only tickets with no message for this many "
+         "days; 0 = any open ticket), `opener` (member), `limit` (close at most this many, quietest first)."),
     _adm("voice move", True, ("move_members",),
          "Move a member to another voice channel. Args: `member` (must be in voice), `channel` (destination)."),
     _adm("voice disconnect", True, ("move_members",), "Disconnect / kick a member from voice. Args: `member`."),
