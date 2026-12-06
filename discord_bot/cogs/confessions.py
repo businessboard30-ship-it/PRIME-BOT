@@ -1234,7 +1234,10 @@ class ConfessionCog(GuildOnlyCog):
         del recent[:-cf.PULL_MEMORY]
         if len(self._pull_at) > 5000:
             self._pull_at.clear()
-        await interaction.followup.send(f"🎲 Pulled confession **#{conf['number']}** in {channel.mention}.", ephemeral=True)
+        try:                                             # the pulled confession is the answer: no private note beside it
+            await interaction.delete_original_response()
+        except (discord.NotFound, discord.HTTPException):
+            pass
 
     # -- submitting
 
