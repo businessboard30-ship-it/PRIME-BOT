@@ -675,3 +675,12 @@ def test_panel_pass_updates_old_panels_and_does_not_retry_forever(monkeypatch):
     channel.fetch_message = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
     assert run(cog.panel_pass()) == 0
     assert store.saved["panel_ver"] == cf.PANEL_VERSION
+
+
+def test_empty_network_pull_explains_what_counts_as_a_network_confession(monkeypatch):
+    cog, inter, channel = _setup(monkeypatch, PullStore({**CFG, "network_in": True, "network_out": True}))
+    run(cog.pull(_pull_inter(inter), "network"))
+    assert "Send to network" in _said(inter) and "Be the first" in _said(inter)
+    cog, inter, channel = _setup(monkeypatch, PullStore({**CFG, "network_in": True, "network_out": False}))
+    run(cog.pull(_pull_inter(inter), "network"))
+    assert "admin" in _said(inter)

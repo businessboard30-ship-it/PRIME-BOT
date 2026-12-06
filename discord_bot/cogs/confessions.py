@@ -1215,7 +1215,10 @@ class ConfessionCog(GuildOnlyCog):
             conf = await store.pick_pull(guild.id, self.clone_id, scope)
         if conf is None:
             return await interaction.followup.send(
-                "There are no confessions on the network yet." if scope == "network" else
+                ("No confessions have been sent to the network yet. Only ones sent with **Send to network** count, "
+                 "not normal confessions in other servers."
+                 + (" Be the first: tap **Send to network**." if cfg.get("network_out")
+                    else " An admin can turn on **Send** in the setup so your members can start it.")) if scope == "network" else
                 "There are no confessions in this server's archive yet. Be the first!", ephemeral=True)
         premium = await self.premium(guild.id)
         images = [] if scope == "network" else await self.load_images(conf)
