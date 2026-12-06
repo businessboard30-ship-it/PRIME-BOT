@@ -2,7 +2,7 @@ from datetime import datetime, timezone
 
 from modules import bot_builder_delivery as d
 
-ORDER = {"id": 42, "bot_name": "Zed", "repo_url": "https://github.com/o/prime-bot-42", "expires_at": datetime(2028, 12, 6, tzinfo=timezone.utc)}
+ORDER = {"id": 42, "license_key": "PB1.x.y", "bot_name": "Zed", "repo_url": "https://github.com/o/prime-bot-42", "expires_at": datetime(2028, 12, 6, tzinfo=timezone.utc)}
 
 
 def test_github_username_rules():
