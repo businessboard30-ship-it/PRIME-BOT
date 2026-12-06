@@ -733,8 +733,8 @@ class LeaderboardGiftButton(discord.ui.DynamicItem[discord.ui.Button],
 
 class LeaderboardSettingsButton(discord.ui.DynamicItem[discord.ui.Button],
                                 template=r"^lvllb_settings:(\d+):(-|\d+)$"):
-    """Admins: reset or adjust XP (one member or the whole server). Everyone sees the button; it checks Manage Server on tap,
-    and non-premium servers get the Premium pay options instead (shared with /xp)."""
+    """Opens the Settings hub for whoever taps it: "Build your own bot" (everyone) and "XP admin" (checks Manage Server on tap, and
+    non-premium servers get the Premium pay options instead, shared with /xp)."""
     def __init__(self, guild_id: int, clone_id):
         self.guild_id = guild_id
         self.clone_id = clone_id
@@ -748,8 +748,8 @@ class LeaderboardSettingsButton(discord.ui.DynamicItem[discord.ui.Button],
         return cls(int(match.group(1)), _clone_from(match.group(2)))
 
     async def callback(self, interaction: discord.Interaction):
-        from discord_bot.cogs._views_xp_admin import open_xp_admin
-        await open_xp_admin(interaction, self.clone_id)
+        from discord_bot.cogs._views_bot_builder import open_settings_hub
+        await open_settings_hub(interaction, self.clone_id)
 
 
 class LeaderboardXPOptionsButton(discord.ui.DynamicItem[discord.ui.Button],

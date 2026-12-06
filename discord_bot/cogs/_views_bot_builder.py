@@ -1,0 +1,130 @@
+# path: discord_bot/cogs/_views_bot_builder.py
+
+"""
+The leaderboard's Settings button opens this hub (ephemeral, Components V2):
+
+  ⚙️ Settings    [🛠️ Build your own bot]   [⚡ XP admin (admins)]
+
+"Build your own bot" lets anyone pick up to 3 functions for a bot of their own (rules in modules/bot_builder.py). Phase 1 saves the
+picks on an order; secure checkout and the secure token page come next, so the checkout button is shown but locked.
+Custom ids carry the clone, so panels keep working after a restart.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Optional
+
+import discord
+
+from modules import bot_builder as bb
+from modules import bot_builder_store as store
+
+logger = logging.getLogger(__name__)
+
+
+def _clone_part(clone_id) -> str:
+    return "-" if clone_id is None else str(clone_id)
+
+
+def _clone_from(part: str):
+    return None if part == "-" else int(part)
+
+
+def hub_view(clone_id) -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=discord.Color.blurple())
+    box.add_item(discord.ui.TextDisplay(
+        "## ⚙️ Settings\n"
+        "🛠️ **Build your own bot**: your own Discord bot made from PRIME BOT's modules.\n"
+        "⚡ **XP admin**: reset or adjust XP (needs Manage Server)."))
+    box.add_item(discord.ui.ActionRow(BuilderOpenButton(clone_id), XPAdminButton(clone_id)))
+    view.add_item(box)
+    return view
+
+
+def builder_view(clone_id, picks, note: Optional[str] = None) -> discord.ui.LayoutView:
+    view = discord.ui.LayoutView(timeout=None)
+    box = discord.ui.Container(accent_colour=discord.Color.green())
+    box.add_item(discord.ui.TextDisplay(f"## 🛠️ Build your own bot\n{bb.terms_text()}"))
+    box.add_item(discord.ui.Separator())
+    box.add_item(discord.ui.TextDisplay(bb.summary_text(picks) + (f"\n{note}" if note else "")))
+    box.add_item(discord.ui.ActionRow(BuilderFunctionSelect(clone_id, picks)))
+    box.add_item(discord.ui.ActionRow(discord.ui.Button(
+        label="Secure checkout: coming soon", emoji="🔒", style=discord.ButtonStyle.secondary,
+        disabled=True, custom_id="bb:checkout_soon")))
+    view.add_item(box)
+    return view
+
+
+async def open_settings_hub(interaction: discord.Interaction, clone_id) -> None:
+    """The leaderboard Settings button: open the hub for whoever tapped it."""
+    await interaction.response.send_message(view=hub_view(clone_id), ephemeral=True)
+
+
+class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:open:(-|\d+)$"):
+    def __init__(self, clone_id):
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="Build your own bot", emoji="🛠️", style=discord.ButtonStyle.success,
+            custom_id=f"bb:open:{_clone_part(clone_id)}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(_clone_from(match.group(1)))
+
+    async def callback(self, interaction: discord.Interaction):
+        picks = []
+        try:
+            order = await store.get_open_order(interaction.user.id)
+            picks = list(order["functions"]) if order else []
+        except Exception:
+            logger.warning("[bot-builder] couldn't load the open order", exc_info=True)
+        await interaction.response.send_message(view=builder_view(self.clone_id, picks), ephemeral=True)
+
+
+class XPAdminButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:xp:(-|\d+)$"):
+    def __init__(self, clone_id):
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Button(
+            label="XP admin", emoji="⚡", style=discord.ButtonStyle.secondary,
+            custom_id=f"bb:xp:{_clone_part(clone_id)}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(_clone_from(match.group(1)))
+
+    async def callback(self, interaction: discord.Interaction):
+        from discord_bot.cogs._views_xp_admin import open_xp_admin     # checks Manage Server and Premium itself
+        await open_xp_admin(interaction, self.clone_id)
+
+
+class BuilderFunctionSelect(discord.ui.DynamicItem[discord.ui.Select], template=r"^bb:fn:(-|\d+)$"):
+    def __init__(self, clone_id, picks=()):
+        self.clone_id = clone_id
+        super().__init__(discord.ui.Select(
+            placeholder=f"Pick up to {bb.MAX_FUNCTIONS} functions",
+            min_values=1, max_values=bb.MAX_FUNCTIONS,
+            custom_id=f"bb:fn:{_clone_part(clone_id)}",
+            options=[discord.SelectOption(label=f.label, value=f.key, emoji=f.emoji, description=f.blurb[:100],
+                                          default=(f.key in picks)) for f in bb.FUNCTIONS.values()]))
+
+    @classmethod
+    async def from_custom_id(cls, interaction: discord.Interaction, item, match: re.Match):
+        return cls(_clone_from(match.group(1)))
+
+    async def callback(self, interaction: discord.Interaction):
+        guild_id = interaction.guild.id if interaction.guild else None
+        try:
+            order = await store.save_functions(interaction.user.id, self.item.values, guild_id, self.clone_id)
+        except ValueError as e:
+            return await interaction.response.send_message(str(e), ephemeral=True)
+        except Exception:
+            logger.warning("[bot-builder] couldn't save the picks", exc_info=True)
+            return await interaction.response.send_message("I couldn't save that right now. Try again in a moment.",
+                                                           ephemeral=True)
+        await interaction.response.edit_message(view=builder_view(self.clone_id, list(order["functions"]), "✅ Saved."))
+
+
+DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect)
