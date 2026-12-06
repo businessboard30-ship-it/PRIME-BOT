@@ -5,7 +5,7 @@ Hand-over for "Build your own bot": builds the owner's repo, puts it in a PRIVAT
 managed database mode) creates their isolated database. This is the `activate` step of modules/bot_builder_jobs.py.
 
 Settings (ours, never shipped) live in the database like the bot's other keys: fill them in with /admin envsetup, group "Build your own
-bot" (BOT_BUILDER_GITHUB_TOKEN, BOT_BUILDER_GITHUB_ORG, BUILT_BOTS_ADMIN_DATABASE_URL, BUILT_BOTS_PUBLIC_HOST/PORT). They are encrypted
+bot" (BOT_BUILDER_GITHUB_TOKEN, BOT_BUILDER_GITHUB_ORG; BUILT_BOTS_ADMIN_DATABASE_URL and BUILT_BOTS_PUBLIC_HOST/PORT are optional: without them the bot's own DATABASE_URL server is used). They are encrypted
 at rest, read at call time (no redeploy), and Railway variables of the same name still work as the fallback.
 
 Rules kept here
@@ -107,10 +107,7 @@ async def invite(session, token: str, full_name: str, username: str) -> None:
 
 async def managed_database_url(order: Dict) -> str:
     from modules import bot_builder_db as bdb
-    host = owner_env.env("BUILT_BOTS_PUBLIC_HOST").strip()
-    port = int(owner_env.env("BUILT_BOTS_PUBLIC_PORT", "5432"))
-    if not host:
-        raise RuntimeError("BUILT_BOTS_PUBLIC_HOST is not set")
+    host, port = bdb.public_endpoint()      # nothing to set: read from DATABASE_URL / Railway (BUILT_BOTS_PUBLIC_HOST still wins)
     conn = await bdb.connect_admin()
     try:
         await bdb.harden_instance(conn)

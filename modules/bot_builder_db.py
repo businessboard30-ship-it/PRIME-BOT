@@ -8,8 +8,10 @@ bot its own database and a role that can connect to that database ONLY means a b
 is enforced at the database: `disable()` turns the role off and kicks its connections, which the owner cannot undo from their repo.
 
 Rules this module enforces:
-- It must run against a SEPARATE Postgres instance used only for built bots (that instance has to be reachable from owners' hosts, so
-  the main PRIME BOT database must never be it). `connect_admin()` refuses to run if the admin URL points at the main database server.
+- Zero setup by default: with no BUILT_BOTS_* settings it uses the bot's own DATABASE_URL server (the same way clones share it) and
+  works out the public address by itself (`public_endpoint()`). Because that server is then reachable from owners' hosts,
+  `harden_instance()` closes PUBLIC connect on EVERY other database on it (after granting the admin role its own access first), so a buyer's
+  role can reach only its own `bb_<id>` database. A separate Postgres is still supported: set BUILT_BOTS_ADMIN_DATABASE_URL.
 - Every name is built from an integer order id (`bb_<id>`, `bb_<id>_app`) and quoted, so nothing a user typed ever reaches SQL.
 - A new role is NOSUPERUSER / NOCREATEDB / NOCREATEROLE / NOREPLICATION, has a connection limit and a statement timeout.
 - Postgres lets every role connect to every database by default: `harden_instance()` removes that from `postgres` and `template1`
@@ -53,6 +55,11 @@ def ident(name: str) -> str:
     return f'"{name}"'
 
 
+def ident_any(name: str) -> str:
+    """Quote an existing database name (any characters Postgres allows) taken from pg_database, never from a user."""
+    return '"' + str(name).replace('"', '""') + '"'
+
+
 def literal(value: str) -> str:
     """Quote a string literal (used only for the generated password, which CREATE ROLE can't take as a parameter)."""
     return "'" + value.replace("'", "''") + "'"
@@ -72,23 +79,65 @@ def same_server(url_a: str, url_b: str) -> bool:
     return (a.hostname or "").lower() == (b.hostname or "").lower() and (a.port or 5432) == (b.port or 5432)
 
 
-async def connect_admin(url: Optional[str] = None):
-    """Opens the admin connection to the built-bots Postgres (setting BUILT_BOTS_ADMIN_DATABASE_URL, saved with /admin envsetup). Refuses the main bot's database server."""
-    import asyncpg
+def _is_private_host(host: str) -> bool:
+    h = (host or "").lower()
+    if not h or h == "localhost" or "." not in h or h.endswith(".internal") or h.endswith(".local"):
+        return True
+    m = re.fullmatch(r"(\d+)\.(\d+)\.\d+\.\d+", h)
+    if m:
+        a, b = int(m.group(1)), int(m.group(2))
+        return a in (10, 127) or (a == 192 and b == 168) or (a == 172 and 16 <= b <= 31)
+    return False
+
+
+def admin_url(url: Optional[str] = None) -> str:
+    """Explicit URL, else BUILT_BOTS_ADMIN_DATABASE_URL (a separate Postgres), else the bot's own DATABASE_URL (nothing to set)."""
     from modules import owner_env
-    url = url or owner_env.env("BUILT_BOTS_ADMIN_DATABASE_URL")
-    if not url:
-        raise RuntimeError("BUILT_BOTS_ADMIN_DATABASE_URL is not set")
-    main = os.environ.get("DATABASE_URL", "")
-    if main and same_server(url, main):
-        raise RuntimeError("Refusing to provision built bots on the main PRIME BOT database server. Use a separate Postgres instance.")
-    return await asyncpg.connect(url)
+    return url or owner_env.env("BUILT_BOTS_ADMIN_DATABASE_URL") or os.environ.get("DATABASE_URL", "")
+
+
+def public_endpoint(url: Optional[str] = None, env=None) -> tuple:
+    """(host, port) owners' hosts use to reach the built-bots Postgres. A BUILT_BOTS_PUBLIC_HOST/PORT setting wins; otherwise it is read
+    from the admin URL when that is a public address, then from Railway's own TCP proxy variables, then DATABASE_PUBLIC_URL."""
+    from modules import owner_env
+    get = env or owner_env.env
+    host = (get("BUILT_BOTS_PUBLIC_HOST") or "").strip()
+    if host:
+        return host, int(get("BUILT_BOTS_PUBLIC_PORT") or 5432)
+    u = urlparse(admin_url(url))
+    if u.hostname and not _is_private_host(u.hostname):
+        return u.hostname, u.port or 5432
+    dom, port = os.environ.get("RAILWAY_TCP_PROXY_DOMAIN", "").strip(), os.environ.get("RAILWAY_TCP_PROXY_PORT", "").strip()
+    if dom and port.isdigit():
+        return dom, int(port)
+    pub = urlparse(os.environ.get("DATABASE_PUBLIC_URL", ""))
+    if pub.hostname and not _is_private_host(pub.hostname):
+        return pub.hostname, pub.port or 5432
+    raise RuntimeError("Can't find the database's public address: DATABASE_URL is an internal address. Turn on the Postgres "
+                       "service's TCP proxy on Railway and point DATABASE_URL at its public URL, or save BUILT_BOTS_PUBLIC_HOST in /admin envsetup.")
+
+
+async def connect_admin(url: Optional[str] = None):
+    """Opens the admin connection: BUILT_BOTS_ADMIN_DATABASE_URL if saved, otherwise the bot's own DATABASE_URL (no setup needed)."""
+    import asyncpg
+    target = admin_url(url)
+    if not target:
+        raise RuntimeError("DATABASE_URL is not set")
+    return await asyncpg.connect(target)
 
 
 async def harden_instance(conn) -> None:
-    """One-off per instance: no role may connect to the maintenance databases just because it is PUBLIC."""
-    for name in ("postgres", "template1"):
-        await conn.execute(f"REVOKE CONNECT ON DATABASE {ident(name)} FROM PUBLIC")
+    """Per instance (safe to repeat): no role may connect to any non-built-bot database just because it is PUBLIC. The admin role is
+    granted CONNECT first so the bot itself can never be locked out. One database failing never stops the rest."""
+    rows = await conn.fetch("SELECT datname FROM pg_database WHERE datallowconn AND datname !~ '^bb_[0-9]+$'")
+    names = {"postgres", "template1"} | {r["datname"] for r in rows}
+    for name in sorted(names):
+        try:
+            await conn.execute(f"GRANT CONNECT ON DATABASE {ident_any(name)} TO CURRENT_USER")
+            await conn.execute(f"REVOKE CONNECT ON DATABASE {ident_any(name)} FROM PUBLIC")
+        except Exception as exc:  # e.g. a database this role does not own on a managed server
+            import logging
+            logging.getLogger(__name__).warning("bot builder: could not close public connect on %s: %s", name, exc)
 
 
 async def provision(conn, build_id: int, password: Optional[str] = None) -> Dict:
