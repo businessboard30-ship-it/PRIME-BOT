@@ -190,4 +190,4 @@ class BuilderFunctionSelect(discord.ui.DynamicItem[discord.ui.Select], template=
         await interaction.response.edit_message(view=builder_view(self.clone_id, list(order["functions"]), "✅ Saved."))
 
 
-DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect, BuilderContinueButton)
+DYNAMIC_ITEMS = (BuilderOpenButton, XPAdminButton, BuilderFunctionSelect, BuilderContinueButton, SettingsPremiumButton)
