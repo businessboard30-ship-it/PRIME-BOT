@@ -102,3 +102,23 @@ async def list_orders(owner_user_id: int) -> List[Dict]:
         rows = await conn.fetch(
             "SELECT * FROM bot_builds WHERE owner_user_id = $1 ORDER BY created_at DESC LIMIT 20", owner_user_id)
     return [dict(r) for r in rows]
+
+
+async def get_order(owner_user_id: int, build_id: int) -> Optional[Dict]:
+    """One of THIS owner's orders (never someone else's)."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT * FROM bot_builds WHERE id = $1 AND owner_user_id = $2", int(build_id), int(owner_user_id))
+    return dict(row) if row else None
+
+
+async def set_github(owner_user_id: int, build_id: int, username: str) -> bool:
+    """Changes where the repo invite goes. Only for orders that are paid or running, and only by their owner."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        res = await conn.execute(
+            "UPDATE bot_builds SET github_username = $3, updated_at = NOW() WHERE id = $1 AND owner_user_id = $2 AND status = ANY($4::text[])",
+            int(build_id), int(owner_user_id), username, [bb.PAID, bb.PROVISIONING, bb.ACTIVE])
+    return res.endswith(" 1")
