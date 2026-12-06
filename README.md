@@ -303,9 +303,9 @@ MIT
 
 ## Project history
 
-Past audit reports, handoff notes and phase write-ups live in
-[`docs/archive/`](docs/archive/). They're kept for reference and are not
-maintained; this README and `config.py` are the source of truth.
+Old audit reports and handoff notes were removed from the tree to keep it tidy; they remain in git history.
+[`docs/archive/`](docs/archive/) keeps the one note that code comments still point to. This README and `config.py`
+are the source of truth.
 
 ## Catch game
 
@@ -367,6 +367,4 @@ CI also lints the catch files; add any new `_views_catch_*.py` to the `ruff` lin
 `.github/workflows/ci.yml`.
 
 **More detail:** [`docs/catch/ARCHITECTURE.md`](docs/catch/ARCHITECTURE.md) (module boundaries, restart
-behavior), [`docs/catch/CATCH_GAME_PLAN.md`](docs/catch/CATCH_GAME_PLAN.md) (the full plan),
-[`docs/catch/REVIEW_P1_FIXES.md`](docs/catch/REVIEW_P1_FIXES.md) (what each fix changed and how it was tested),
-[`docs/catch/CATCH_AUDIT_HANDOFF.md`](docs/catch/CATCH_AUDIT_HANDOFF.md) (open audit items).
+behavior) and [`docs/catch/CATCH_GAME_PLAN.md`](docs/catch/CATCH_GAME_PLAN.md) (the full plan).
