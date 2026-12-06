@@ -69,11 +69,7 @@ class handler(BaseHTTPRequestHandler):
         data = payload.get('data', {})
         
         try:
-            if event_type == 'charge.success' and (data.get('metadata') or {}).get('type') == 'bot_builder':
-                # "Build your own bot" $20 order (modules/bot_builder_checkout.py): matched to our stored amount, paid once.
-                from modules import bot_builder_checkout
-                asyncio.run(bot_builder_checkout.handle_paystack_charge(data))
-            elif event_type in USER_PLAN_EVENTS:
+            if event_type in USER_PLAN_EVENTS:
                 # Per-user plans (card plan / Developer mode). None = not one of ours, fall through.
                 from modules import paystack_user_plans
                 handled = asyncio.run(paystack_user_plans.handle(db, event_type, data))

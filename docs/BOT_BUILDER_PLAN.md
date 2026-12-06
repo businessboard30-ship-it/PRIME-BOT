@@ -1,6 +1,6 @@
 # Build Your Own Bot: plan
 
-Status: phases 1 and 2 are merged (#724, #726); phase 4 Paystack checkout is built (PayPal and Stripe still to add). Everything after it is below. Last updated 6 December 2026.
+Status: phases 1 and 2 are merged (#724, #726); phase 4 checkout is built on Gumroad only. Everything after it is below. Last updated 6 December 2026.
 
 ## 1. What we are building
 
@@ -16,7 +16,7 @@ Agreed rules:
 | Ready | Within 6 hours of payment |
 | Hosting | **Not hosted by us.** The owner gets a GitHub repo and deploys it on their own host |
 | Bot token | Sent through a **secure web page**, never through Discord |
-| Payments | PayPal, Stripe and other platforms are **only** for the owner paying the $20. Nothing inside the built bots collects money |
+| Payments | **Gumroad only**, and only for the owner paying the $20. Nothing inside the built bots collects money |
 | Database / credentials | Handled by us, or by the owner if they prefer |
 
 Everything above is already encoded in `modules/bot_builder.py` (one place for every number).
@@ -44,13 +44,13 @@ The same goal (a buyer can never read other servers' data, and we can switch a b
 - Why not store it? We are not hosting the bot, so we have no use for it, and holding other people's tokens makes us a target.
 - If you ever want us to hold tokens, encrypt them with the existing `ENCRYPTION_KEY` mechanism used for clone tokens. Not the default.
 
-### 2.3 Payments: Paystack first, then PayPal; Stripe only if you have a US entity
+### 2.3 Payments: Gumroad only (decided 6 December 2026)
 
-- Stripe lists **Ghana as an "Extended network" market served through Paystack**, not a direct Stripe signup (summaries of Stripe's availability page, Aug 2026; check Stripe's own page when you decide). Paystack is a Stripe company.
-- Your repo **already has Paystack code** (`paystack_autocreate.py`, `payments.py`) plus Gumroad and manual payments. Reuse them for the $20 instead of building a new rail.
-- PayPal: add PayPal Orders so buyers outside Africa have a familiar option. Before building, confirm that you can **receive and withdraw** PayPal money in Ghana.
-- Stripe Checkout only if you have, or form, a supported business entity. It is a small add-on later (same webhook pattern).
-- All rails share one rule: the webhook verifies the signature, checks amount = $20 and currency, then marks the order paid. `(provider, provider_ref)` is unique in the table, so a repeated webhook can never pay an order twice.
+- The $20 is collected through **Gumroad only**, using the bot's existing Gumroad flow. No Paystack, PayPal or Stripe for this.
+- `gumroad_autocreate.py` creates the **"Build Your Own Bot"** one-time product by itself (or adopts one with that name). Needs `GUMROAD_ACCESS_TOKEN`, like the other products.
+- Checkout gives the buyer that product's link with an **order reference**. The existing ping handler checks the secret, the product, that the price is at least $20, verifies the sale with Gumroad and claims it once, then marks the order paid.
+- A repeated or simultaneous ping can never pay an order twice. A payment that cannot be matched, or arrives after the order was cancelled, is not applied and the owner is DMed to check and refund.
+- Buyers must use the link the bot gives them (it carries the reference). A sale made without it cannot be matched and the owner is alerted.
 
 ### 2.4 The repo handed to the owner
 
@@ -76,7 +76,7 @@ The same goal (a buyer can never read other servers' data, and we can switch a b
 Settings → Build your own bot → pick ≤3 functions (draft saved)         [done, phase 1]
    → Continue → secure web page: sign in with Discord, enter bot token,
      GitHub username, DB choice (managed / own)                          [phase 3]
-   → checkout $20 (Paystack / PayPal / Stripe)                           [phase 4]
+   → checkout $20 (Gumroad)                           [phase 4]
    → webhook marks order PAID, records paid_at, ready-by = +6h, expires = +2y
    → provisioning job: create DB + role, build repo, invite owner        [phases 2, 5]
    → order ACTIVE, owner gets repo link + env var instructions by DM
@@ -91,14 +91,14 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
 | 1 | Settings hub, picker (max 3), `bot_builds` table, rules module | **Merged (#724)** |
 | 2 | **Database provisioner**: create DB + role, revoke public connect, limits, disable/drop. Tested against a real Postgres | **Built** (`modules/bot_builder_db.py`): a buyer's role cannot connect to or see any other database; disable and re-enable work |
 | 3 | **Secure web page** on Cloudflare Pages (Discord sign-in, token check, GitHub username, DB choice); token never stored or logged | Token validated and discarded, order moves to awaiting payment |
-| 4 | **Checkout**: Paystack, PayPal (Stripe optional); signed webhooks; idempotent | **Paystack built** (`modules/bot_builder_checkout.py`): a payment marks one order paid exactly once, even if the webhook repeats or ten arrive at once (real-Postgres test). `mark_paid` is provider-agnostic; PayPal Orders and Stripe still to add. Not yet reachable by buyers: the Continue button and secure page are phase 3 |
+| 4 | **Checkout: Gumroad only** (decided 6 Dec 2026; Paystack, PayPal and Stripe are NOT used for this) | **Built** (`modules/bot_builder_checkout.py` + the existing Gumroad flow): the bot auto-creates the "Build Your Own Bot" $20 product, the buyer pays through a link carrying their order reference, and the ping pays the order exactly once (real-Postgres test, 10 simultaneous pings). Not yet reachable by buyers: the Continue button and secure page are phase 3 |
 | 5 | **Repo generator**: manifests, exclusion scan, template, GitHub API, smoke boot test per combination | Every function combination builds and boots in CI |
 | 6 | **Activation and expiry jobs**: 6-hour target with retries, reminders, expiry, grace, drop, owner DMs | A paid order reaches ACTIVE; an expired one stops |
 | 7 | **Hardening**: terms and refunds, abuse limits, monitoring, owner panel screen for orders | Launch checklist signed off |
 
 ## 6. Things I need from you
 
-- Which payout route you can really receive: Paystack (likely), PayPal (confirm withdrawals), Stripe (only with a supported entity).
+- Confirm `GUMROAD_ACCESS_TOKEN` and `GUMROAD_WEBHOOK_SECRET` are set on Railway (the bot then creates the product itself).
 - The refund rule you want to offer.
 - Whether the buyer owns the repo (transfer) or you keep it and add them as a collaborator.
 - A small separate Postgres for built bots (on Railway this is a second Postgres service).
