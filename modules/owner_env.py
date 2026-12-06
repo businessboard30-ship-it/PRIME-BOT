@@ -127,6 +127,14 @@ def _build() -> List[Spec]:
         ("TRACE_CHANNEL_ID", "Trace channel ID", "int"),
         ("STORE_ADMIN_ROLE_ID", "Store admin role ID", "int"),
     ])
+    add("Build your own bot", [
+        ("BOT_BUILDER_GITHUB_TOKEN", "GitHub token (repo creation only)", "str", True),
+        ("BOT_BUILDER_GITHUB_ORG", "GitHub org for built repos (optional)"),
+        ("BUILT_BOTS_ADMIN_DATABASE_URL", "Built-bots Postgres admin URL", "str", True),
+        ("BUILT_BOTS_PUBLIC_HOST", "Built-bots Postgres public host"),
+        ("BUILT_BOTS_PUBLIC_PORT", "Built-bots Postgres public port", "int"),
+        ("BOT_BUILDER_PAGES_URL", "Secure token page URL", "url"),
+    ])
     add("Fees and timing", [
         ("ANIME_PLUS_FEE_USD", "Anime plus fee (USD)", "float"),
         ("AD_PLACEMENT_FEE_USD", "Ad placement fee (USD)", "float"),
@@ -397,7 +405,7 @@ async def undo(name: str) -> bool:
 TESTABLE = frozenset({
     "GROQ_API_KEY", "GROQ_API_KEY_BACKUP", "GROQ_API_KEY_BACKUP2", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY", "PAYSTACK_SECRET_KEY", "GUMROAD_ACCESS_TOKEN",
-    "TURNSTILE_SECRET_KEY",
+    "TURNSTILE_SECRET_KEY", "BOT_BUILDER_GITHUB_TOKEN",
 })
 
 
@@ -422,6 +430,8 @@ async def test_key(name: str, value: str) -> Tuple[str, str]:
         url, kw = "https://api.paystack.co/balance", {"headers": bearer}
     elif name == "GUMROAD_ACCESS_TOKEN":
         url, kw = "https://api.gumroad.com/v2/user", {"params": {"access_token": value}}
+    elif name == "BOT_BUILDER_GITHUB_TOKEN":
+        url, kw = "https://api.github.com/user", {"headers": {**bearer, "Accept": "application/vnd.github+json"}}
     elif name == "TURNSTILE_SECRET_KEY":
         method, url, kw = "POST", "https://challenges.cloudflare.com/turnstile/v0/siteverify", {"data": {"secret": value, "response": "x"}}
     else:
@@ -470,6 +480,8 @@ LIVE = frozenset({
     "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "FAL_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY",
     "TOPGG_TOKEN", "DTHINGS_API_KEY", "TMDB_API_KEY",
     "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY", "GUMROAD_ACCESS_TOKEN", "GUMROAD_WEBHOOK_SECRET",
+    "BOT_BUILDER_GITHUB_TOKEN", "BOT_BUILDER_GITHUB_ORG", "BUILT_BOTS_ADMIN_DATABASE_URL",
+    "BUILT_BOTS_PUBLIC_HOST", "BUILT_BOTS_PUBLIC_PORT",
 })
 LIVE_TTL = 30
 _live_at = 0.0
@@ -538,6 +550,9 @@ FEATURE: Dict[str, str] = {
     "TURNSTILE_SECRET_KEY": "captcha verification",
     "VERIFY_SIGNING_SECRET": "verification links",
     "DISCORD_OAUTH_CLIENT_SECRET": "dashboard login with Discord",
+    "BOT_BUILDER_GITHUB_TOKEN": "Build your own bot: creating the buyer's private repo",
+    "BUILT_BOTS_ADMIN_DATABASE_URL": "Build your own bot: creating the buyer's database",
+    "BUILT_BOTS_PUBLIC_HOST": "Build your own bot: the database address given to buyers",
 }
 
 
