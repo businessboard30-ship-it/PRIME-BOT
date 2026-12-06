@@ -1022,3 +1022,6 @@ API_WATCH_BOOT_DM = False
 
 # Set only by the generated entry point of a bot made with "Build your own bot" (modules/bot_builder_repo.py). Never set on PRIME BOT itself.
 BUILT_BOT = os.getenv("BUILT_BOT", "") == "1"
+
+# Where bot-builder-pages/ (the secure "Build your own bot" page) is deployed on Cloudflare Pages. Links are signed with VERIFY_SIGNING_SECRET.
+BOT_BUILDER_PAGES_URL = os.getenv("BOT_BUILDER_PAGES_URL", "").strip().rstrip("/")
