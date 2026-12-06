@@ -452,17 +452,17 @@ def _merged(attr: str) -> dict:
     return out
 
 
-MEMBER_FRESH_WRITES = frozenset({"member_data_delete"})
+MEMBER_FRESH_WRITES = frozenset({"member_data_delete", "build_rotate_db"})   # build_rotate_db returns a credential: step-up first
 
 
 def _member_routes() -> dict:
-    from api import dash_dev, dash_member, dash_msg
-    return {**dash_member.ROUTES, **dash_dev.ROUTES, **dash_msg.ROUTES}
+    from api import dash_builds, dash_dev, dash_member, dash_msg
+    return {**dash_member.ROUTES, **dash_dev.ROUTES, **dash_msg.ROUTES, **dash_builds.ROUTES}
 
 
 def _member_writes() -> dict:
-    from api import dash_dev, dash_member, dash_msg
-    return {**dash_member.WRITES, **dash_dev.WRITES, **dash_msg.WRITES}
+    from api import dash_builds, dash_dev, dash_member, dash_msg
+    return {**dash_member.WRITES, **dash_dev.WRITES, **dash_msg.WRITES, **dash_builds.WRITES}
 
 
 def _owner_routes() -> dict:
@@ -1339,7 +1339,8 @@ async def _route(method: str, query: dict, headers, body: dict):
                                                       "dev_github_connect": (5, 300), "dev_github_finish": (8, 300), "dev_github_disconnect": (10, 300),
                                                       "friend_request": (10, 300), "message_send": (15, 60), "message_report": (6, 300),
                                                       "friend_block": (10, 300),
-                                                      "member_stepup": (5, 300), "member_data_delete": (3, 3600)}.get(action, (30, 60)))
+                                                      "member_stepup": (5, 300), "member_data_delete": (3, 3600),
+                                                      "build_rotate_db": (3, 3600), "build_set_github": (5, 300)}.get(action, (30, 60)))
         from api import dash_dev
         if action in dash_dev.FRESH_WRITES:          # gate first (402), then step-up (403); handlers never see the session
             gate = await dash_dev.require_dev(uid, db)

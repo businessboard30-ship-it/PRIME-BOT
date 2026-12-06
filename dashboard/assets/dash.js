@@ -104,7 +104,7 @@
   function renderHeader() {
     hdrRight.textContent = "";
     var inGuild = /^#\/g\//.test(location.hash);
-    menuBtn.hidden = !(S.user && (inGuild || /^#\/(owner|me|dev)/.test(location.hash)));
+    menuBtn.hidden = !(S.user && (inGuild || /^#\/(owner|me|dev|bots)/.test(location.hash)));
     if (!S.user) return;
     if (S.ownerSections && S.ownerSections.length) hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/owner", text: "Owner" }));
     hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/me", text: "My account" }));
@@ -1304,6 +1304,7 @@
     ME_NAV.forEach(function (n) { nav.appendChild(link("#/me" + (n[0] ? "/" + n[0] : ""), n[1], n[2], cur === n[0])); });
     nav.appendChild(h("div", { class: "grp", text: "Builders" }));
     nav.appendChild(link("#/dev", "code", "Developer mode", cur === "dev"));
+    nav.appendChild(link("#/bots", "code", "My bots", cur === "bots"));
     var side = h("aside", { class: "side", id: "side" },
       h("div", { class: "srvhead" }, avatar(S.user.avatar_url, S.user.username),
         h("div", null, h("b", { text: S.user.username }), h("a", { href: "#/", text: "Switch to servers" }))), nav);
@@ -2020,6 +2021,75 @@
     }).catch(function (e) { body.textContent = ""; fail(body, e); });
   }
 
+  /* ---------- My bots (#/bots): the owner's Build-your-own-bot orders. The server scopes everything to the signed-in user. ---------- */
+  var BOT_STATUS = { draft: "Draft", awaiting_payment: "Waiting for payment", paid: "Paid, building", provisioning: "Building your repo", active: "Active", expired: "Expired", cancelled: "Cancelled" };
+  function botCard(b, rules, reload) {
+    var card = h("div", { class: "card rv", style: "margin-bottom:16px" });
+    card.appendChild(h("h3", { text: (b.bot_name || "Bot #" + b.id) + " \u00b7 " + (BOT_STATUS[b.status] || b.status) }));
+    card.appendChild(h("p", { class: "muted", text: b.functions.length ? b.functions.map(function (f) { return f.emoji + " " + f.label; }).join("   ") : "No functions picked yet." }));
+    var facts = [];
+    if (b.paid_at) facts.push("Paid " + when2(b.paid_at));
+    if (b.status === "paid" || b.status === "provisioning") facts.push("Ready by " + when2(b.activate_by) + " (we aim for " + rules.ready_hours + " hours)");
+    if (b.expires_at) facts.push((b.status === "expired" ? "Ended " : "Covered until ") + when2(b.expires_at) + (b.status === "active" && b.days_left != null ? " (" + b.days_left + " days left)" : ""));
+    facts.push("Database: " + (b.db_mode === "own" ? "your own Postgres" : "managed by us"));
+    card.appendChild(h("p", { class: "muted", text: facts.join(" \u00b7 ") }));
+    if (b.status === "draft" || b.status === "awaiting_payment") {
+      card.appendChild(h("p", { text: "Finish this in Discord: Leaderboard, Settings, Build your own bot, then Continue." }));
+      return card;
+    }
+    if (b.repo_url) card.appendChild(h("p", null, "Your repo: ", h("a", { href: b.repo_url, target: "_blank", rel: "noopener noreferrer", text: b.repo_url.replace("https://github.com/", "") })));
+    if (b.status === "active") {
+      card.appendChild(h("p", { class: "muted", text: "On your own host set DISCORD_TOKEN (your bot's token), LICENSE_KEY and DATABASE_URL (both were sent to you in a Discord DM). Never put them in the repo." }));
+    }
+    var msg = h("p", { class: "muted", role: "status", text: "" });
+    if (b.can_change_github) {
+      var gh = h("input", { type: "text", value: b.github_username || "", placeholder: "GitHub username", autocomplete: "off", spellcheck: "false", "aria-label": "GitHub username" });
+      var save = h("button", { class: "btn sm", type: "button", text: b.status === "active" ? "Save and send a new invite" : "Save" });
+      save.addEventListener("click", function () {
+        save.disabled = true; msg.textContent = "Saving\u2026";
+        api("build_set_github", null, { id: b.id, github: gh.value.trim() }).then(function (r) { msg.textContent = r.invited ? "Saved. A GitHub invite was sent." : "Saved."; save.disabled = false; })
+          .catch(function (e) { msg.textContent = e.message; save.disabled = false; });
+      });
+      card.appendChild(h("div", { class: "field" }, h("label", { text: "GitHub username for the repo invite" }), gh, save));
+    }
+    if (b.can_rotate_db) {
+      var rot = h("button", { class: "btn sm", type: "button", text: "Get a new database URL" });
+      var out = h("div", null);
+      rot.addEventListener("click", function () {
+        if (!window.confirm("Your running bot loses its database until you put the new DATABASE_URL on your host. Continue?")) return;
+        rot.disabled = true; msg.textContent = "Creating\u2026";
+        api("build_rotate_db", null, { id: b.id, confirm: true }).then(function (r) {
+          msg.textContent = "Shown once. Copy it now and set it as DATABASE_URL on your host.";
+          out.textContent = ""; out.appendChild(h("code", { style: "display:block;word-break:break-all;margin-top:8px", text: r.database_url }));
+          rot.disabled = false;
+        }).catch(function (e) {
+          rot.disabled = false;
+          if (e && e.payload && e.payload.code === "stepup_required") {
+            msg.textContent = "Confirming it is you with Discord\u2026";
+            api("member_stepup", null, {}).then(function (r) { location.href = r.url; }).catch(function (x) { msg.textContent = x.message; });
+          } else msg.textContent = e.message;
+        });
+      });
+      card.appendChild(h("div", { class: "field" }, rot, out));
+    }
+    card.appendChild(msg);
+    return card;
+  }
+  function renderBots() {
+    var main = renderMemberShell("bots");
+    var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    add(main, [pageHead("For builders", "My bots"), body]);
+    api("builds_list").then(function (j) {
+      body.textContent = "";
+      if (!j.builds.length) {
+        var c = section("No bots yet");
+        c.appendChild(h("p", { text: "Pick up to " + j.rules.max_functions + " functions and get your own bot for $" + j.rules.price_usd + ", one time, covered for " + j.rules.years + " years. Start in Discord: Leaderboard, Settings, Build your own bot." }));
+        body.appendChild(c); return;
+      }
+      j.builds.forEach(function (b) { body.appendChild(botCard(b, j.rules, renderBots)); });
+    }).catch(function (e) { body.textContent = ""; fail(body, e); });
+  }
+
   function renderOwner(hash) {
     S.guild = null; S.clone = null; renderHeader();
     if (!S.ownerSections || !S.ownerSections.length) { location.hash = "#/"; return; }
@@ -2038,6 +2108,7 @@
     var me = hash.match(/^#\/me(?:\/([a-z]+))?$/);
     if (me) { S.guild = null; S.clone = null; return renderMe(me[1]); }
     if (hash === "#/dev") { S.guild = null; S.clone = null; return renderDev(); }
+    if (hash === "#/bots") { S.guild = null; S.clone = null; return renderBots(); }
     if (hash === "#/tiers") { S.guild = null; S.clone = null; return renderTiers(); }
     if (!m) { S.guild = null; S.clone = null; return renderServers(); }
     var clone = m[1] || null;

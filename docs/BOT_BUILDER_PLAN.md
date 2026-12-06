@@ -106,3 +106,7 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
 - Whether the buyer owns the repo (transfer) or you keep it and add them as a collaborator.
 - A small separate Postgres for built bots (on Railway this is a second Postgres service).
 - A fine-grained GitHub token for repo creation (and please rotate the classic one used so far).
+
+## 7. Owners' web dashboard (added 6 December 2026)
+
+`#/bots` in the web dashboard ("My bots" under Builders) lists the signed-in owner's own orders: status, picked functions, dates, repo link, database mode. Owners can change the GitHub username that gets the repo invite (a new invite is sent when the bot is already active) and, for a running bot on a database we manage, get a **new database URL** (the answer to "I lost my DATABASE_URL"; shown once, needs the Discord step-up check and a confirmation, 3 per hour). Backend: `api/dash_builds.py`. Everything is scoped to the session user; no licence key, database URL or payment reference is ever listed.
