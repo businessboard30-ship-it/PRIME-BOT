@@ -574,6 +574,7 @@ NET = {"guild_id": 1, "enabled": True, "channel_id": 5, "network_in": True, "net
 
 def _pull_inter(inter):
     inter.user = SimpleNamespace(id=77)
+    inter.delete_original_response = AsyncMock()
     return inter
 
 
@@ -599,7 +600,8 @@ def test_pull_posts_a_random_archive_confession_with_buttons(monkeypatch):
     run(cog.pull(_pull_inter(inter), "server"))
     kw = channel.send.await_args.kwargs
     assert kw["files"][0].filename == "confession_4_1.jpg"
-    assert store.posts and store.posts[-1][3] == 99 and "#9" in _said(inter)
+    assert store.posts and store.posts[-1][3] == 99
+    inter.delete_original_response.assert_awaited_once()               # only the public post is left, nothing private
     # the same server doesn't get the same confession again right away
     inter.user = SimpleNamespace(id=78)
     cog._pull_at.clear()
