@@ -223,6 +223,7 @@ def _setup(monkeypatch, store, premium=False):
     channel.send = AsyncMock(return_value=msg)
     guild = MagicMock()
     guild.id = 1
+    guild.name = "Test Server"                 # a fixed name: a MagicMock repr has a random number that can contain '77'
     guild.get_channel.return_value = channel
     guild.get_role.return_value = None
     channel.guild = guild

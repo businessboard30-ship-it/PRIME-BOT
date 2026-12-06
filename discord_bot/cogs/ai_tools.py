@@ -69,6 +69,7 @@ from modules.gif_replies import gif_for, is_gif_url, is_view_link
 from modules import ai_attachments
 from modules.superbot_adapter import get_user_tier
 from modules.command_reference import build_context, is_command_question
+from modules.confession_knowledge import guide as confession_guide, is_confession_question
 from modules.ai_capabilities import is_capabilities_question
 from modules.ai_command_guard import (
     get_qualifying_commands, resolve_and_check, execute_ai_command, _resolve_command,
@@ -816,6 +817,8 @@ class AIToolsCog(commands.Cog):
         gets told "you cannot run commands yourself" even while a matching
         tool sits right there, and it'll describe instead of act."""
         command_context = build_context(self._perm_set(perms), self.bot, runnable=runnable) if is_command_question(message) else None
+        if is_confession_question(message):
+            command_context = f"{command_context}\n\n{confession_guide()}" if command_context else confession_guide()
         xp_facts = await self._xp_facts(message, user_id, guild)
         if xp_facts:
             command_context = f"{command_context}\n\n{xp_facts}" if command_context else xp_facts
