@@ -43,13 +43,45 @@ def test_same_server_compares_host_and_port():
     assert not bdb.same_server("postgresql://a:b@one/x", "postgresql://a:b@two/x")
 
 
-def test_admin_connection_refuses_the_main_database_server(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql://main:pw@db.internal:5432/prime")
-    with pytest.raises(RuntimeError, match="separate Postgres"):
-        run(bdb.connect_admin("postgresql://admin:pw@DB.internal:5432/postgres"))
+def test_admin_url_falls_back_to_the_bots_own_database(monkeypatch):
     monkeypatch.delenv("BUILT_BOTS_ADMIN_DATABASE_URL", raising=False)
-    with pytest.raises(RuntimeError, match="not set"):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://main:pw@db.example.com:5432/prime")
+    assert bdb.admin_url() == "postgresql://main:pw@db.example.com:5432/prime"
+    assert bdb.admin_url("postgresql://x:y@other/z") == "postgresql://x:y@other/z"
+    monkeypatch.delenv("DATABASE_URL")
+    with pytest.raises(RuntimeError, match="DATABASE_URL is not set"):
         run(bdb.connect_admin())
+
+
+def test_public_endpoint_needs_no_setting_when_the_url_is_public(monkeypatch):
+    for k in ("BUILT_BOTS_ADMIN_DATABASE_URL", "RAILWAY_TCP_PROXY_DOMAIN", "RAILWAY_TCP_PROXY_PORT", "DATABASE_PUBLIC_URL"):
+        monkeypatch.delenv(k, raising=False)
+    env = {}.get
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@roundhouse.proxy.rlwy.net:41234/railway")
+    assert bdb.public_endpoint(env=env) == ("roundhouse.proxy.rlwy.net", 41234)
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@postgres.railway.internal:5432/railway")
+    monkeypatch.setenv("RAILWAY_TCP_PROXY_DOMAIN", "x.proxy.rlwy.net"); monkeypatch.setenv("RAILWAY_TCP_PROXY_PORT", "999")
+    assert bdb.public_endpoint(env=env) == ("x.proxy.rlwy.net", 999)
+    monkeypatch.delenv("RAILWAY_TCP_PROXY_DOMAIN")
+    monkeypatch.setenv("DATABASE_PUBLIC_URL", "postgresql://u:p@pub.rlwy.net:7777/railway")
+    assert bdb.public_endpoint(env=env) == ("pub.rlwy.net", 7777)
+    monkeypatch.delenv("DATABASE_PUBLIC_URL")
+    with pytest.raises(RuntimeError, match="public address"):
+        bdb.public_endpoint(env=env)
+    assert bdb.public_endpoint(env={"BUILT_BOTS_PUBLIC_HOST": "h.example", "BUILT_BOTS_PUBLIC_PORT": "6543"}.get) == ("h.example", 6543)
+
+
+def test_harden_instance_grants_the_admin_then_closes_public_connect_everywhere_else():
+    class H(Rec):
+        async def fetch(self, sql, *a): return [{"datname": "railway"}, {"datname": "app db"}]
+    h = H()
+    run(bdb.harden_instance(h))
+    joined = "\n".join(h.sql)
+    for name in ("railway", "app db", "postgres", "template1"):
+        assert f'GRANT CONNECT ON DATABASE "{name}" TO CURRENT_USER' in joined
+        assert f'REVOKE CONNECT ON DATABASE "{name}" FROM PUBLIC' in joined
+        assert joined.index(f'GRANT CONNECT ON DATABASE "{name}"') < joined.index(f'REVOKE CONNECT ON DATABASE "{name}"')
+    assert "bb_" not in joined
 
 
 class Rec:
