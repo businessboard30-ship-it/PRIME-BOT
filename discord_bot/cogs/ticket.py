@@ -45,6 +45,61 @@ def _clone_id_of(interaction: discord.Interaction):
     return getattr(interaction.client, "clone_id", None)
 
 
+async def build_transcript(channel: discord.TextChannel) -> str:
+    lines = []
+    async for message in channel.history(limit=500, oldest_first=True):
+        ts = message.created_at.strftime("%Y-%m-%d %H:%M")
+        lines.append(f"[{ts}] {message.author}: {message.content}")
+    return "\n".join(lines) or "(no messages)"
+
+
+async def close_ticket_channel(guild: discord.Guild, channel: discord.TextChannel, ticket: dict) -> dict:
+    """The one way a ticket gets closed: transcript, mark it closed, DM the opener the transcript, post it in the channel,
+    then rename the channel to closed-... and hide it from everyone (nothing is deleted). Used by the Close button AND by
+    the AI's bulk close, so the two can never behave differently. Returns {"dm": bool, "locked": bool}."""
+    transcript = await build_transcript(channel)
+    await db.close_ticket(channel.id)
+
+    opener = guild.get_member(ticket["opener_id"])
+    if opener is None:
+        # Member cache miss (e.g. recent join, incomplete chunking) is
+        # NOT the same as "opener left the guild" — get_member can't
+        # tell those apart, and treating a miss as "gone" would leave
+        # their view_channel override on the "closed" channel intact.
+        try:
+            opener = await guild.fetch_member(ticket["opener_id"])
+        except discord.HTTPException:
+            opener = None  # actually not in the guild (or truly unreachable)
+    dm_sent = False
+    if opener:
+        try:
+            await opener.send(
+                f"Your ticket in **{guild.name}** was closed.",
+                file=discord.File(io.BytesIO(transcript.encode()), filename=f"transcript-{channel.name}.txt"),
+            )
+            dm_sent = True
+        except discord.Forbidden:
+            pass  # DMs closed — not fatal, transcript is still attached below
+
+    try:
+        await channel.send(
+            file=discord.File(io.BytesIO(transcript.encode()), filename=f"transcript-{channel.name}.txt")
+        )
+    except discord.HTTPException:
+        pass
+
+    locked = True
+    try:
+        await channel.edit(name=f"closed-{channel.name}"[:100])
+        await channel.set_permissions(guild.default_role, view_channel=False)
+        if opener:
+            await channel.set_permissions(opener, view_channel=False)
+    except discord.HTTPException:
+        locked = False
+        logger.warning(f"[v0] Couldn't fully lock down closed ticket channel {channel.id}")
+    return {"dm": dm_sent, "locked": locked}
+
+
 class TicketPanelView(discord.ui.View):
     def __init__(self, cog: "TicketCog"):
         super().__init__(timeout=None)
@@ -159,49 +214,10 @@ class TicketCog(GuildOnlyCog):
             return
 
         await interaction.followup.send("🔒 Closing this ticket and archiving the transcript...")
-        transcript = await self._build_transcript(interaction.channel)
-        await db.close_ticket(interaction.channel_id)
-
-        opener = interaction.guild.get_member(ticket["opener_id"])
-        if opener is None:
-            # Member cache miss (e.g. recent join, incomplete chunking) is
-            # NOT the same as "opener left the guild" — get_member can't
-            # tell those apart, and treating a miss as "gone" would leave
-            # their view_channel override on the "closed" channel intact.
-            try:
-                opener = await interaction.guild.fetch_member(ticket["opener_id"])
-            except discord.HTTPException:
-                opener = None  # actually not in the guild (or truly unreachable)
-        if opener:
-            try:
-                await opener.send(
-                    f"Your ticket in **{interaction.guild.name}** was closed.",
-                    file=discord.File(io.BytesIO(transcript.encode()), filename=f"transcript-{interaction.channel.name}.txt"),
-                )
-            except discord.Forbidden:
-                pass  # DMs closed — not fatal, transcript is still attached below
-
-        try:
-            await interaction.channel.send(
-                file=discord.File(io.BytesIO(transcript.encode()), filename=f"transcript-{interaction.channel.name}.txt")
-            )
-        except discord.HTTPException:
-            pass
-
-        try:
-            await interaction.channel.edit(name=f"closed-{interaction.channel.name}"[:100])
-            await interaction.channel.set_permissions(interaction.guild.default_role, view_channel=False)
-            if opener:
-                await interaction.channel.set_permissions(opener, view_channel=False)
-        except discord.HTTPException:
-            logger.warning(f"[v0] Couldn't fully lock down closed ticket channel {interaction.channel.id}")
+        await close_ticket_channel(interaction.guild, interaction.channel, ticket)
 
     async def _build_transcript(self, channel: discord.TextChannel) -> str:
-        lines = []
-        async for message in channel.history(limit=500, oldest_first=True):
-            ts = message.created_at.strftime("%Y-%m-%d %H:%M")
-            lines.append(f"[{ts}] {message.author}: {message.content}")
-        return "\n".join(lines) or "(no messages)"
+        return await build_transcript(channel)
 
     # ── setup commands ────────────────────────────────────────────────
 

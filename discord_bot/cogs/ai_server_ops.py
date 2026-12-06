@@ -60,7 +60,7 @@ NO_PINGS = discord.AllowedMentions.none()
 PUBLIC_READS = frozenset({"emojiops_list", "stickerops_list", "eventops_list"})
 # Reads whose answer could leak if posted publicly: they need the Confirm click so they run on an ephemeral reply.
 PRIVATE_READS = frozenset({"serverinvite_list", "messageops_pins", "webhookops_list", "serveredit_auditlog",
-                           "serveredit_integrations"})
+                           "serveredit_integrations", "ticketops_list"})
 READS = PUBLIC_READS | PRIVATE_READS
 
 
@@ -1655,6 +1655,253 @@ class AIServerOpsCog(commands.Cog):
             await it.delete(reason=reason_for(i.user))
             return f"🗑️ Removed the integration **{safe_text(it.name, 40)}**."
         return Plan(None, f"⚠️ Remove the integration **{safe_text(it.name, 40)}** ({it.type})?", run)
+
+
+    # ═════════════════════ TICKETS & THREADS, IN BULK ═════════════════════
+    # "Close all the tickets nobody has touched for two weeks", "archive the dead threads". ONE call each, never one per item.
+    # Closing a ticket here is the very same routine the Close button runs (discord_bot/cogs/ticket.py close_ticket_channel):
+    # a transcript goes to the opener, the channel is renamed closed-... and hidden, and NOTHING is deleted. Both need the
+    # real Manage Channels / Manage Threads from the asker AND the bot, a Confirm click that shows the exact count, a
+    # per-request limit (bigger on Premium), and run in the background one item at a time.
+
+    def _clone(self):
+        return getattr(self.bot, "clone_id", None)
+
+    async def _start_bulk(self, i, started: str, items: list, work, pause: float, done_text, label: str) -> str:
+        """Run work(item) over items in the background, one at a time, then post a summary where the person asked.
+        work returns "skipped" for an item that no longer needs doing; Forbidden stops the whole job."""
+        g, who, channel = i.guild, i.user, i.channel
+
+        async def job():
+            done = skipped = failed = 0
+            stopped = None
+            try:
+                for it in items:
+                    try:
+                        if await work(it) == "skipped":
+                            skipped += 1
+                        else:
+                            done += 1
+                    except discord.Forbidden:
+                        stopped = "Discord refused (a permission or my role changed)."
+                        break
+                    except Exception:
+                        failed += 1
+                        logger.warning(f"[ai_server_ops] {label} item failed", exc_info=True)
+                    await asyncio.sleep(pause)
+            finally:
+                _ai_bulk.JOBS.finish(g.id)
+            msg = f"✅ {done_text(done, len(items))}"
+            if skipped:
+                msg += f" {skipped} had already changed, so I left them."
+            if failed:
+                msg += f" {failed} failed (details are in my log)."
+            if stopped:
+                msg += f" Stopped early: {stopped}"
+            try:
+                await channel.send(f"{who.mention} {msg}", allowed_mentions=discord.AllowedMentions(users=[who], roles=False, everyone=False))
+            except Exception:
+                logger.debug(f"[ai_server_ops] {label} summary not sent", exc_info=True)
+
+        busy = _ai_bulk.JOBS.try_start(g.id)
+        if busy:
+            return f"❌ {busy}"
+        task = asyncio.create_task(job())
+        AIServerOpsCog._BULK_TASKS.add(task)
+        task.add_done_callback(AIServerOpsCog._BULK_TASKS.discard)
+        return started
+
+    async def _ticket_targets(self, i, inactive_days, opener, limit, cap: Optional[int]):
+        """Open tickets of this server that match, quietest first. -> (error, picked, over, gone, days).
+        picked = [(channel, ticket_row, last_activity)], gone = tickets whose channel no longer exists."""
+        from database import db
+        g = i.guild
+        days = max(0, min(365, int(inactive_days or 0)))
+        now = datetime.now(timezone.utc)
+        rows = await db.list_open_tickets(g.id, self._clone())
+        found, gone, no_perm = [], [], 0
+        for r in rows:
+            if opener is not None and int(r["opener_id"]) != opener.id:
+                continue
+            ch = g.get_channel(int(r["channel_id"]))
+            if ch is None:
+                gone.append(r)
+                continue
+            if not isinstance(ch, discord.TextChannel):
+                continue
+            last = (discord.utils.snowflake_time(ch.last_message_id) if getattr(ch, "last_message_id", None)
+                    else (r.get("created_at") or ch.created_at))
+            if _ai_bulk.idle_days(last, now) < days:
+                continue
+            if _missing(ch.permissions_for(g.me), ("manage_channels",)):
+                no_perm += 1
+                continue
+            found.append(((ch, r), last))
+        want = min(int(limit), cap) if limit and int(limit) > 0 and cap is not None else (cap if cap is not None else 10 ** 6)
+        picked, over = _ai_bulk.select_stale(found, 0, now, want)
+        return None, [(k[0], k[1], t) for k, t in picked], over, gone[:200], days, no_perm
+
+    @staticmethod
+    def _names(chans, n: int = 6) -> str:
+        shown = ", ".join(f"#{safe_text(getattr(c, 'name', '?'), 30)}" for c in chans[:n])
+        return shown + (f" and {len(chans) - n} more" if len(chans) > n else "")
+
+    ticketops_g = app_commands.guild_only()(app_commands.Group(name="ticketops", description="Support tickets in bulk"))
+
+    @ticketops_g.command(name="list", description="List open support tickets, quietest first")
+    @app_commands.describe(inactive_days="Only tickets with no new message for at least this many days (0 = all)",
+                           opener="Only tickets opened by this member")
+    async def ticketops_list(self, interaction: discord.Interaction, inactive_days: int = 0,
+                             opener: Optional[discord.Member] = None):
+        await self._slash(interaction, "ticketops_list", inactive_days=inactive_days, opener=opener)
+
+    async def plan_ticketops_list(self, i, inactive_days=0, opener=None, **_):
+        if err := _need(i, "manage_channels"):
+            return _fail(err)
+        err, picked, over, gone, days, _np = await self._ticket_targets(i, inactive_days, opener, 0, 15)
+        total = len(picked) + over
+
+        async def run():
+            if not picked and not gone:
+                return "No open tickets match."
+            now = datetime.now(timezone.utc)
+            lines = [f"**Open tickets** ({total} matching{f', quiet for {days}+ days' if days else ''}), quietest first:"]
+            for ch, r, last in picked:
+                who = f"<@{int(r['opener_id'])}>"
+                claimed = f", claimed by <@{int(r['claimed_by'])}>" if r.get("claimed_by") else ", unclaimed"
+                lines.append(f"• #{safe_text(ch.name, 40)} — {who}{claimed} — quiet {_ai_bulk.idle_days(last, now)}d")
+            if over:
+                lines.append(f"…and {over} more.")
+            if gone:
+                lines.append(f"⚠️ {len(gone)} ticket record(s) point at a channel that no longer exists "
+                             "(a bulk close clears those too).")
+            return "\n".join(lines)
+        return Plan(None, "Show the open tickets (only you will see it)?", run)
+
+    @ticketops_g.command(name="close", description="Close many support tickets at once")
+    @app_commands.describe(inactive_days="Only tickets with no new message for at least this many days (0 = any open ticket)",
+                           opener="Only tickets opened by this member",
+                           limit="Close at most this many (the quietest first)")
+    async def ticketops_close(self, interaction: discord.Interaction, inactive_days: int = 0,
+                              opener: Optional[discord.Member] = None, limit: int = 0):
+        await self._slash(interaction, "ticketops_close", inactive_days=inactive_days, opener=opener, limit=limit)
+
+    async def plan_ticketops_close(self, i, inactive_days=0, opener=None, limit=0, **_):
+        if err := _need(i, "manage_channels"):
+            return _fail(err)
+        g = i.guild
+        prem = await _ai_bulk_ops.guild_is_premium(self.bot, g.id)
+        cap = _ai_bulk.close_caps(prem)["close_tickets"]
+        err, picked, over, gone, days, no_perm = await self._ticket_targets(i, inactive_days, opener, limit, cap)
+        if not picked and not gone:
+            extra = f" ({no_perm} matching ticket channel(s) are ones I can't manage)" if no_perm else ""
+            return _fail("No open tickets match" + (f" being quiet for {days}+ days" if days else "") + extra + ".")
+        who = f" opened by **{safe_text(opener.display_name, 40)}**" if opener is not None else ""
+        quiet = f", quiet for {days}+ days" if days else ""
+        n = len(picked)
+        mins = max(1, int(n * _ai_bulk.PAUSE_SECONDS * 2 / 60 + 0.5))
+        parts = []
+        if n:
+            parts.append(f"Close **{n}** open ticket{'s' if n != 1 else ''}{who}{quiet}? Each opener gets a transcript by DM, then the "
+                         "channel is renamed `closed-…` and hidden. **Nothing is deleted.**")
+            parts.append(f"Quietest first: {self._names([c for c, _r, _t in picked])}.")
+        if over:
+            lim = " (your limit)" if limit and int(limit) < cap else ""
+            parts.append(f"{over} more match but {cap} is the most I close per request{lim}." + _ai_bulk.close_upsell(prem, "close_tickets"))
+        if gone:
+            parts.append(f"Also clears **{len(gone)}** ticket record(s) whose channel no longer exists (they would otherwise stop "
+                         "those members opening a new ticket).")
+        if n:
+            parts.append(f"It runs in the background (about {mins} min) and I post here when it is done.")
+        text = "\n".join(parts)
+        targets = [(c.id, int(r["channel_id"])) for c, r, _t in picked]
+        gone_ids = [int(r["channel_id"]) for r in gone]
+        asker = i.user
+
+        async def run():
+            from database import db
+            from discord_bot.cogs.ticket import close_ticket_channel
+            for cid in gone_ids:                                  # stale records: nothing to lock, just mark them done
+                await db.close_ticket(cid)
+
+            async def work(item):
+                cid = item[0]
+                ch = g.get_channel(cid)
+                row = await db.get_ticket(cid)
+                if ch is None or row is None or row.get("status") != "open":
+                    return "skipped"
+                try:
+                    await ch.send(f"🔒 Closed in bulk by {asker.mention}.", allowed_mentions=NO_PINGS)
+                except discord.HTTPException:
+                    pass
+                await close_ticket_channel(g, ch, row)
+                return "done"
+
+            if not targets:
+                return f"✅ Cleared {len(gone_ids)} ticket record(s) whose channel no longer exists."
+            return await self._start_bulk(
+                i, f"⏳ Started closing {len(targets)} ticket{'s' if len(targets) != 1 else ''}. I'll post here when it is done.",
+                targets, work, _ai_bulk.PAUSE_SECONDS,
+                lambda done, total: f"Closed **{done}** of {total} ticket{'s' if total != 1 else ''}"
+                                    + (f" and cleared {len(gone_ids)} stale record(s)." if gone_ids else "."),
+                "ticket close")
+        return Plan(None, text, run, opener.id if opener is not None else None)
+
+    @thread_g.command(name="close-inactive", description="Archive (and optionally lock) threads that have gone quiet")
+    @app_commands.describe(inactive_days="Only threads with no new message for at least this many days (default 7)",
+                           channel="Only threads inside this channel", lock="Also lock them so only moderators can post",
+                           limit="Archive at most this many (the quietest first)")
+    async def thread_close_inactive(self, interaction: discord.Interaction, inactive_days: int = 7,
+                                    channel: Optional[discord.abc.GuildChannel] = None, lock: bool = False, limit: int = 0):
+        await self._slash(interaction, "thread_close_inactive", inactive_days=inactive_days, channel=channel, lock=lock, limit=limit)
+
+    async def plan_thread_close_inactive(self, i, inactive_days=7, channel=None, lock=False, limit=0, **_):
+        if err := _need(i, "manage_threads"):
+            return _fail(err)
+        g = i.guild
+        days = max(1, min(365, int(inactive_days) if inactive_days else 7))
+        prem = await _ai_bulk_ops.guild_is_premium(self.bot, g.id)
+        cap = _ai_bulk.close_caps(prem)["archive_threads"]
+        now = datetime.now(timezone.utc)
+        found = []
+        for t in list(getattr(g, "threads", []) or []):
+            if t.archived or (channel is not None and getattr(t, "parent_id", None) != channel.id):
+                continue
+            par = t.parent or t
+            if _missing(par.permissions_for(g.me), ("manage_threads",)) or _missing(par.permissions_for(_actor(i)), ("manage_threads",)):
+                continue
+            last = (discord.utils.snowflake_time(t.last_message_id) if getattr(t, "last_message_id", None)
+                    else (getattr(t, "created_at", None) or now))
+            found.append((t, last))
+        want = min(int(limit), cap) if limit and int(limit) > 0 else cap
+        picked, over = _ai_bulk.select_stale(found, days, now, want)
+        if not picked:
+            return _fail(f"No active threads have been quiet for {days}+ days" + (f" in {channel.mention}" if channel is not None else "") + ".")
+        n = len(picked)
+        verb = "Archive and lock" if lock else "Archive"
+        names = ", ".join(safe_text(t.name, 30) for t, _l in picked[:6]) + (f" and {n - 6} more" if n > 6 else "")
+        text = (f"{verb} **{n}** thread{'s' if n != 1 else ''} with no new message for {days}+ days? Quietest first: {names}. "
+                "Archiving is reversible: anyone with access can reopen a thread by posting in it"
+                + ("; locked ones need a moderator to unlock." if lock else "."))
+        if over:
+            text += f"\n{over} more match but {min(cap, int(limit) if limit and int(limit) > 0 else cap)} is the most I do per request." + (
+                _ai_bulk.close_upsell(prem, "archive_threads") if not limit else "")
+        text += f"\nIt runs in the background and I post here when it is done."
+        ids = [t.id for t, _l in picked]
+
+        async def run():
+            async def work(tid):
+                t = g.get_thread(tid) if hasattr(g, "get_thread") else None
+                if t is None or t.archived:
+                    return "skipped"
+                await t.edit(archived=True, locked=True if lock else t.locked, reason=reason_for(i.user))
+                return "done"
+            return await self._start_bulk(
+                i, f"⏳ Started archiving {len(ids)} thread{'s' if len(ids) != 1 else ''}. I'll post here when it is done.",
+                ids, work, 0.6,
+                lambda done, total: f"Archived{' and locked' if lock else ''} **{done}** of {total} quiet thread{'s' if total != 1 else ''}.",
+                "thread archive")
+        return Plan(None, text, run)
 
 
 # ── wire the Confirm hooks (one prompt + one handler per command that needs a Confirm click) ──
