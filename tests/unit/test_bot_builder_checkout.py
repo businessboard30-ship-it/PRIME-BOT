@@ -61,3 +61,37 @@ def test_start_checkout_needs_a_pick(monkeypatch):
         return None
     monkeypatch.setattr(store, "get_open_order", none)
     assert asyncio.new_event_loop().run_until_complete(co.start_checkout(5))["ok"] is False
+
+
+def test_test_payment_is_off_by_default_and_owner_only(monkeypatch):
+    monkeypatch.setattr(config, "DASH_OWNER_IDS", {111})
+    monkeypatch.setattr(config, "BOT_BUILDER_TEST_PAYMENTS", False)
+    assert co.test_payment_allowed(111) is False                  # flag off: even the owner pays
+    monkeypatch.setattr(config, "BOT_BUILDER_TEST_PAYMENTS", True)
+    assert co.test_payment_allowed(111) is True                   # flag on + owner account
+    assert co.test_payment_allowed(222) is False                  # flag on, not an owner: still pays through Gumroad
+
+
+def test_start_checkout_uses_the_test_path_only_for_an_allowed_owner(monkeypatch):
+    from modules import bot_builder_store as store
+    monkeypatch.setattr(config, "DASH_OWNER_IDS", {111})
+    monkeypatch.setattr(config, "BOT_BUILDER_TEST_PAYMENTS", True)
+
+    async def open_order(_):
+        return {"id": 1, "functions": ["leveling"], "provider": None, "provider_ref": None}
+    called = []
+
+    async def fake_test(order, uid):
+        called.append(uid)
+        return {"ok": True, "url": "x", "test": True}
+
+    async def noop(*a, **k):
+        return None
+    monkeypatch.setattr(store, "get_open_order", open_order)
+    monkeypatch.setattr(co, "_start_test_checkout", fake_test)
+    monkeypatch.setattr(auto, "load_runtime", noop)
+    monkeypatch.setattr(auto, "link_for", lambda _t: "")
+    loop = asyncio.new_event_loop()
+    assert loop.run_until_complete(co.start_checkout(111))["test"] is True and called == [111]
+    other = loop.run_until_complete(co.start_checkout(222))        # not an owner: goes the Gumroad route (refused here, product missing)
+    assert other["ok"] is False and called == [111]

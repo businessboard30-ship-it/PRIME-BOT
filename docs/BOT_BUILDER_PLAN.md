@@ -134,3 +134,7 @@ Model: **owners connect their own accounts; we never hold the money.**
 - **Limits today:** Stripe, PayPal and Paystack only; the other 19 listed providers are "coming soon". Locking covers slash commands, not background features (e.g. XP gain).
 - **Terms:** Build Bot terms and the website say owners may sell with their own accounts. Refunds of an owner's sales are between the owner and their buyer.
 - **Still open:** a payout view is not needed (money goes straight to the owner); disputes and chargebacks are the owner's. Add the remaining provider adapters one at a time.
+
+## 8b. Test payment (added 7 December 2026)
+
+To test a whole order (token page, repo, activation, DMs) without real money: set `BOT_BUILDER_TEST_PAYMENTS=1` on Railway. For an account listed in `DASH_OWNER_IDS` only, **Continue** skips Gumroad and the order is paid at $0 through the same `mark_paid` path (provider `test`, reference `test_bot_builder_...`, a warning is logged). Anyone else still pays through Gumroad even with the flag on. Turn the flag off (or remove it) before launch; the owner Built bots screen shows provider `test` on those orders.
