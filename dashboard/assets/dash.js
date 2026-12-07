@@ -2035,7 +2035,7 @@
     card.appendChild(h("p", { class: "muted", text: facts.join(" \u00b7 ") }));
     if (b.repo_url) card.appendChild(h("p", null, "Your repo: ", h("a", { href: b.repo_url, target: "_blank", rel: "noopener noreferrer", text: b.repo_url.replace("https://github.com/", "") })));
     if (b.status === "active") {
-      card.appendChild(h("p", { class: "muted", text: "On your own host set DISCORD_TOKEN (your bot's token), LICENSE_KEY and DATABASE_URL (both were sent to you in a Discord DM). Never put them in the repo." }));
+      card.appendChild(h("p", { class: "muted", text: "On your own host set DISCORD_TOKEN (your bot's token), LICENSE_KEY and DATABASE_URL (both were sent to you in a Discord DM). Never put them in the repo. Your bot's /shop can sell priced functions; connect payment accounts and manage prices below." }));
     }
     var msg = h("p", { class: "muted", role: "status", text: "" });
     if (b.can_change_github) {
@@ -2121,7 +2121,7 @@
   function money(minor, cur) { return (minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + cur; }
   function paymentsCard(j) {
     var card = section("Get paid by your bot's users");
-    card.appendChild(h("p", { class: "muted", text: j.note + " Connect your own account, set a price for each function and your buyers pay you." }));
+    card.appendChild(h("p", { class: "muted", text: j.note + " Connect a supported account, verify it, set a price for each function and let other servers buy through /shop. Buyers pay you directly; PRIME BOT never holds your sales funds." }));
     j.bots.forEach(function (bot) {
       var box = h("div", { class: "card", style: "margin:12px 0" });
       box.appendChild(h("h3", { text: bot.bot_name || "Bot #" + bot.id }));
