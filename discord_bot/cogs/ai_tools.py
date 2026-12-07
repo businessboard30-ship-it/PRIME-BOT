@@ -169,14 +169,14 @@ def strip_dashboard_marker(text):
         return text, False
     raw = str(text)
     had_marker = DASHBOARD_BUTTON_MARKER in raw or bool(
-        re.search(r"(?i)\\bDASH(?:BOARD)?[_ ]?BTN\\b", raw)
+        re.search(r"(?i)\bDASH(?:BOARD)?[_ ]?BTN\b", raw)
     )
     cleaned = raw.replace(DASHBOARD_BUTTON_MARKER, "")
-    cleaned = re.sub(r"(?i)\\bDASH(?:BOARD)?[_ ]?BTN\\b", "", cleaned)
-    cleaned = re.sub(r"[ \\t]{2,}", " ", cleaned)
-    cleaned = re.sub(r"\\s+([,.!?])", r"\\1", cleaned).strip()
+    cleaned = re.sub(r"(?i)\bDASH(?:BOARD)?[_ ]?BTN\b", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned).strip()
     # Avoid leaving awkward punctuation after removing an internal token.
-    cleaned = re.sub(r"(?i)\\b(button|marker)\\s*[:=-]?\\s*$", r"\\1", cleaned).strip()
+    cleaned = re.sub(r"(?i)\b(button|marker)\s*[:=-]?\s*$", r"\1", cleaned).strip()
     return (cleaned or "Here you go, tap the button below."), had_marker
 
 
