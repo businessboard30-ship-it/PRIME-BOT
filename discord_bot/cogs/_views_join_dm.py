@@ -1972,6 +1972,9 @@ FEATURE_TOGGLES = {
                    "Everything unlocked for your whole server — premium fonts & designs, welcome cards, custom roles, "
                    "Music Pro, Hardcore Roast, Roblox alerts, custom bot branding and every future feature — for just "
                    f"${_cfg.PREMIUM_FEE_USD:g}/month. Tap to see what you get."),
+    # Build Bot sits right after Go Premium so it is on PAGE 1 of the join DM (page 1 = the first FEATURES_PER_PAGE keys).
+    "build_bot": ("Build Bot", "🛠️", _open_build_bot, None,
+                  "Tired of paying others instead of getting paid? Own a Discord bot of your own: pick up to 3 functions, pay once. Tap to see how."),
     "welcome": ("Welcome messages", "👋", _enable_welcome, None,
                 "Greet new members automatically in a channel of your choice."),
     "tickets": ("Support tickets", "🎫", _enable_tickets, None,
@@ -2007,8 +2010,6 @@ FEATURE_TOGGLES = {
                  "Opens its setup panel."),
     "catch": ("Creature catching", "🐾", _enable_catch, None,
               "Wild creatures appear while your members chat — they catch, collect and trade them with /catch."),
-    "build_bot": ("Build Bot", "🛠️", _open_build_bot, None,
-                  "Tired of paying others instead of getting paid? Own a Discord bot of your own: pick up to 3 functions, pay once. Tap to see how."),
 }
 
 # How many feature buttons show per page. Each feature is a
