@@ -23,6 +23,7 @@ person, their resolved name plus every currently-joined guild they own
 across the whole main-bot+clones roster.
 """
 
+import asyncio
 import logging
 
 import discord
@@ -186,6 +187,33 @@ class LookupCog(commands.Cog):
 
         await interaction.followup.send(embed=embed, ephemeral=True)
 
+    async def _guilds_user_is_in(self, user_id: int) -> list:
+        """Servers (that THIS process's bot is in) where user_id is a member.
+        Owner-only data: the caller is already gated by _is_clone_admin.
+        Uses the member cache first (members intent is on) and only falls
+        back to a REST fetch_member for guilds that aren't fully chunked,
+        capped so one lookup can never turn into a rate-limit storm.
+        Clones run as separate OS processes, so their servers can't be
+        checked from here (the embed footer says so)."""
+        found, to_fetch = [], []
+        for g in self.bot.guilds:
+            if g.get_member(user_id) is not None:
+                found.append(g)
+            elif not g.chunked:
+                to_fetch.append(g)
+        sem = asyncio.Semaphore(5)
+
+        async def _probe(g):
+            async with sem:
+                try:
+                    return g if await g.fetch_member(user_id) else None
+                except discord.HTTPException:   # NotFound = not a member; others = unknown
+                    return None
+        if to_fetch:
+            results = await asyncio.gather(*[_probe(g) for g in to_fetch[:50]])
+            found.extend(g for g in results if g is not None)
+        return sorted(found, key=lambda g: (g.name or "").lower())
+
     async def _show_person(self, interaction: discord.Interaction, user_id: int):
         name = await self._resolve_username(user_id)
         owned = await db.get_guilds_owned_by(user_id)
@@ -210,13 +238,25 @@ class LookupCog(commands.Cog):
             embed.add_field(name=f"Owns {len(owned)} server(s)", value="\n".join(lines)[:1024], inline=False)
         else:
             embed.add_field(name="Owns", value="No servers on record", inline=False)
+        try:
+            member_of = await self._guilds_user_is_in(user_id)
+            owned_ids = {g["guild_id"] for g in owned}
+            lines = [f"**{g.name}** ({g.id}){' 👑 owner' if g.id in owned_ids else ''} — {g.member_count or '?'} members"
+                     for g in member_of]
+            value = "\n".join(lines)
+            if len(value) > 1000:   # embed field cap is 1024: cut on a line boundary
+                value = value[:1000].rsplit("\n", 1)[0] + f"\n…and more ({len(member_of)} total)"
+            embed.add_field(name=f"In {len(member_of)} server(s) with the main bot",
+                            value=value or "None found", inline=False)
+        except Exception:
+            logger.exception("/admin find: couldn't check server membership for %s", user_id)
         if clones:
             embed.add_field(
                 name=f"Manages {len(clones)} clone bot(s)",
                 value="\n".join(f"#{c['clone_id']} {c['bot_username'] or 'unknown'} ({c['status']})" for c in clones)[:1024],
                 inline=False)
         embed.add_field(name="Recent payments", value=_format_payments(pays) or "None on record", inline=False)
-        embed.set_footer(text="Shows servers they OWN and payments/clones on record — not every server they're merely a member of.")
+        embed.set_footer(text="Owned servers, clones and payments span the main bot + clones. 'In N servers' only covers servers the MAIN bot is in (clones run as separate processes).")
         await interaction.followup.send(embed=embed, ephemeral=True)
 
     async def _show_id(self, interaction: discord.Interaction, raw_id: int):

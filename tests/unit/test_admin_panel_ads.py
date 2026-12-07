@@ -121,6 +121,9 @@ def vp(monkeypatch):
     monkeypatch.setitem(sys.modules, WIZ, wiz)
     import modules
     monkeypatch.setattr(modules, "ads_marketplace", fake_mod, raising=False)
+    # Remember the REAL modules (and the attribute the import system sets on each parent package) so teardown
+    # can put them back; otherwise later tests patch one module object while production code imports another.
+    saved = {n: sys.modules.get(n) for n in MODULES}
     for name in MODULES:
         sys.modules.pop(name, None)
     main = importlib.import_module(MAIN)
@@ -129,8 +132,13 @@ def vp(monkeypatch):
     mod.ac = importlib.import_module(AC)
     mod.audit = MagicMock()          # the view module's own reference
     yield mod
-    for name in MODULES:
+    for name, orig in saved.items():
         sys.modules.pop(name, None)
+        if orig is not None:
+            sys.modules[name] = orig
+            parent, _, child = name.rpartition(".")
+            if parent in sys.modules:
+                setattr(sys.modules[parent], child, orig)
 
 
 def run(c):
