@@ -1113,11 +1113,14 @@ class AIToolsCog(commands.Cog):
             return None
 
     @staticmethod
-    async def _blacklisted_author(user) -> bool:
-        """True when the bot owner blacklisted this person (owners themselves are never blocked). Fails open."""
+    async def _blacklisted_author(user, guild=None) -> bool:
+        """True when the bot owner blacklisted this person (owners themselves are never blocked). Fails open.
+        Never true in the support server: that is where blacklisted people are sent to appeal, so the AI talks to them there."""
         try:
             import config
             from modules import admin_controls
+            if admin_controls.is_support_server(getattr(guild, "id", None)):
+                return False
             return user.id not in config.DISCORD_CLONE_ADMIN_IDS and await admin_controls.user_blocked(user.id)
         except Exception:
             return False
@@ -2076,7 +2079,7 @@ class AIToolsCog(commands.Cog):
             if not await self._peer_chat_ok(message):
                 return
             peer_turn = True
-        if not peer_turn and await AIToolsCog._blacklisted_author(message.author):
+        if not peer_turn and await AIToolsCog._blacklisted_author(message.author, message.guild):
             return                          # the owner's blacklist: no chat, no commands (discord_bot/cogs/blacklist_watch.py flags and points to support)
         get_cog = getattr(self.bot, "get_cog", None)
         router = get_cog("WordRouterCog") if (get_cog and not peer_turn) else None   # one-word panels own their message: no chat on top

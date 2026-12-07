@@ -139,6 +139,8 @@ class BlacklistWatchCog(commands.Cog):
         try:
             import config
             from modules import admin_controls
+            if admin_controls.is_support_server(message.guild.id):
+                return          # the support server is where they are told to go to appeal: never flag or DM them there
             if message.author.id in config.DISCORD_CLONE_ADMIN_IDS or not await admin_controls.user_blocked(message.author.id):
                 return
             now = time.monotonic()

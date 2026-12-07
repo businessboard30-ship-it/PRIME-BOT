@@ -118,6 +118,18 @@ async def user_blocked(user_id) -> bool:
         return False
 
 
+def is_support_server(guild_id) -> bool:
+    """True for the bot's support server (config.DISCORD_SUPPORT_SERVER_ID). A blacklisted person is pointed there to
+    appeal ("ask for help in our support server"), so they must be able to CHAT there: the AI answers them and the
+    blacklist watcher leaves them alone. Slash commands stay blocked everywhere, support server included."""
+    try:
+        import config
+        sid = int(getattr(config, "DISCORD_SUPPORT_SERVER_ID", 0) or 0)
+        return bool(sid) and guild_id is not None and int(guild_id) == sid
+    except (TypeError, ValueError):
+        return False
+
+
 async def block_reason(interaction) -> Optional[str]:
     """Message to show if this slash command must be refused, else None."""
     try:
