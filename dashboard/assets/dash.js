@@ -2116,6 +2116,74 @@
     card.appendChild(msg);
     return card;
   }
+
+  /* ---------- Payments (on #/bots): connect your own payment account, price your functions, see sales. Secrets are never shown back. ---------- */
+  function money(minor, cur) { return (minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + cur; }
+  function paymentsCard(j) {
+    var card = section("Get paid by your bot's users");
+    card.appendChild(h("p", { class: "muted", text: j.note + " Connect your own account, set a price for each function and your buyers pay you." }));
+    j.bots.forEach(function (bot) {
+      var box = h("div", { class: "card", style: "margin:12px 0" });
+      box.appendChild(h("h3", { text: bot.bot_name || "Bot #" + bot.id }));
+      var msg = h("p", { class: "muted", role: "status", text: "" });
+      function stepup(e) { if (e && e.payload && e.payload.code === "stepup_required") { msg.textContent = "Confirming it is you with Discord\u2026"; api("member_stepup", null, {}).then(function (r) { location.href = r.url; }).catch(function (x) { msg.textContent = x.message; }); return true; } return false; }
+      box.appendChild(h("h4", { text: "Payment accounts" }));
+      var connected = h("div", null);
+      if (!bot.accounts.length) connected.appendChild(h("p", { class: "muted", text: "Nothing connected yet." }));
+      bot.accounts.forEach(function (a) {
+        var p = j.providers.filter(function (x) { return x.key === a.provider; })[0];
+        var rm = h("button", { class: "btn sm", type: "button", text: "Disconnect" });
+        rm.addEventListener("click", function () {
+          if (!window.confirm("Disconnect " + (p ? p.label : a.provider) + "? Buyers can't pay with it until you connect it again.")) return;
+          api("payments_disconnect", null, { id: bot.id, provider: a.provider }).then(renderBots).catch(function (e) { if (!stepup(e)) msg.textContent = e.message; });
+        });
+        connected.appendChild(h("p", null, h("b", { text: (p ? p.label : a.provider) }), " \u00b7 key " + a.hint + (a.mode === "sandbox" ? " \u00b7 sandbox" : "") + " \u00b7 checked " + when2(a.verified_at) + " ", rm));
+      });
+      box.appendChild(connected);
+      var sel = h("select", { "aria-label": "Payment provider" });
+      j.providers.forEach(function (p) { sel.appendChild(h("option", { value: p.key, text: p.label + (p.status === "ready" ? "" : " (coming soon)"), disabled: p.status !== "ready" })); });
+      var fields = h("div", null), inputs = {}, mode = h("select", { "aria-label": "Mode" }, h("option", { value: "live", text: "Live" }), h("option", { value: "sandbox", text: "Sandbox (testing)" }));
+      function drawFields() {
+        var p = j.providers.filter(function (x) { return x.key === sel.value; })[0]; fields.textContent = ""; inputs = {};
+        if (!p) return;
+        if (p.note) fields.appendChild(h("small", { class: "muted", text: p.note }));
+        p.fields.forEach(function (f) {
+          var i = h("input", { type: f.secret ? "password" : "text", autocomplete: "off", spellcheck: "false", "aria-label": f.label, placeholder: f.label }); inputs[f.name] = i;
+          fields.appendChild(h("div", { class: "field" }, h("label", { text: f.label }), i));
+        });
+        if (p.modes) fields.appendChild(h("div", { class: "field" }, h("label", { text: "Mode" }), mode));
+      }
+      sel.addEventListener("change", drawFields); drawFields();
+      var go = h("button", { class: "btn primary sm", type: "button", text: "Check and connect" });
+      go.addEventListener("click", function () {
+        var creds = {}; Object.keys(inputs).forEach(function (k) { creds[k] = inputs[k].value.trim(); });
+        go.disabled = true; msg.textContent = "Checking with the provider\u2026";
+        api("payments_connect", null, { id: bot.id, provider: sel.value, credentials: creds, mode: mode.value }).then(function () {
+          Object.keys(inputs).forEach(function (k) { inputs[k].value = ""; }); renderBots();
+        }).catch(function (e) { go.disabled = false; Object.keys(inputs).forEach(function (k) { inputs[k].value = ""; }); if (!stepup(e)) msg.textContent = e.message; });
+      });
+      box.appendChild(h("div", { class: "field" }, h("label", { text: "Connect an account" }), sel)); box.appendChild(fields); box.appendChild(go);
+      box.appendChild(h("h4", { text: "Prices", style: "margin-top:16px" }));
+      bot.functions.forEach(function (f) {
+        var price = h("input", { type: "text", inputmode: "decimal", value: f.price == null ? "" : String(f.price), placeholder: "4.99", "aria-label": f.label + " price", style: "width:110px" });
+        var cur = h("select", { "aria-label": "Currency" }); j.currencies.forEach(function (c) { cur.appendChild(h("option", { value: c, text: c })); }); cur.value = f.currency;
+        var on = h("input", { type: "checkbox" }); on.checked = f.active;
+        var save = h("button", { class: "btn sm", type: "button", text: "Save" });
+        save.addEventListener("click", function () {
+          save.disabled = true;
+          api("payments_set_price", null, { id: bot.id, function: f.key, price: price.value.trim(), currency: cur.value, active: on.checked })
+            .then(function () { msg.textContent = f.label + " saved."; save.disabled = false; }).catch(function (e) { msg.textContent = e.message; save.disabled = false; });
+        });
+        box.appendChild(h("div", { style: "display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0" }, h("b", { text: f.emoji + " " + f.label, style: "min-width:130px" }), price, cur, h("label", null, on, " On sale"), save));
+      });
+      box.appendChild(h("h4", { text: "Sales", style: "margin-top:16px" }));
+      if (!bot.sales.recent.length) box.appendChild(h("p", { class: "muted", text: "No sales yet." }));
+      bot.sales.totals.forEach(function (t) { box.appendChild(h("p", { text: t.count + " sale" + (t.count === 1 ? "" : "s") + " \u00b7 " + money(t.total_minor, t.currency) })); });
+      bot.sales.recent.forEach(function (s) { box.appendChild(h("p", { class: "muted", text: when2(s.at) + " \u00b7 " + s.function + " \u00b7 " + money(s.amount_minor, s.currency) + " via " + s.provider })); });
+      box.appendChild(msg); card.appendChild(box);
+    });
+    return card;
+  }
   function renderBots() {
     var main = renderMemberShell("bots");
     var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
@@ -2125,6 +2193,7 @@
       var open = j.builds.filter(function (b) { return b.status === "draft" || b.status === "awaiting_payment"; })[0] || null;
       body.appendChild(botBuilder(j, open));
       j.builds.filter(function (b) { return b !== open; }).forEach(function (b) { body.appendChild(botCard(b, j.rules, renderBots)); });
+      api("payments_get").then(function (p) { if (p.bots.length) body.appendChild(paymentsCard(p)); }).catch(function () {});
     }).catch(function (e) { body.textContent = ""; fail(body, e); });
   }
 
