@@ -89,3 +89,82 @@ def test_get_lists_bots_without_any_secret(monkeypatch):
     out = run(dp.payments_get(5, {}, None))
     assert out["bots"][0]["functions"][0]["price"] == 4.99
     assert "secret" not in json.dumps(out["bots"])
+
+
+# ---- phase 2: checkout, shop API, shipped module ----
+from modules import owner_checkout as oc, built_shop, bot_builder as bb
+
+
+def _sale(**kw):
+    base = {"id": 7, "status": "pending", "provider_ref": "cs_1", "amount_minor": 499, "currency": "USD"}
+    return {**base, **kw}
+
+
+def test_decide_only_accepts_a_paid_matching_sale():
+    assert oc.decide(_sale(), "cs_1", True, 499, "usd", "7") == (True, "ok")
+    assert not oc.decide(_sale(), "cs_1", False, 499, "USD", "7")[0]
+    assert not oc.decide(_sale(), "cs_1", True, 100, "USD", "7")[0]
+    assert not oc.decide(_sale(), "cs_1", True, 499, "EUR", "7")[0]
+    assert not oc.decide(_sale(), "cs_1", True, 499, "USD", "8")[0]
+    assert not oc.decide(_sale(), "other", True, 499, "USD", "7")[0]
+    assert not oc.decide(_sale(status="paid"), "cs_1", True, 499, "USD", "7")[0]
+
+
+def test_amounts():
+    assert oc.provider_amount(499, "USD") == 499 and oc.provider_amount(50000, "UGX") == 500
+    assert oc.paypal_value(499, "USD") == "4.99" and oc.paypal_value(50000, "UGX") == "500"
+
+
+def test_shipped_cog_map_matches_the_rules():
+    from modules import bot_builder_repo as repo
+    import tempfile, pathlib
+    out = pathlib.Path(tempfile.mkdtemp())
+    repo.build(pathlib.Path("."), ["music", "tickets"], out, "PUB", "https://x.example/api/bot_shop")
+    shop = (out / "modules/built_shop.py").read_text()
+    assert 'API_BASE = "https://x.example/api/bot_shop"' in shop
+    for k in ("music", "tickets"):
+        for cog in bb.FUNCTIONS[k].cogs:
+            assert f"'{cog}': '{k}'" in shop
+    assert (out / "discord_bot/cogs/built_shop.py").exists()
+    assert 'load_extension("discord_bot.cogs.built_shop")' in (out / "bot.py").read_text()
+    assert "sk_live" not in shop and "secret_key" not in shop
+
+
+def test_locking_is_off_without_a_price_and_when_unreachable(monkeypatch):
+    built_shop._cache.clear()
+    monkeypatch.setattr(built_shop, "API_BASE", "")
+    assert run(built_shop.is_locked(1, "music")) is False
+    built_shop._cache.clear()
+    monkeypatch.setattr(built_shop, "call", AsyncMock(side_effect=lambda a, **k: {"ok": True, "items": [{"key": "music"}]} if a == "catalog" else {"ok": True, "functions": []}))
+    assert run(built_shop.is_locked(1, "music")) is True
+    assert run(built_shop.is_locked(1, "tickets")) is False
+    built_shop._cache.clear()
+    monkeypatch.setattr(built_shop, "call", AsyncMock(side_effect=lambda a, **k: {"ok": True, "items": [{"key": "music"}]} if a == "catalog" else {"ok": True, "functions": ["music"]}))
+    assert run(built_shop.is_locked(1, "music")) is False
+    built_shop._cache.clear()
+
+
+def test_shop_api_rejects_a_bad_licence(monkeypatch):
+    from api import bot_shop
+    import modules.bot_builder_license as lic
+    monkeypatch.setattr(lic, "ensure_keys", AsyncMock(return_value=("", "pub")))
+    status, out = run(bot_shop.process({"action": "catalog", "license": "nope"}))
+    assert status == 401 and out["ok"] is False
+
+
+def test_return_page_settles_the_recorded_sale_not_the_query(monkeypatch):
+    from api import bot_shop
+    sale = {"id": 7, "build_id": 1, "status": "pending", "provider": "stripe", "provider_ref": "cs_1", "amount_minor": 499, "currency": "USD", "function_key": "music"}
+    monkeypatch.setattr(oc, "get_sale", AsyncMock(return_value=sale))
+    monkeypatch.setattr(oc, "account_creds", AsyncMock(return_value=({"secret_key": "k"}, "live")))
+    seen = {}
+    async def fake_confirm(prov, creds, mode, ref):
+        seen["ref"] = ref
+        return True, 499, "USD", "7"
+    monkeypatch.setattr(oc, "confirm", fake_confirm)
+    marked = AsyncMock(return_value=True)
+    monkeypatch.setattr(oc, "mark_paid", marked)
+    msg, ok = run(bot_shop.process_return({"b": "1", "s": "7", "ref": "attacker_ref"}))
+    assert ok and seen["ref"] == "cs_1"
+    marked.assert_awaited_once()
+    assert run(bot_shop.process_return({"b": "2", "s": "7"}))[1] is False
