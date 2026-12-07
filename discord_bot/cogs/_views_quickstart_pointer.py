@@ -190,8 +190,9 @@ class QuickstartPointerView(discord.ui.LayoutView):
             # never be able to break the quick-start message itself.
             from discord_bot.cogs._views_join_dm import _FeatureToggleButton
             buttons.append(_FeatureToggleButton("go_premium", guild_id, clone_id))
+            buttons.append(_FeatureToggleButton("build_bot", guild_id, clone_id))
         except Exception:
-            logger.debug("quick-start: Go Premium button skipped", exc_info=True)
+            logger.debug("quick-start: Go Premium / Build Bot buttons skipped", exc_info=True)
         container.add_item(discord.ui.ActionRow(*buttons))
         self.add_item(container)
 
@@ -233,7 +234,8 @@ class NudgeView(discord.ui.LayoutView):
             _FeatureToggleButton("go_premium", guild_id, clone_id),
             _labelled(_MovieButton(guild_id, clone_id), "Movies 💎"),
             _labelled(_MemeButton(guild_id, clone_id), "Memes"),
-            _labelled(_AnimeButton(guild_id, clone_id), "Anime")))
+            _labelled(_AnimeButton(guild_id, clone_id), "Anime"),
+            _FeatureToggleButton("build_bot", guild_id, clone_id)))
         box.add_item(discord.ui.ActionRow(
             _labelled(_ConfessionButton(guild_id, clone_id), "Confessions"),
             _labelled(_CountingButton(guild_id, clone_id), "Counting"),

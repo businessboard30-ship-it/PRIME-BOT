@@ -1950,6 +1950,13 @@ async def _open_premium_pitch(interaction: discord.Interaction, guild: discord.G
     return None, None
 
 
+async def _open_build_bot(interaction: discord.Interaction, guild: discord.Guild, clone_id):
+    """\"Build Bot\" — not a toggle: the pitch plus the dashboard and website buttons. Already deferred by _FeatureToggleButton."""
+    from discord_bot.cogs._views_bot_builder import send_pitch
+    await send_pitch(interaction, answered=True)
+    return None, None
+
+
 # key -> (label, emoji, handler, options_view_builder | None, blurb). Handler
 # returns (success: bool | None, message: str | None); None/None means it
 # already responded itself. options_view_builder(guild_id, clone_id) -> View
@@ -2000,6 +2007,8 @@ FEATURE_TOGGLES = {
                  "Opens its setup panel."),
     "catch": ("Creature catching", "🐾", _enable_catch, None,
               "Wild creatures appear while your members chat — they catch, collect and trade them with /catch."),
+    "build_bot": ("Build Bot", "🛠️", _open_build_bot, None,
+                  "Tired of paying others instead of getting paid? Own a Discord bot of your own: pick up to 3 functions, pay once. Tap to see how."),
 }
 
 # How many feature buttons show per page. Each feature is a
@@ -2033,7 +2042,7 @@ class _FeatureToggleButton(discord.ui.DynamicItem[discord.ui.Button], template=_
         gone = feature_key not in FEATURE_TOGGLES      # a button from an old DM for a removed option
         super().__init__(
             discord.ui.Button(
-                label=(f"{label}" if gone else f"{label}: support server only" if locked else (label if is_premium else f"Turn on: {label}")),
+                label=(f"{label}" if gone else f"{label}: support server only" if locked else (label if (is_premium or feature_key == "build_bot") else f"Turn on: {label}")),
                 style=(discord.ButtonStyle.secondary if (locked or gone) else discord.ButtonStyle.primary if is_premium else discord.ButtonStyle.success),
                 emoji=emoji, custom_id=f"join_dm_feat:{feature_key}:{guild_id}:{'-' if clone_id is None else clone_id}",
                 row=row, disabled=locked or gone,

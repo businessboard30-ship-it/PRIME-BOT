@@ -79,6 +79,8 @@ def build_reminder_view(batch_id: int) -> discord.ui.View:
     view.add_item(_ReminderDismissButton(batch_id))
     # Go Premium replaced the old "List your server" link (the server directory is gone).
     view.add_item(_ReminderGoPremiumButton(batch_id))
+    from discord_bot.cogs._views_bot_builder import BuilderOpenButton
+    view.add_item(BuilderOpenButton(None))
     return view
 
 
