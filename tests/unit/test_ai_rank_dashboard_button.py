@@ -237,3 +237,17 @@ def test_both_ai_send_paths_strip_the_marker_before_sending():
     import inspect
     src = inspect.getsource(ai_tools.AIToolsCog)
     assert src.count("strip_dashboard_marker(") >= 2
+
+
+def test_dashboard_internal_identifier_is_never_visible_even_without_nul_delimiters():
+    for raw in (
+        "Please use the button below DASH_BTN",
+        "DASH_BTN",
+        "DASHBOARD_BTN",
+        "DASH BTN",
+        "Tap \x00DASH_BTN\x00 below",
+    ):
+        cleaned, had = ai_tools.strip_dashboard_marker(raw)
+        assert had
+        assert "DASH_BTN" not in cleaned and "DASHBOARD_BTN" not in cleaned
+        assert "\x00" not in cleaned
