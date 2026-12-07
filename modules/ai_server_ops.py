@@ -122,8 +122,19 @@ def role_problem(guild, actor, role, *, assigning: bool = False, allow_everyone:
     return None
 
 
-def member_problem(guild, actor, target, *, allow_self: bool = False) -> Optional[str]:
-    """Why `actor` (and the bot) may not act on `target`, or None."""
+def is_bot_owner_asker(interaction) -> bool:
+    """True iff the asker is the bot owner (config.DISCORD_CLONE_ADMIN_IDS) AND this is the MAIN bot, never a clone
+    (clones belong to customers). Only consulted for specs/handlers that explicitly opt in (bot_owner_ok)."""
+    import config
+    uid = getattr(getattr(interaction, "user", None), "id", None)
+    if uid is None or getattr(getattr(interaction, "client", None), "clone_id", None) is not None:
+        return False
+    return uid in set(getattr(config, "DISCORD_CLONE_ADMIN_IDS", ()) or ())
+
+
+def member_problem(guild, actor, target, *, allow_self: bool = False, bot_owner: bool = False) -> Optional[str]:
+    """Why `actor` (and the bot) may not act on `target`, or None. `bot_owner` skips only the ASKER's role-hierarchy
+    check; the server owner and the bot's own hierarchy are still enforced."""
     if is_owner(guild, target):
         return "Nobody can do that to the server owner."
     if target.id == guild.me.id:
@@ -132,7 +143,7 @@ def member_problem(guild, actor, target, *, allow_self: bool = False) -> Optiona
         return None if allow_self else "You can't do that to yourself."
     if target.top_role >= guild.me.top_role:
         return f"**{target.display_name}** has a role at or above mine, so I can't change them."
-    if not is_owner(guild, actor) and target.top_role >= actor.top_role:
+    if not bot_owner and not is_owner(guild, actor) and target.top_role >= actor.top_role:
         return f"**{target.display_name}** has a role at or above yours."
     return None
 

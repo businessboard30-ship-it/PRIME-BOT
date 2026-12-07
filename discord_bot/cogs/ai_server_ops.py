@@ -47,7 +47,7 @@ from modules import ai_bulk as _ai_bulk
 from modules import moderation_extra as modx
 from modules import ai_server_ops as ops
 from modules.ai_server_ops import (
-    CHANNEL_PERMS, clip, grant_problem, is_privileged, member_problem, nice_perm, parse_perms, reason_for,
+    CHANNEL_PERMS, clip, grant_problem, is_bot_owner_asker, is_privileged, member_problem, nice_perm, parse_perms, reason_for,
     role_problem, safe_text, snowflake,
 )
 from modules.text_styles import plain_name as _plain_name
@@ -488,11 +488,18 @@ class AIServerOpsCog(commands.Cog):
         await self._slash(interaction, "member_nickname", member=member, nickname=nickname)
 
     async def plan_member_nickname(self, i, member=None, nickname="", **_):
-        if err := _need(i, "manage_nicknames"):
+        # The bot owner (main bot only) may rename anyone the BOT can rename, even without Manage Nicknames in this server.
+        owner = is_bot_owner_asker(i)
+        if owner:
+            if i.guild is None:
+                return _fail("This only works inside a server.")
+            if miss := _missing(i.guild.me.guild_permissions, ("manage_nicknames",)):
+                return _fail("I don't have **" + ", ".join(nice_perm(n) for n in miss) + "** in this server.")
+        elif err := _need(i, "manage_nicknames"):
             return _fail(err)
         if member is None:
             return _fail("Tell me which member — @mention them.")
-        if err := member_problem(i.guild, i.user, member, allow_self=True):
+        if err := member_problem(i.guild, i.user, member, allow_self=True, bot_owner=owner):
             return _fail(err)
         nick = clip(nickname, 32) or None
         if nick == member.nick or (nick is None and member.nick is None):

@@ -35,7 +35,7 @@ was a judgment call flagged back to the project owner rather than assumed.
 Revisit if/when there's an explicit decision to include it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
 
 
@@ -75,6 +75,11 @@ class AICommandSpec:
     # Enforced by modules.ai_command_guard in get_qualifying_commands (offer gate) and resolve_and_check (execution
     # gate), and again inside the cog handler (handler gate).
     test_guild_only: bool = False
+    # BOT-OWNER OVERRIDE (explicit per-command opt-in; the owner asked for it on `member nickname` only). True means the
+    # bot owner (config.DISCORD_CLONE_ADMIN_IDS), on the MAIN bot only, may run this even where they lack the Discord
+    # permission in that server. Everyone else still needs needs_perms (Administrator always passes). The bot's own
+    # permission, the role hierarchy against the BOT, and the server-owner protection are never bypassed.
+    bot_owner_ok: bool = False
 
     @property
     def command_path(self) -> str:
@@ -308,8 +313,9 @@ AI_COMMANDS = (
     _adm("member role-remove-all", True, ("manage_roles",),
          "Take away / remove a role from MANY members in ONE call. Args: `role`, `who` (`everyone` default, `humans`, `bots`), "
          "`has_role` (optional). Same safety rules and background run as role-add-all."),
-    _adm("member nickname", True, ("manage_nicknames",),
-         "Change or reset a member's server nickname. Args: `member` (@mention), `nickname` (empty = reset)."),
+    replace(_adm("member nickname", True, ("manage_nicknames",),
+                 "Rename / change or reset a member's server nickname. Allowed for server admins, anyone with Manage Nicknames, "
+                 "and the bot owner. Args: `member` (@mention), `nickname` (empty = reset)."), bot_owner_ok=True),
     _adm("roleedit edit", True, ("manage_roles",),
          "Edit an EXISTING role: rename, change colour, hoist (show separately), mentionable, or add/remove "
          "permissions. Args: `role`, `name`, `color`, `hoist`, `mentionable`, `grant` / `revoke` (comma-separated "
