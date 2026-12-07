@@ -30,3 +30,29 @@ def _catch_open_to_all_servers_in_tests(monkeypatch):
     monkeypatch.setattr(config, "TEST_ALL_CLONES", False, raising=False)   # harness tests set it themselves when they need it
     monkeypatch.setenv("CATCH_SUPPORT_SERVER_ONLY", "0")
     monkeypatch.setattr(config, "CATCH_SUPPORT_SERVER_ONLY", False, raising=False)
+
+
+_TRACKED_PREFIXES = ("modules", "discord_bot", "api", "config", "database")
+
+
+@pytest.fixture(autouse=True)
+def _restore_sys_modules_after_each_test():
+    """Many tests swap fakes into sys.modules (config, database, ...) and pop project modules to
+    re-import them against those fakes. If the originals aren't put back, a later test patches one
+    module object while production code imports another, and passes alone but fails in the full run.
+    Put back whatever existed before each test (and the parent-package attribute that import sets)."""
+    def tracked(n):
+        return n.split(".")[0] in _TRACKED_PREFIXES
+
+    before = {n: m for n, m in sys.modules.items() if tracked(n) and m is not None}
+    yield
+    for name, orig in before.items():
+        if sys.modules.get(name) is not orig:
+            sys.modules[name] = orig
+            parent, _, child = name.rpartition(".")
+            pkg = sys.modules.get(parent) if parent else None
+            if pkg is not None:
+                try:
+                    setattr(pkg, child, orig)
+                except Exception:
+                    pass
