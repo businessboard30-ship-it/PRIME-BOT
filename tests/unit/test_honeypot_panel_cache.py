@@ -23,7 +23,7 @@ class FakeDB:
 @pytest.fixture()
 def env(monkeypatch):
     fake = FakeDB()
-    dbm = types.ModuleType("database"); dbm.db = fake
+    dbm = types.ModuleType("database"); dbm.db = fake; dbm.get_pool = lambda *a, **k: None      # the Build Bot button's module imports get_pool
     dbm.get_pool = AsyncMock(side_effect=RuntimeError("no database in unit tests"))
     monkeypatch.setitem(sys.modules, "database", dbm)
     for n in ("modules.server_panel", "discord_bot.cogs.honeypot"):

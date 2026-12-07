@@ -37,7 +37,7 @@ class FakeDB:
 @pytest.fixture()
 def hp(monkeypatch):
     fake = FakeDB()
-    dbm = types.ModuleType("database"); dbm.db = fake
+    dbm = types.ModuleType("database"); dbm.db = fake; dbm.get_pool = lambda *a, **k: None      # the Build Bot button's module imports get_pool
     monkeypatch.setitem(sys.modules, "database", dbm)
     sys.modules.pop(HP, None)
     mod = importlib.import_module(HP)
