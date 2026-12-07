@@ -1098,6 +1098,16 @@ class AIToolsCog(commands.Cog):
             return None
 
     @staticmethod
+    async def _blacklisted_author(user) -> bool:
+        """True when the bot owner blacklisted this person (owners themselves are never blocked). Fails open."""
+        try:
+            import config
+            from modules import admin_controls
+            return user.id not in config.DISCORD_CLONE_ADMIN_IDS and await admin_controls.user_blocked(user.id)
+        except Exception:
+            return False
+
+    @staticmethod
     def _match_mentioned(value, mentioned: dict, single_ok: bool = False):
         """The one @mentioned member that a plain-text name refers to, or None. Exact name / nickname first, then a single
         'contains' match. If the command takes exactly ONE person and the asker mentioned exactly one, a vague word
@@ -2051,6 +2061,8 @@ class AIToolsCog(commands.Cog):
             if not await self._peer_chat_ok(message):
                 return
             peer_turn = True
+        if not peer_turn and await AIToolsCog._blacklisted_author(message.author):
+            return                          # the owner's blacklist: no chat, no commands (discord_bot/cogs/blacklist_watch.py flags and points to support)
         get_cog = getattr(self.bot, "get_cog", None)
         router = get_cog("WordRouterCog") if (get_cog and not peer_turn) else None   # one-word panels own their message: no chat on top
         if router is not None and router.claims(message):

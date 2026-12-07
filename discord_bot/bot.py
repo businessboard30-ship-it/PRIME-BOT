@@ -129,6 +129,7 @@ from discord_bot.cogs._views_leveling_boost import DYNAMIC_ITEMS as LEVELING_BOO
 from discord_bot.cogs._views_leveling_wallet import DYNAMIC_ITEMS as LEVELING_WALLET_DYNAMIC_ITEMS
 from discord_bot.cogs._views_leveling_leaderboard import DYNAMIC_ITEMS as LEVELING_LEADERBOARD_DYNAMIC_ITEMS
 from discord_bot.cogs._views_bot_builder import DYNAMIC_ITEMS as BOT_BUILDER_DYNAMIC_ITEMS
+from discord_bot.cogs.blacklist_watch import DYNAMIC_ITEMS as BLACKLIST_WATCH_DYNAMIC_ITEMS
 from discord_bot.cogs._views_xp_wizard import DYNAMIC_ITEMS as XP_WIZARD_DYNAMIC_ITEMS
 from discord_bot.cogs._views_card_hub import DYNAMIC_ITEMS as CARD_HUB_DYNAMIC_ITEMS
 from discord_bot.cogs._views_pending_payments import DYNAMIC_ITEMS as PENDING_PAYMENTS_DYNAMIC_ITEMS
@@ -305,6 +306,7 @@ class AnimeBotDiscord(commands.Bot):
         self.add_dynamic_items(*LEVELING_WALLET_DYNAMIC_ITEMS)
         self.add_dynamic_items(*LEVELING_LEADERBOARD_DYNAMIC_ITEMS)
         self.add_dynamic_items(*BOT_BUILDER_DYNAMIC_ITEMS)           # Settings hub + build-your-own-bot picker
+        self.add_dynamic_items(*BLACKLIST_WATCH_DYNAMIC_ITEMS)       # "Quarantine member" on a blacklisted-account flag
         self.add_dynamic_items(*PENDING_PAYMENTS_DYNAMIC_ITEMS)
         self.add_dynamic_items(*GUMROAD_CLAIM_DYNAMIC_ITEMS)
         self.add_dynamic_items(*PAYMENT_CARD_DYNAMIC_ITEMS)
@@ -317,6 +319,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.catch")
         await self.load_extension("discord_bot.cogs.anime_feed")
         await self.load_extension("discord_bot.cogs.bot_builder_nudge")
+        await self.load_extension("discord_bot.cogs.blacklist_watch")
         await self.load_extension("discord_bot.cogs.role_nudge")
         await self.load_extension("discord_bot.cogs.birthdays")
         await self.load_extension("discord_bot.cogs.counting")
