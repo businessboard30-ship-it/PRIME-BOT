@@ -452,17 +452,17 @@ def _merged(attr: str) -> dict:
     return out
 
 
-MEMBER_FRESH_WRITES = frozenset({"member_data_delete", "build_rotate_db"})   # build_rotate_db returns a credential: step-up first
+MEMBER_FRESH_WRITES = frozenset({"member_data_delete", "build_rotate_db", "payments_connect", "payments_disconnect"})   # build_rotate_db returns a credential: step-up first
 
 
 def _member_routes() -> dict:
-    from api import dash_builds, dash_dev, dash_member, dash_msg
-    return {**dash_member.ROUTES, **dash_dev.ROUTES, **dash_msg.ROUTES, **dash_builds.ROUTES}
+    from api import dash_builds, dash_dev, dash_member, dash_msg, dash_owner_payments
+    return {**dash_member.ROUTES, **dash_dev.ROUTES, **dash_msg.ROUTES, **dash_builds.ROUTES, **dash_owner_payments.ROUTES}
 
 
 def _member_writes() -> dict:
-    from api import dash_builds, dash_dev, dash_member, dash_msg
-    return {**dash_member.WRITES, **dash_dev.WRITES, **dash_msg.WRITES, **dash_builds.WRITES}
+    from api import dash_builds, dash_dev, dash_member, dash_msg, dash_owner_payments
+    return {**dash_member.WRITES, **dash_dev.WRITES, **dash_msg.WRITES, **dash_builds.WRITES, **dash_owner_payments.WRITES}
 
 
 def _owner_routes() -> dict:
@@ -1341,7 +1341,8 @@ async def _route(method: str, query: dict, headers, body: dict):
                                                       "friend_block": (10, 300),
                                                       "member_stepup": (5, 300), "member_data_delete": (3, 3600),
                                                       "build_rotate_db": (3, 3600), "build_set_github": (5, 300),
-                                                      "build_save_functions": (20, 60), "build_start": (6, 300)}.get(action, (30, 60)))
+                                                      "build_save_functions": (20, 60), "build_start": (6, 300),
+                                                      "payments_connect": (6, 300), "payments_disconnect": (6, 300), "payments_set_price": (30, 60)}.get(action, (30, 60)))
         from api import dash_dev
         if action in dash_dev.FRESH_WRITES:          # gate first (402), then step-up (403); handlers never see the session
             gate = await dash_dev.require_dev(uid, db)
