@@ -156,13 +156,28 @@ def dashboard_button(bot, path: str = "/me/rank", label: str = "Open dashboard")
 
 
 def strip_dashboard_marker(text):
-    """Remove DASHBOARD_BUTTON_MARKER (left by modules.ai_features when the AI mentioned the dashboard or wrote its link).
-    Returns (text, had_marker). The text never contains a dashboard URL: the real, masked button is attached instead."""
+    """Strip internal dashboard sentinels/identifiers before any AI reply is sent.
+
+    Discord can normalize control characters in message content, turning our
+    NUL-delimited sentinel into the visible string DASH_BTN on a fallback or
+    unexpected send path. Also defensively remove the bare identifier if the
+    model ever echoes it. Return whether a dashboard marker was present so the
+    caller can attach the real link button.
+    """
     from modules.ai_features import DASHBOARD_BUTTON_MARKER
-    if not text or DASHBOARD_BUTTON_MARKER not in text:
+    if text is None or text == "":
         return text, False
-    cleaned = str(text).replace(DASHBOARD_BUTTON_MARKER, "").rstrip()
-    return (cleaned or "Here you go, tap the button below."), True
+    raw = str(text)
+    had_marker = DASHBOARD_BUTTON_MARKER in raw or bool(
+        re.search(r"(?i)\bDASH(?:BOARD)?[_ ]?BTN\b", raw)
+    )
+    cleaned = raw.replace(DASHBOARD_BUTTON_MARKER, "")
+    cleaned = re.sub(r"(?i)\bDASH(?:BOARD)?[_ ]?BTN\b", "", cleaned)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    cleaned = re.sub(r"\s+([,.!?])", r"\1", cleaned).strip()
+    # Avoid leaving awkward punctuation after removing an internal token.
+    cleaned = re.sub(r"(?i)\b(button|marker)\s*[:=-]?\s*$", r"\1", cleaned).strip()
+    return (cleaned or "Here you go, tap the button below."), had_marker
 
 
 async def send_with_fallbacks(send, view, dash_btn, file=None):
