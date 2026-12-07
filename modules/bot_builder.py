@@ -18,6 +18,7 @@ from typing import Iterable, List, Optional, Tuple
 PRICE_USD = 20            # one time
 MAX_FUNCTIONS = 3
 ACTIVATION_HOURS = 6      # the bot is ready to deploy within this long after payment
+MAX_DELIVERY_DAYS = 2     # a late delivery can take up to this long; the purchase is non-refundable, so a late one is waited for, not refunded
 LICENSE_YEARS = 2         # what the one-time price covers
 
 
@@ -107,9 +108,10 @@ def terms_text() -> str:
     return (
         f"• Pick up to **{MAX_FUNCTIONS}** functions\n"
         f"• **${PRICE_USD}** once, covers **{LICENSE_YEARS} years**\n"
-        f"• Ready within **{ACTIVATION_HOURS} hours** of payment\n"
+        f"• Ready within **{ACTIVATION_HOURS} hours** of payment; if it runs late, delivery can take up to **{MAX_DELIVERY_DAYS} days**\n"
+        "• **Non-refundable**, including if delivery is late\n"
         "• We don't host it: you get a **GitHub repo** to deploy on your own host\n"
-        "• Your bot token never goes through Discord: you enter it on a secure web page, never in the repo"
+        "• Your bot token never goes through Discord: you enter it on the web dashboard (signed in with Discord), never in the repo"
     )
 
 

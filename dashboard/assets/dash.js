@@ -2029,7 +2029,7 @@
     card.appendChild(h("p", { class: "muted", text: b.functions.length ? b.functions.map(function (f) { return f.emoji + " " + f.label; }).join("   ") : "No functions picked yet." }));
     var facts = [];
     if (b.paid_at) facts.push("Paid " + when2(b.paid_at));
-    if (b.status === "paid" || b.status === "provisioning") facts.push("Ready by " + when2(b.activate_by) + " (we aim for " + rules.ready_hours + " hours)");
+    if (b.status === "paid" || b.status === "provisioning") facts.push("Ready by " + when2(b.activate_by) + " (we aim for " + rules.ready_hours + " hours; it can take up to " + rules.delivery_days + " days)");
     if (b.expires_at) facts.push((b.status === "expired" ? "Ended " : "Covered until ") + when2(b.expires_at) + (b.status === "active" && b.days_left != null ? " (" + b.days_left + " days left)" : ""));
     facts.push("Database: " + (b.db_mode === "own" ? "your own Postgres" : "managed by us"));
     card.appendChild(h("p", { class: "muted", text: facts.join(" \u00b7 ") }));
@@ -2074,7 +2074,7 @@
   function botBuilder(j, open) {
     var picks = open ? open.functions.map(function (f) { return f.key; }) : [];
     var card = section(open ? "Finish your order" : "Build a bot");
-    card.appendChild(h("p", { class: "muted", text: "Pick up to " + j.rules.max_functions + " functions. $" + j.rules.price_usd + " once, covered for " + j.rules.years + " years, ready within " + j.rules.ready_hours + " hours. We don't host it: you get a private GitHub repo to deploy on your own host." }));
+    card.appendChild(h("p", { class: "muted", text: "Pick up to " + j.rules.max_functions + " functions. $" + j.rules.price_usd + " once, covered for " + j.rules.years + " years, ready within about " + j.rules.ready_hours + " hours (if it runs late, delivery can take up to " + j.rules.delivery_days + " days). Non-refundable. We don't host it: you get a private GitHub repo to deploy on your own host." }));
     var boxes = [];
     var list = h("div", { class: "field" });
     j.functions.forEach(function (f) {

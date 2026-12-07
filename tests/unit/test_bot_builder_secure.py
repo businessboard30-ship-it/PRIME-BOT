@@ -181,3 +181,14 @@ def test_the_endpoint_is_routed_and_cors_is_never_open():
 def test_the_continue_button_is_wired():
     from discord_bot.cogs import _views_bot_builder as v
     assert v.BuilderContinueButton in v.DYNAMIC_ITEMS
+
+
+def test_the_order_form_and_site_say_non_refundable_with_the_two_day_wait():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2]
+    refund = (root / "website/refund/index.html").read_text(encoding="utf-8")
+    block = refund[refund.index("Build your own bot ($20 one-time)"):refund.index("How to request one")]
+    assert "non-refundable" in block and "up to 2 days" in block and "full refund" not in block
+    page = (root / "website/build-your-own-bot/index.html").read_text(encoding="utf-8")
+    assert "Is it refundable?" in page and "Can I get a refund?" not in page and "non-refundable" in page.lower()
+    assert "Non-refundable" in (root / "dashboard/assets/dash.js").read_text(encoding="utf-8")

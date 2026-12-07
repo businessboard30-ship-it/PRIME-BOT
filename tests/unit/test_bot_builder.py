@@ -69,6 +69,11 @@ def test_terms_state_price_term_and_that_it_is_not_hosted():
     assert "$20" in t and "2 years" in t and "6 hours" in t and "don't host" in t and "never goes through Discord" in t
 
 
+def test_terms_say_it_is_non_refundable_and_a_late_delivery_can_take_two_days():
+    t = bb.terms_text()
+    assert "Non-refundable" in t and "up to **2 days**" in t and bb.MAX_DELIVERY_DAYS == 2
+
+
 # ═════════════════ store ═════════════════
 
 class FakeConn:
