@@ -42,7 +42,8 @@ STUBS: Dict[str, str] = {
         "def __getattr__(name):\n    return lambda *a, **k: None\n"),
 }
 
-ALWAYS = ("config.py", "database.py", "discord_bot/__init__.py", "modules/__init__.py", "utils/__init__.py", "modules/built_license.py")
+ALWAYS = ("config.py", "database.py", "discord_bot/__init__.py", "modules/__init__.py", "utils/__init__.py", "modules/built_license.py",
+          "modules/built_shop.py", "discord_bot/cogs/built_shop.py")
 ASSET_DIRS = {"__all__": ("assets/fonts",), "leveling": ("assets/images/level_tiers",), "welcome": ("assets/images",)}
 ROOT_FONTS = ("DejaVuSans-Bold.ttf", "FreeSansBold.ttf")
 
@@ -160,7 +161,7 @@ os.environ["BUILT_BOT"] = "1"  # every feature in this bot counts as Premium
 import discord
 from discord.ext import commands
 
-from modules import built_license
+from modules import built_license, built_shop
 
 
 async def main():
@@ -188,6 +189,7 @@ async def main():
             await bot.close()
             return
         asyncio.create_task(guard())
+        built_shop.install(bot)
 
     bot.setup_hook = setup_hook
     async with bot:
@@ -205,7 +207,7 @@ def entry_point(cogs: List[str]) -> str:
     return ENTRY_TEMPLATE.replace("@@LOADS@@", loads)
 
 
-def build(root: Path, keys: Iterable[str], out: Path, public_key: str = "") -> Plan:
+def build(root: Path, keys: Iterable[str], out: Path, public_key: str = "", shop_api: str = "") -> Plan:
     """Writes the owner's repo folder. Raises RuntimeError if the scan finds anything."""
     root, out = Path(root), Path(out)
     plan = plan_for(root, keys)
@@ -217,7 +219,14 @@ def build(root: Path, keys: Iterable[str], out: Path, public_key: str = "") -> P
         texts[rel] = STUBS[rel]
     if "modules/built_license.py" in texts and public_key:
         texts["modules/built_license.py"] = texts["modules/built_license.py"].replace('PUBLIC_KEY = ""', f'PUBLIC_KEY = "{public_key}"', 1)
-    texts["bot.py"] = entry_point(cogs)
+    if "modules/built_shop.py" in texts:
+        shop = texts["modules/built_shop.py"]
+        if shop_api:
+            shop = shop.replace('API_BASE = ""', f'API_BASE = "{shop_api}"', 1)
+        mapping = {c: k for k in plan.functions for c in bb.FUNCTIONS[k].cogs}
+        shop = shop.replace("COG_TO_FUNCTION: Dict[str, str] = {}", f"COG_TO_FUNCTION: Dict[str, str] = {mapping!r}", 1)
+        texts["modules/built_shop.py"] = shop
+    texts["bot.py"] = entry_point(cogs + ["built_shop"])
     texts[".env.example"] = ENV_EXAMPLE
     texts[".gitignore"] = ".env\n__pycache__/\n"
     texts["README.md"] = (f"# Your bot\n\nFunctions: {', '.join(plan.functions)}.\n\n1. Create your own Discord application and copy its token.\n"

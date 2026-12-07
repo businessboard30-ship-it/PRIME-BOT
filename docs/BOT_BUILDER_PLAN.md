@@ -16,7 +16,7 @@ Agreed rules:
 | Ready | Within 6 hours of payment |
 | Hosting | **Not hosted by us.** The owner gets a GitHub repo and deploys it on their own host |
 | Bot token | Sent through a **secure web page**, never through Discord |
-| Payments | **Gumroad only**, and only for the owner paying the $20. Nothing inside the built bots collects money |
+| Payments | The **$20** is paid to us (Gumroad / Paystack). **Owners can sell their bot's functions** to their own users through **their own** connected accounts (Stripe, PayPal, Paystack; more listed). Buyers pay the owner directly; we never hold or move that money |
 | Database / credentials | Handled by us, or by the owner if they prefer |
 
 Everything above is already encoded in `modules/bot_builder.py` (one place for every number).
@@ -121,3 +121,16 @@ The Discord buttons were timing out because each one read the database before an
 - **Website:** new `/build-your-own-bot/` page (price, how it works, 12-question FAQ with FAQPage data), a Build your own bot section on Pricing, a sitemap entry. Buttons open the dashboard's My bots page.
 - **Refund rule (set by the owner, 7 December 2026):** the $20 is non-refundable, including when delivery is late. A late delivery is waited for: up to 2 days, and if it still has not arrived we run it again (up to another 2 days). Kept on purpose: duplicate, mistaken or unauthorized charges are refunded, a delivered repo that does not work as described because of our fault is fixed, and mandatory statutory consumer rights are not limited. The rule appears on `/refund/`, `/terms/`, the Build your own bot page and FAQ, the pricing note, the dashboard order form and the Discord terms text. The owner Built bots screen now flags orders past 2 days to deliver first.
 
+
+
+## 7. Owner sales (added 7 December 2026, replaces "nothing inside built bots collects money")
+
+Model: **owners connect their own accounts; we never hold the money.**
+
+- **Connect and price** (merged #748): dashboard `#/bots` → "Get paid by your bot's users". Keys are encrypted (`ENCRYPTION_KEY`), checked with one real call, never shown back. Tables `bot_payment_accounts`, `bot_function_prices`, `bot_sales`.
+- **Checkout** (`api/bot_shop.py`, `modules/owner_checkout.py`): the built bot calls our shop API with its own signed `LICENSE_KEY`; we create the checkout with the owner's key. The owner's key never leaves our server.
+- **Confirmation without trusting links:** after the buyer returns (or presses "I've paid") we ask the provider whether it was paid, for this sale, amount and currency. A sale moves `pending -> paid` once; `(provider, provider_ref)` is unique.
+- **In the built bot:** `/shop` (needs Manage Server) lists priced functions and starts the checkout. Slash commands of a priced function are locked for servers that haven't bought it; the bot's own owner is never locked out; if the shop is unreachable nothing locks.
+- **Limits today:** Stripe, PayPal and Paystack only; the other 19 listed providers are "coming soon". Locking covers slash commands, not background features (e.g. XP gain).
+- **Terms:** Build Bot terms and the website say owners may sell with their own accounts. Refunds of an owner's sales are between the owner and their buyer.
+- **Still open:** a payout view is not needed (money goes straight to the owner); disputes and chargebacks are the owner's. Add the remaining provider adapters one at a time.
