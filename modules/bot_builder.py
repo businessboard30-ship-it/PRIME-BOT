@@ -6,7 +6,9 @@ so every number lives in one place and is easy to test.
 
 The built bot is NOT hosted by us: the owner gets a GitHub repo made from PRIME-BOT's own modules and deploys it on their host.
 The bot token never goes through Discord and is never stored in an order or in the repo (it goes into the owner's own
-environment variables). Payments (Stripe, PayPal, others) are only for the owner paying the one-time price below.
+environment variables). The $20 is the only money we take. Owners can also sell their bot's functions to their own users: they connect their OWN
+payment accounts (Stripe, PayPal, Paystack and more) and buyers pay the owner directly, so we never hold or move that money
+(modules/owner_payments.py, modules/owner_checkout.py).
 """
 
 from __future__ import annotations
@@ -111,6 +113,7 @@ def terms_text() -> str:
         f"• Ready within **{ACTIVATION_HOURS} hours** of payment; if it runs late, delivery can take up to **{MAX_DELIVERY_DAYS} days**\n"
         "• **Non-refundable**, including if delivery is late\n"
         "• We don't host it: you get a **GitHub repo** to deploy on your own host\n"
+        "• You can sell your bot's functions to your own users with **your own** payment accounts; they pay you directly and we never hold that money\n"
         "• Your bot token never goes through Discord: you enter it on the web dashboard (signed in with Discord), never in the repo"
     )
 
