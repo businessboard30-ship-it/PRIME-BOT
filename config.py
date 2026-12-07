@@ -1027,4 +1027,5 @@ BUILT_BOT = os.getenv("BUILT_BOT", "") == "1"
 BOT_BUILDER_PAGES_URL = os.getenv("BOT_BUILDER_PAGES_URL", "").strip().rstrip("/")
 # Test payment for Build your own bot: when on, an ACCOUNT LISTED IN DASH_OWNER_IDS skips Gumroad and the order is marked paid at $0
 # (provider "test"). Off by default; everyone else always pays through Gumroad.
-BOT_BUILDER_TEST_PAYMENTS = os.getenv("BOT_BUILDER_TEST_PAYMENTS", "0").strip().lower() in ("1", "true", "yes", "on")
+# Enabled in code for owner-only Build Bot testing; test_payment_allowed() still restricts it to DASH_OWNER_IDS.
+BOT_BUILDER_TEST_PAYMENTS = True
