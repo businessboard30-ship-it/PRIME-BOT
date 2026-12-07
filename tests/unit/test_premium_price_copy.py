@@ -94,4 +94,6 @@ def test_faq_structured_data_states_the_new_price():
         for doc in _json_ld(rel):
             if doc.get("@type") == "FAQPage":
                 cost = next(q for q in doc["mainEntity"] if q["name"] == "What does Go Premium cost?")
-                assert cost["acceptedAnswer"]["text"].startswith("$5.99/month, $15/year (about 79% off")
+                text = cost["acceptedAnswer"]["text"]
+                # the homepage answer leads with the tier name ("Standard Premium is ..."); the price statement itself must stay
+                assert text.removeprefix("Standard Premium is ").startswith("$5.99/month, $15/year (about 79% off"), rel
