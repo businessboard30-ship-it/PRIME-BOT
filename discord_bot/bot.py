@@ -316,6 +316,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.guild_activity")
         await self.load_extension("discord_bot.cogs.catch")
         await self.load_extension("discord_bot.cogs.anime_feed")
+        await self.load_extension("discord_bot.cogs.bot_builder_nudge")
         await self.load_extension("discord_bot.cogs.role_nudge")
         await self.load_extension("discord_bot.cogs.birthdays")
         await self.load_extension("discord_bot.cogs.counting")

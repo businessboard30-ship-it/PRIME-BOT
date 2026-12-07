@@ -408,6 +408,7 @@ class HomeView(ServerPanelView):
             _btn("Premium", S, self.nav(PremiumView), "💎"),
             _btn("Quick enable", S, self._legacy, "⚡"),
             _btn("Edit bot profile", S, self._bot_profile, "🤖"),
+            _btn("Build Bot", S, self._build_bot, "🛠️"),
         ]
         if self.inspect is not None:
             out = [b for b in out if b.label not in ("Help & tools", "My Server Site")]
@@ -424,6 +425,11 @@ class HomeView(ServerPanelView):
         await interaction.response.defer()
         view = await SiteView.create(self._ctx(interaction))
         await interaction.edit_original_response(view=view)
+
+    async def _build_bot(self, interaction: discord.Interaction):
+        """The Build Bot pitch with the dashboard and website buttons (no database work, so it can't time out)."""
+        from discord_bot.cogs._views_bot_builder import send_pitch
+        await send_pitch(interaction)
 
     async def _bot_profile(self, interaction: discord.Interaction):
         """Opens the free Bot profile wizard (same one as the join DM button and /botprofile)."""

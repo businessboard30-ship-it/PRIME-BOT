@@ -32,8 +32,9 @@ def test_no_registerclone_or_relinkclone_slash_command():
     assert 'name="registerclone"' not in src and 'name="relinkclone"' not in src
 
 
-def test_join_dm_has_no_build_bot_button_and_no_token_form():
-    assert "build_bot" not in join_dm.FEATURE_TOGGLES
+def test_join_dm_build_bot_button_only_shows_the_pitch_and_has_no_token_form():
+    # The join DM may carry a Build Bot button (it opens the pitch + dashboard link), but never a token form.
+    assert join_dm.FEATURE_TOGGLES["build_bot"][2].__name__ == "_open_build_bot"
     src = (ROOT / "discord_bot/cogs/_views_join_dm.py").read_text(encoding="utf-8")
     assert "_BuildBotTokenModal" not in src and "_start_build_bot_wizard" not in src
     assert "send_modal" not in src[src.index("class _BuildBotPasteButton"):src.index("class _BuildBotPasteButton") + 2500]
@@ -96,8 +97,8 @@ def test_a_stale_paste_button_does_not_open_a_modal():
     assert "isn't available" in inter.response.send_message.await_args.args[0]
 
 
-def test_a_stale_build_bot_toggle_is_disabled_and_answers_politely():
-    btn = join_dm._FeatureToggleButton("build_bot", 1, None)
+def test_a_stale_removed_toggle_is_disabled_and_answers_politely():
+    btn = join_dm._FeatureToggleButton("build_bot_old_clone_wizard", 1, None)
     assert btn.item.disabled is True
     inter = SimpleNamespace(response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=AsyncMock()))
     run(btn.callback(inter))
