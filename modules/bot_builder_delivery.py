@@ -28,6 +28,7 @@ import aiohttp
 
 from modules import bot_builder as bb
 from modules import bot_builder_license as licence
+import config
 from modules import bot_builder_repo as repo
 from modules import owner_env
 
@@ -130,7 +131,8 @@ async def activate(order: Dict, root: Optional[Path] = None) -> Dict:
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "bot"
         result["license_key"], public_key = await licence.key_for(order)
-        await asyncio.to_thread(repo.build, root, order["functions"], out, public_key)
+        await asyncio.to_thread(repo.build, root, order["functions"], out, public_key,
+                               f"{config.PUBLIC_BASE_URL.rstrip('/')}/api/bot_shop")
         async with aiohttp.ClientSession() as session:
             full = await ensure_repo(session, cfg["token"], cfg["org"], repo_name(order))
             await push_folder(out, full, cfg["token"])
