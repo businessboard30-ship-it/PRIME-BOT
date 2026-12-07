@@ -177,7 +177,25 @@ def missing_permissions(guild: discord.Guild, action: str, creating: bool = Fals
     return [perm_check.LABELS.get(p, p) for p in needs if not getattr(me.guild_permissions, p, False)]
 
 
-def _warning_view(action: str) -> discord.ui.LayoutView:
+def _build_bot_button(clone_id):
+    """The shared Build Bot button (opens the pitch, ephemeral, safe for anyone to tap). Imported lazily to avoid a circular import."""
+    from discord_bot.cogs._views_bot_builder import BuilderOpenButton
+    return BuilderOpenButton(clone_id)
+
+
+def _has_build_bot_button(message: discord.Message) -> bool:
+    """True when a Components V2 message already carries the Build Bot button (custom id bb:open:...)."""
+    def walk(items) -> bool:
+        for c in items or []:
+            if str(getattr(c, "custom_id", "") or "").startswith("bb:open:"):
+                return True
+            if walk(getattr(c, "children", None)):
+                return True
+        return False
+    return walk(getattr(message, "components", None))
+
+
+def _warning_view(action: str, clone_id=None) -> discord.ui.LayoutView:
     verb = ACTIONS[action][2]
     view = discord.ui.LayoutView(timeout=None)
     container = discord.ui.Container(accent_colour=discord.Color.red())
@@ -189,6 +207,8 @@ def _warning_view(action: str) -> discord.ui.LayoutView:
         "If your account got hacked, secure it (change your password, turn on 2FA) "
         "and contact the server staff."
     ))
+    container.add_item(discord.ui.Separator())
+    container.add_item(discord.ui.ActionRow(_build_bot_button(clone_id)))
     view.add_item(container)
     return view
 
@@ -201,7 +221,7 @@ async def _refresh_warning(guild: discord.Guild, cfg: dict) -> int | None:
     channel = guild.get_channel(cfg.get("channel_id") or 0)
     if channel is None:
         return None
-    view = _warning_view(cfg.get("action") or "ban")
+    view = _warning_view(cfg.get("action") or "ban", cfg.get("clone_id"))
     msg_id = cfg.get("warning_message_id")
     if msg_id:
         try:
@@ -567,6 +587,31 @@ async def _safe_stats(guild_id: int, clone_id) -> dict:
         return {}
 
 
+NOTICE_SWEEP_MAX = 500          # at most this many notices per start
+NOTICE_SWEEP_PAUSE = 1.5        # seconds between edits, well inside Discord's rate limits
+
+
+async def carry_build_bot_on_notices(bot, clone_id) -> int:
+    """Edits existing honeypot notices of THIS bot (and its servers only) to carry the Build Bot button. Returns how many were edited."""
+    rows = await db.list_honeypot_notices(clone_id)
+    edited = 0
+    for cfg in rows[:NOTICE_SWEEP_MAX]:
+        guild = bot.get_guild(int(cfg["guild_id"]))
+        channel = guild.get_channel(int(cfg["channel_id"])) if guild else None
+        if channel is None:
+            continue
+        try:
+            msg = await channel.fetch_message(int(cfg["warning_message_id"]))
+            if msg.author.id != bot.user.id or _has_build_bot_button(msg):
+                continue
+            await msg.edit(view=_warning_view(cfg.get("action") or "ban", clone_id))
+            edited += 1
+        except (discord.NotFound, discord.Forbidden, discord.HTTPException):
+            continue                                              # gone or not ours to edit: skip, never re-post from a sweep
+        await asyncio.sleep(NOTICE_SWEEP_PAUSE)
+    return edited
+
+
 # ── settings panel ────────────────────────────────────────────────────────
 
 def _status_lines(guild: discord.Guild, cfg: dict, premium: bool, stats: dict | None = None) -> list:
@@ -664,6 +709,7 @@ def build_panel(guild: discord.Guild, clone_id, cfg: dict, premium: bool, note: 
     if cfg.get("alert_role_id"):
         nav_row.add_item(HoneypotButton("clearalert", guild.id, clone_id))
     nav_row.add_item(HoneypotButton("panel", guild.id, clone_id))
+    nav_row.add_item(_build_bot_button(clone_id))
     if alert_role_of(guild, cfg) is None:
         from discord_bot.cogs._views_role_helper import make_button      # no alert role yet: one tap makes it
         nav_row.add_item(make_button("honey", guild.id, clone_id))
@@ -1039,6 +1085,28 @@ class HoneypotCog(GuildOnlyCog):
 
     def _clone_id(self):
         return getattr(self.bot, "clone_id", None)
+
+    async def cog_load(self):
+        self._notice_task = asyncio.create_task(self._carry_build_bot_on_notices())
+
+    async def cog_unload(self):
+        task = getattr(self, "_notice_task", None)
+        if task:
+            task.cancel()
+
+    async def _carry_build_bot_on_notices(self) -> None:
+        """Once per start: every honeypot notice already posted in a trap channel is edited in place to carry the Build Bot button.
+        A notice that already has it is left alone (so a restart edits nothing), and one that is gone is NOT re-posted."""
+        try:
+            await self.bot.wait_until_ready()
+            await asyncio.sleep(120)                              # let startup settle before touching any channel
+            edited = await carry_build_bot_on_notices(self.bot, self._clone_id())
+            if edited:
+                logger.info("[honeypot] added the Build Bot button to %s existing notice(s)", edited)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("[honeypot] notice sweep failed")
 
     @app_commands.command(name="honeypot", description="Set up a free trap channel that auto-actions spam bots & hacked accounts")
     @app_commands.guild_only()

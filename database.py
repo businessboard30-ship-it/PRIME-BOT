@@ -11624,6 +11624,16 @@ class Database:
                 "alert_role_id": None,
             }
 
+    async def list_honeypot_notices(self, clone_id: Optional[int] = None) -> list:
+        """Honeypot rows of this bot (clone_id) that have a trap channel and a posted notice."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT guild_id, clone_id, channel_id, action, warning_message_id FROM discord_honeypot_config "
+                "WHERE clone_id IS NOT DISTINCT FROM $1 AND channel_id IS NOT NULL AND warning_message_id IS NOT NULL "
+                "ORDER BY guild_id", clone_id)
+        return [dict(r) for r in rows]
+
     async def set_honeypot_config(self, guild_id: int, clone_id: Optional[int] = None, **fields) -> Dict:
         """Upsert-merge: any key in _HONEYPOT_FIELDS that is omitted keeps its
         current value; pass None explicitly to clear a nullable one."""
