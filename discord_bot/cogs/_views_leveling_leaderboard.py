@@ -445,7 +445,7 @@ async def build_leaderboard_view(bot, guild: discord.Guild, clone_id, mode: str 
         return view
 
     try:
-        return await _assemble(2, 3)
+        return await _assemble(1, 3)
     except ValueError:
         logger.warning("[leaderboard] page over the component ceiling; rebuilding compact")
         return await _assemble(0, 1)
