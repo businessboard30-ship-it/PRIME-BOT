@@ -47,7 +47,7 @@ async def builds_list(uid, q, db):
     orders = await store.list_orders(int(uid))
     return {"builds": [_view(o) for o in orders if o.get("status") != bb.CANCELLED],
             "functions": [{"key": f.key, "label": f.label, "emoji": f.emoji, "blurb": f.blurb} for f in bb.FUNCTIONS.values()],
-            "rules": {"price_usd": bb.PRICE_USD, "max_functions": bb.MAX_FUNCTIONS, "years": bb.LICENSE_YEARS, "ready_hours": bb.ACTIVATION_HOURS},
+            "rules": {"price_usd": bb.PRICE_USD, "max_functions": bb.MAX_FUNCTIONS, "years": bb.LICENSE_YEARS, "ready_hours": bb.ACTIVATION_HOURS, "delivery_days": bb.MAX_DELIVERY_DAYS},
             "env": ["DISCORD_TOKEN", "LICENSE_KEY", "DATABASE_URL"]}
 
 

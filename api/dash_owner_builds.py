@@ -7,7 +7,8 @@ section, session age, rate limit, step-up and typed confirmation, and runs `fn` 
 Lists payment references (the owner needs them to refund) but never a licence key, a bot token or a database URL. Controls:
   * Retry: an order that gave up (or is stuck) is put back in the queue for the activation job, which does the real work.
   * Database off / on: managed databases only; the same switch the expiry job uses (role NOLOGIN + connections killed).
-Refunds are flagged here, not paid from here: the owner refunds at the payment provider.
+The purchase is non-refundable (see /refund/): a late order is waited for, not refunded, so the flags say who to deliver first. The only refunds
+are the exceptions in the policy (duplicate, mistaken or unauthorized charges), made at the payment provider, not from here.
 """
 import logging
 from datetime import datetime, timedelta, timezone
@@ -34,8 +35,10 @@ def flags(o: dict, now: datetime) -> list:
     status, attempts = o.get("status"), int(o.get("activation_attempts") or 0)
     if status in (bb.PAID, bb.PROVISIONING):
         from modules import bot_builder_jobs as jobs
-        if attempts >= jobs.MAX_ATTEMPTS:
-            out.append("Gave up: fix the cause, press Retry, or refund")
+        if o.get("paid_at") and o["paid_at"] + timedelta(days=bb.MAX_DELIVERY_DAYS) < now:
+            out.append(f"Past {bb.MAX_DELIVERY_DAYS} days: deliver this one first")
+        elif attempts >= jobs.MAX_ATTEMPTS:
+            out.append("Gave up: fix the cause, then press Retry")
         elif o.get("activate_by") and o["activate_by"] < now:
             out.append("Late: past the 6-hour target")
     if status == bb.ACTIVE and o.get("expires_at") and o["expires_at"] - now <= timedelta(days=30):

@@ -18,7 +18,9 @@ def row(**kw):
 
 def test_flags_say_what_needs_the_owner():
     assert OB.flags(row(), NOW) == ["Late: past the 6-hour target"]
-    assert OB.flags(row(activation_attempts=8), NOW)[0].startswith("Gave up")
+    assert OB.flags(row(activation_attempts=8), NOW) == ["Gave up: fix the cause, then press Retry"]
+    assert "refund" not in " ".join(OB.flags(row(activation_attempts=8), NOW)).lower()
+    assert OB.flags(row(paid_at=NOW - timedelta(days=3)), NOW) == ["Past 2 days: deliver this one first"]
     assert OB.flags(row(status="active", expires_at=NOW + timedelta(days=10)), NOW) == ["Expires within 30 days"]
     assert OB.flags(row(status="active", activate_by=None), NOW) == []
     assert OB.flags(row(activate_by=NOW + timedelta(hours=1)), NOW) == []
