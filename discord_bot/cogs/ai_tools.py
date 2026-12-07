@@ -476,6 +476,16 @@ def unresolved_message(kind: str, label: str, candidates) -> str:
     return base
 
 
+# Words the model uses when it means "the person I was just told about" rather than naming anyone. Only these may fall back to the
+# single @mentioned member; a real name that matches nobody is never turned into someone else.
+_VAGUE_PERSON_WORDS = frozenset({
+    "", "him", "her", "them", "they", "he", "she", "member", "user", "person", "target", "someone", "mention", "mentioned",
+    "the member", "the user", "the person", "this member", "this user", "this person", "that member", "that user", "that person",
+    "mentioned member", "mentioned user", "mentioned person", "the mentioned member", "the mentioned user", "the mentioned person",
+    "the member mentioned", "the user mentioned", "the person mentioned",
+})
+
+
 class AIToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -1087,6 +1097,26 @@ class AIToolsCog(commands.Cog):
         except ValueError:
             return None
 
+    @staticmethod
+    def _match_mentioned(value, mentioned: dict, single_ok: bool = False):
+        """The one @mentioned member that a plain-text name refers to, or None. Exact name / nickname first, then a single
+        'contains' match. If the command takes exactly ONE person and the asker mentioned exactly one, a vague word
+        ('him', 'the member') means that person."""
+        people = list(mentioned.values())
+        label = str(value or "").strip().lstrip("@").strip().lower()
+        if not people:
+            return None
+        if label:
+            def names(m):
+                return {str(getattr(m, a, "") or "").lower() for a in ("name", "display_name", "global_name")} - {""}
+            exact = [m for m in people if label in names(m)]
+            if len(exact) == 1:
+                return exact[0]
+            loose = [m for m in people if any(label in n or n in label for n in names(m))]
+            if len(exact) == 0 and len(loose) == 1:
+                return loose[0]
+        return people[0] if (single_ok and len(people) == 1 and label in _VAGUE_PERSON_WORDS) else None
+
     def _resolve_tool_args(self, interaction: discord.Interaction, command: discord.app_commands.Command, args: dict) -> dict:
         """Turns the model's plain-text args into the real objects the
         command's own callback expects, for the Discord-entity parameter
@@ -1105,18 +1135,31 @@ class AIToolsCog(commands.Cog):
         # dropped and the command falls back to its default (the asker).
         proxy_message = getattr(interaction, "message", None)
         allowed_user_ids = None
+        mentioned = {}          # id -> the member the asker really @mentioned in their own message (the bot itself excluded)
         if proxy_message is not None:
-            allowed_user_ids = {interaction.user.id} | {
-                int(i) for i in re.findall(r"<@!?(\d+)>", proxy_message.content or "")
-            }
+            raw_ids = {int(i) for i in re.findall(r"<@!?(\d+)>", proxy_message.content or "")}
+            allowed_user_ids = {interaction.user.id} | raw_ids
+            bot_user = getattr(getattr(interaction, "client", None), "user", None)
+            bot_id = getattr(bot_user, "id", None)
+            for m in (getattr(proxy_message, "mentions", None) or []):
+                # Discord sends the mentioned member WITH the message, so this works for offline / uncached members too.
+                if m.id in raw_ids and m.id != bot_id and hasattr(m, "roles"):
+                    mentioned[m.id] = m
+        user_params = [n for n, d in by_name.items() if d.get("type") in ("user", "mentionable")]
         for key, value in (args or {}).items():
             p = by_name.get(key)
             type_name = (p or {}).get("type")
             if type_name in ("user", "mentionable"):
                 uid = self._extract_id(value)
-                if allowed_user_ids is not None and uid not in allowed_user_ids:
+                if allowed_user_ids is not None and uid is not None and uid not in allowed_user_ids:
                     continue
                 obj = interaction.guild.get_member(uid) if (uid and interaction.guild) else None
+                if obj is None and uid is not None:
+                    obj = mentioned.get(uid)             # not in the bot's cache, but the asker did @mention them
+                if obj is None and uid is None and allowed_user_ids is not None:
+                    # Mention chat ("@Bot mute @Sam"): the model often answers with a NAME instead of the <@id>. Match it only
+                    # against the people the asker really @mentioned, so it can never pick someone from the reply chain.
+                    obj = self._match_mentioned(value, mentioned, single_ok=len(user_params) == 1)
                 if obj is None and uid is None and allowed_user_ids is None and interaction.guild is not None:
                     # The model usually can't see user IDs, so accept a plain
                     # name/nickname too (only when it matches exactly one member).
