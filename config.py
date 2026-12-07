@@ -1025,3 +1025,6 @@ BUILT_BOT = os.getenv("BUILT_BOT", "") == "1"
 
 # Where bot-builder-pages/ (the secure "Build your own bot" page) is deployed on Cloudflare Pages. Links are signed with VERIFY_SIGNING_SECRET.
 BOT_BUILDER_PAGES_URL = os.getenv("BOT_BUILDER_PAGES_URL", "").strip().rstrip("/")
+# Test payment for Build your own bot: when on, an ACCOUNT LISTED IN DASH_OWNER_IDS skips Gumroad and the order is marked paid at $0
+# (provider "test"). Off by default; everyone else always pays through Gumroad.
+BOT_BUILDER_TEST_PAYMENTS = os.getenv("BOT_BUILDER_TEST_PAYMENTS", "0").strip().lower() in ("1", "true", "yes", "on")
