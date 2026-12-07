@@ -28,6 +28,7 @@
     { id: "bump", label: "Bump network", icon: "link", group: "Growth", need: "bump", desc: "The bump network and its cooldown." },
     { id: "visitors", label: "Visitors", icon: "users", group: "Owner only", need: "access", desc: "Who opened the dashboard today, and how traffic is trending." },
     { id: "helpers", label: "Helpers", icon: "users", group: "Owner only", need: "access", desc: "Who can use parts of the panel in Discord." },
+    { id: "builds", label: "Built bots", icon: "server", group: "Owner only", need: "servers", desc: "Build-your-own-bot orders: status, retry, database switch." },
     { id: "clones", label: "Clones", icon: "server", group: "Owner only", need: "servers", desc: "Custom bots: register, relink or stop." },
     { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },
     { id: "config", label: "Config", icon: "code", group: "Owner only", need: "config", desc: "Settings the bot is running with (secrets hidden)." },
@@ -808,6 +809,38 @@
     draw();
   }
 
+  function buildsPage() {
+    var out = h("div", { class: "card" }); shell("builds", out);
+    function draw() {
+      out.textContent = "";
+      loadInto(out, "owner_builds", {}, function (j) {
+        var s = j.summary;
+        out.appendChild(h("p", { class: "muted", text: s.paid + " paid ($" + s.paid_usd + " at list price), " + s.active + " active, " + s.needs_you + " need you. Refunds are made at the payment provider; this page only flags them." }));
+        out.appendChild(j.rows.length ? table(["#", "Owner", "Bot", "Status", "Functions", "Paid", "Ready by / expires", "Payment", "Needs you", ""], j.rows.map(function (r) {
+          var acts = h("span", null);
+          if (r.can_retry) acts.appendChild(rowBtn("Retry", function () {
+            var c = typed("RETRY", "Put order #" + r.id + " back in the activation queue."); if (c === null) return;
+            api("owner_build_retry", {}, { order: String(r.id), confirm: c }).then(function (x) { toast(x.message, "ok"); draw(); }).catch(fail);
+          }));
+          if (r.can_switch_db) {
+            acts.appendChild(rowBtn("DB off", function () {
+              var c = typed("DISABLE", "Switch OFF the database of order #" + r.id + ". Its bot stops working."); if (c === null) return;
+              api("owner_build_db", {}, { order: String(r.id), enable: false, confirm: c }).then(function (x) { toast(x.message, "ok"); draw(); }).catch(fail);
+            }));
+            acts.appendChild(rowBtn("DB on", function () {
+              var c = typed("ENABLE", "Switch ON the database of order #" + r.id + "."); if (c === null) return;
+              api("owner_build_db", {}, { order: String(r.id), enable: true, confirm: c }).then(function (x) { toast(x.message, "ok"); draw(); }).catch(fail);
+            }));
+          }
+          return [r.id, r.owner_user_id, r.bot_name || "", r.status + (r.last_error ? " (" + r.last_error + ")" : ""), r.functions.join(", "),
+            r.paid_at ? fmt(r.paid_at) : "", (r.status === "active" || r.status === "expired") ? fmt(r.expires_at) : (r.activate_by ? fmt(r.activate_by) : ""),
+            (r.provider || "") + " " + (r.provider_ref || ""), r.flags.join("; "), acts];
+        })) : h("p", { class: "muted", text: "No orders yet." }));
+      });
+    }
+    draw();
+  }
+
   function clonesPage() {
     var out = h("div", { class: "card" }); shell("clones", out);
     function tokenInput(label) { return h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: label, "aria-label": label }); }
@@ -896,7 +929,7 @@
       ({ "": overview, health: health, servers: servers, users: users, payments: payments, audit: audit, security: security,
         controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
-        helpers: helpersPage, visitors: visitorsPage, clones: clonesPage, database: databasePage })[page.id]();
+        helpers: helpersPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();
     }
   };
 })();
