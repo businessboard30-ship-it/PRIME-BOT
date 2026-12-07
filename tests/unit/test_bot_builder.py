@@ -22,7 +22,7 @@ def run(coro):
 # ═════════════════ rules ═════════════════
 
 def test_the_numbers_are_the_agreed_ones():
-    assert (bb.PRICE_USD, bb.MAX_FUNCTIONS, bb.ACTIVATION_HOURS, bb.LICENSE_YEARS) == (20, 3, 6, 2)
+    assert (bb.PRICE_USD, bb.MAX_FUNCTIONS, bb.ACTIVATION_HOURS, bb.LICENSE_YEARS) == (20, 3, 6, 5)
     assert set(bb.FUNCTIONS) == {"leveling", "welcome", "tickets", "automod", "confessions", "music"}
 
 
@@ -50,9 +50,9 @@ def test_licence_window():
     paid = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
     ready, expires = bb.license_window(paid)
     assert ready == datetime(2026, 12, 6, 16, 0, tzinfo=timezone.utc)
-    assert expires == datetime(2028, 12, 6, 10, 0, tzinfo=timezone.utc)
+    assert expires == datetime(2031, 12, 6, 10, 0, tzinfo=timezone.utc)
     leap = datetime(2028, 2, 29, 0, 0, tzinfo=timezone.utc)
-    assert bb.license_window(leap)[1] == datetime(2030, 2, 28, 0, 0, tzinfo=timezone.utc)
+    assert bb.license_window(leap)[1] == datetime(2033, 2, 28, 0, 0, tzinfo=timezone.utc)
 
 
 def test_status_flow_and_liveness():
@@ -66,7 +66,7 @@ def test_status_flow_and_liveness():
 
 def test_terms_state_price_term_and_that_it_is_not_hosted():
     t = bb.terms_text()
-    assert "$20" in t and "2 years" in t and "6 hours" in t and "don't host" in t and "never goes through Discord" in t
+    assert "$20" in t and "5 years" in t and "6 hours" in t and "don't host" in t and "never goes through Discord" in t
 
 
 def test_terms_say_it_is_non_refundable_and_a_late_delivery_can_take_two_days():
