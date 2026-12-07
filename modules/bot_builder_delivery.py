@@ -154,9 +154,9 @@ def owner_message(order: Dict, kind: str) -> str:
         lines += ["", f"Your licence runs until {order['expires_at']:%d %B %Y}."]
         return "\n".join(lines)
     if kind == "late_alert":
-        return f"⏳ Your bot **{name}** is taking longer than the 6 hours we aim for. We're on it and will message you as soon as it's ready."
+        return f"⏳ Your bot **{name}** is taking longer than the 6 hours we aim for. Delivery can take up to 2 days: we keep retrying and will message you as soon as it's ready."
     if kind == "give_up_alert":
-        return f"⚠️ We couldn't finish building **{name}** automatically. Our team has been told and will contact you. Your payment is safe."
+        return f"⚠️ We couldn't finish building **{name}** automatically. Our team has been told and will run it again; delivery can take up to 2 more days. We'll message you as soon as it's ready."
     if kind in ("remind_30", "remind_7"):
         days = 30 if kind == "remind_30" else 7
         return f"🔔 Your bot **{name}** licence ends in about {days} days ({order['expires_at']:%d %B %Y}). After that its database stops and your data is kept 14 more days, then deleted."
