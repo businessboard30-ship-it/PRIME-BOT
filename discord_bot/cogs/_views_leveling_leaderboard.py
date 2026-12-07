@@ -718,7 +718,7 @@ class LeaderboardSettingsButton(discord.ui.DynamicItem[discord.ui.Button],
         self.guild_id = guild_id
         self.clone_id = clone_id
         super().__init__(discord.ui.Button(
-            label="Settings", emoji="⚙️", style=discord.ButtonStyle.secondary,
+            label="Build Bot", emoji="🛠️", style=discord.ButtonStyle.success,
             custom_id=f"lvllb_settings:{guild_id}:{_clone_part(clone_id)}",
         ))
 

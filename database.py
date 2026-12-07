@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "157"
+SCHEMA_VERSION = "158"
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -180,6 +180,7 @@ SCHEMA_VERSION = "157"
 # "136" -> "137" adds 088-092 card economy rework (card_catalog columns, card_offers, card_copies, card_purchases, card_stock_events, card_coin_ledger, user_boost_items, card_boost_log, card_trades, card_trade_items, card_coin_transfers, card_game_state, card_game_log, card_profiles, card_achievements). ADD COLUMN / CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "135" -> "136" adds 087_honeypot_safety.sql (discord_honeypot_config.dm_offender BOOLEAN DEFAULT TRUE + hide_from_members BOOLEAN DEFAULT FALSE). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "134" -> "135" adds 086_verification_dm.sql (discord_verification_config.dm_verify BOOLEAN DEFAULT FALSE: verify by DM). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
+# "157" -> "158" adds 105_build_bot_nudge.sql (build_bot_nudge: one Build Bot reminder per server). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "133" -> "134" adds 085_anime_feed_nudge.sql (anime_feed_nudge: one setup reminder per server). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "132" -> "133" adds 084_anime_spawn.sql (anime_feed_config.spawn_interval_minutes + last_spawn_at, anime_feed_spawned). ADD COLUMN / CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "131" -> "132" adds 083_welcome_design_schedule.sql (sched_* on discord_welcome_designs + design_schedule_on on discord_welcome_config: Welcome Card Studio Phase 7a). ADD COLUMN IF NOT EXISTS only.
@@ -6091,6 +6092,11 @@ class Database:
         anime_nudge_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "085_anime_feed_nudge.sql"
         if anime_nudge_migration.exists():
             await conn.execute(anime_nudge_migration.read_text())
+
+        # Build Bot reminder: one per server. Additive/idempotent.
+        build_bot_nudge_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "105_build_bot_nudge.sql"
+        if build_bot_nudge_migration.exists():
+            await conn.execute(build_bot_nudge_migration.read_text())
 
         # Verify by DM: discord_verification_config.dm_verify. Additive/idempotent.
         verification_dm_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "086_verification_dm.sql"

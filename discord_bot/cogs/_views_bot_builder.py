@@ -23,6 +23,7 @@ from database import db
 
 from modules import bot_builder as bb
 from modules import bot_builder_store as store
+from modules import bot_builder_pitch as pitch
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,8 @@ def dashboard_link_view(text: str, label: str = "Open the dashboard") -> discord
     box = discord.ui.Container(accent_colour=discord.Color.green())
     box.add_item(discord.ui.TextDisplay(text))
     box.add_item(discord.ui.ActionRow(discord.ui.Button(
-        label=label, emoji="🛠️", style=discord.ButtonStyle.link, url=f"{config.DASH_PAGES_URL.rstrip('/')}/#/bots")))
+        label=label, emoji="🛠️", style=discord.ButtonStyle.link, url=f"{config.DASH_PAGES_URL.rstrip('/')}/#/bots"),
+        discord.ui.Button(label="Details and FAQ", emoji="📖", style=discord.ButtonStyle.link, url=pitch.faq_url())))
     view.add_item(box)
     return view
 
@@ -54,7 +56,7 @@ def hub_view(clone_id, guild_id: int, show_premium: bool = False) -> discord.ui.
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=discord.Color.blurple())
     box.add_item(discord.ui.TextDisplay(
-        "## ⚙️ Settings\n"
+        "## 🛠️ Build Bot\n"
         "🛠️ **Build your own bot**: your own Discord bot made from PRIME BOT's modules.\n"
         "⚡ **XP admin**: reset or adjust XP (needs Manage Server)."))
     row = discord.ui.ActionRow(BuilderOpenButton(clone_id), XPAdminButton(clone_id))
@@ -93,11 +95,22 @@ async def open_settings_hub(interaction: discord.Interaction, clone_id) -> None:
     )
 
 
+async def send_pitch(interaction: discord.Interaction, answered: bool = False) -> None:
+    """The Build Bot pitch (heading, price, rules) with the dashboard and website buttons. answered=True when the click was already deferred."""
+    view = dashboard_link_view(
+        pitch.pitch_text() + "\n\nOpen the dashboard to pick your functions, add your bot token and pay. "
+        "You sign in with Discord, so nothing secret goes through this chat.", label="Build my bot")
+    if answered:
+        await interaction.followup.send(view=view, ephemeral=True)
+    else:
+        await interaction.response.send_message(view=view, ephemeral=True)
+
+
 class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:open:(-|\d+)$"):
     def __init__(self, clone_id):
         self.clone_id = clone_id
         super().__init__(discord.ui.Button(
-            label="Build your own bot", emoji="🛠️", style=discord.ButtonStyle.success,
+            label="Build Bot", emoji="🛠️", style=discord.ButtonStyle.success,
             custom_id=f"bb:open:{_clone_part(clone_id)}"))
 
     @classmethod
@@ -106,9 +119,7 @@ class BuilderOpenButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^b
 
     async def callback(self, interaction: discord.Interaction):
         # No database work here, so it can never time out: the whole order (pick, bot token, payment) is on the web dashboard.
-        await interaction.response.send_message(view=dashboard_link_view(
-            f"## 🛠️ Build your own bot\n{bb.terms_text()}\n\nOpen the dashboard to pick your functions, add your bot token and pay. "
-            "You sign in with Discord, so nothing secret goes through this chat."), ephemeral=True)
+        await send_pitch(interaction)
 
 
 class BuilderContinueButton(discord.ui.DynamicItem[discord.ui.Button], template=r"^bb:go:(-|\d+)$"):
