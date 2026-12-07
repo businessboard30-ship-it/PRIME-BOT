@@ -465,7 +465,7 @@ async def _grant_card_days(event_id: str, buyer_id: int, provider: str) -> None:
 
 
 async def _unlock_bot_builder(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
-    """Build Your Own Bot: marks the buyer's order paid (starts the 6-hour ready-by and the 2-year licence). Idempotent. The Gumroad
+    """Build Your Own Bot: marks the buyer's order paid (starts the 6-hour ready-by and the 5-year licence). Idempotent. The Gumroad
     ping has already checked the price and the sale before calling this. If the order can't take the payment (cancelled, no match)
     nothing is retried: the owner is alerted to check and refund."""
     from modules import bot_builder_checkout as co

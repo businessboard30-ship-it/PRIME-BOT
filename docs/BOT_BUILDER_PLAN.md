@@ -12,7 +12,7 @@ Agreed rules:
 |---|---|
 | Functions | Pick up to 3 of: Leveling, Welcome, Tickets, AutoMod, Confessions, Music |
 | Price | $20 USD, one time |
-| Covers | 2 years from payment |
+| Covers | 5 years from payment |
 | Ready | Within 6 hours of payment |
 | Hosting | **Not hosted by us.** The owner gets a GitHub repo and deploys it on their own host |
 | Bot token | Sent through a **secure web page**, never through Discord |
@@ -80,7 +80,7 @@ Settings → Build your own bot → pick ≤3 functions (draft saved)         [d
    → Continue → secure web page: sign in with Discord, enter bot token,
      GitHub username, DB choice (managed / own)                          [phase 3]
    → checkout $20 (Gumroad)                           [phase 4]
-   → webhook marks order PAID, records paid_at, ready-by = +6h, expires = +2y
+   → webhook marks order PAID, records paid_at, ready-by = +6h, expires = +5y
    → provisioning job: create DB + role, build repo, invite owner        [phases 2, 5]
    → order ACTIVE, owner gets repo link + env var instructions by DM
    → reminders at 30 and 7 days before expiry                            [phase 6]

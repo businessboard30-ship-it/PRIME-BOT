@@ -19,7 +19,7 @@ PRICE_USD = 20            # one time
 MAX_FUNCTIONS = 3
 ACTIVATION_HOURS = 6      # the bot is ready to deploy within this long after payment
 MAX_DELIVERY_DAYS = 2     # a late delivery can take up to this long; the purchase is non-refundable, so a late one is waited for, not refunded
-LICENSE_YEARS = 2         # what the one-time price covers
+LICENSE_YEARS = 5         # what the one-time price covers
 
 
 @dataclass(frozen=True)
