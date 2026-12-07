@@ -13,11 +13,11 @@ from discord.ext import commands
 from modules import ai_command_guard as guard
 from modules.ai_command_allowlist import AI_COMMANDS
 
-AI_ONLY_PATHS = {"setup bulk-create", "setup bulk-delete", "setup dedupe-channels", "messages user-purge",
+AI_ONLY_PATHS = {"setup bulk-create", "setup bulk-delete", "setup dedupe-channels", "messages user-purge", "messages user-scan",
                  "role create", "role bulk-create", "role bulk-delete"}
 
 
-def test_exactly_the_seven_expected_specs_are_ai_only():
+def test_exactly_the_expected_specs_are_ai_only():
     # The server-admin commands (cog ai_server_ops) are AI-only too, but they never touch the slash tree at all
     # (see test_ai_server_ops.py), so they are not part of what detach_ai_only_commands moves. Same for anti-nuke (its listener cog is on the bot, its commands are not) and the owner-only
     # test harness cog (test_test_harness_gates.py).
@@ -46,7 +46,7 @@ def _paths(bot):
 
 def test_detach_removes_them_from_what_discord_would_see_but_not_the_rest(tree_bot):
     assert AI_ONLY_PATHS <= _paths(tree_bot)
-    assert guard.detach_ai_only_commands(tree_bot) == 7
+    assert guard.detach_ai_only_commands(tree_bot) == 8
     after = _paths(tree_bot)
     assert not (AI_ONLY_PATHS & after)
     # siblings in the same groups are untouched
@@ -59,12 +59,12 @@ def test_detach_removes_them_from_what_discord_would_see_but_not_the_rest(tree_b
     payload_names = set(names([c.to_dict(tree_bot.tree) for c in tree_bot.tree.get_commands()]))
     role_group = next(c for c in tree_bot.tree.get_commands() if c.name == "role")
     assert not ({"create", "bulk-create", "bulk-delete"} & {c.name for c in role_group.commands})
-    assert not ({"bulk-create", "bulk-delete", "user-purge"} & payload_names)
+    assert not ({"bulk-create", "bulk-delete", "user-purge", "user-scan"} & payload_names)
     assert {"purge", "channels", "role", "setup"} <= payload_names
 
 
 def test_detach_is_idempotent(tree_bot):
-    assert guard.detach_ai_only_commands(tree_bot) == 7
+    assert guard.detach_ai_only_commands(tree_bot) == 8
     assert guard.detach_ai_only_commands(tree_bot) == 0
 
 

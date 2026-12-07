@@ -25,6 +25,8 @@ from database import db
 from modules import moderation_adapter as mod
 from modules import moderation_extra as modx
 from modules import ai_bulk as _ai_bulk
+from modules import message_scan as _mscan
+from discord_bot.cogs._views_scan import ScanActionView
 from discord_bot.cogs._views_moderation import ModActionView, WarnActionView, ModLogsView, ConfirmActionView
 
 logger = logging.getLogger(__name__)
@@ -696,6 +698,61 @@ class ModerationCog(GuildOnlyCog):
         await interaction.response.send_message(
             f"\u26a0\ufe0f Delete up to **{n}** of {m.mention}'s recent messages in {ch.mention}? This can't be undone.",
             view=view, ephemeral=True)
+
+    # ── /messages user-scan (AI-ONLY, read-only) ────────────────────────────────────────────────────────────────
+    # Looks at ONE member's last 100 messages in ONE channel for racist/hateful language and bad words (word list
+    # + the server's banned words, then one AI pass). Deletes and punishes nothing -- it only reports to the asker.
+    AI_TOOL_PARAMS["user-scan"] = [
+        {"name": "member", "type": "user", "required": True, "description": "The member whose recent messages to check (@mention or ID)"},
+        {"name": "channel", "type": "channel", "description": "Channel to check (#mention, name, or 'this'). Defaults to the channel we're chatting in."},
+    ]
+
+    async def _run_user_scan(self, interaction, member, channel):
+        if interaction.guild is None:
+            return "\u274c This only works inside a server.", None
+        if member is None:
+            return "\u274c Which member? Mention them (@name).", None
+        channel = channel or getattr(interaction, "channel", None)
+        if not isinstance(channel, (discord.TextChannel, discord.VoiceChannel, discord.StageChannel, discord.Thread)):
+            return "\u274c I can only check text, voice-text and thread channels.", None
+        if not channel.permissions_for(interaction.user).manage_messages:
+            return f"\u274c You need **Manage Messages** in {channel.mention}.", None
+        me = channel.permissions_for(interaction.guild.me)
+        if not (me.view_channel and me.read_message_history):
+            return f"\u274c I need **Read Message History** in {channel.mention}.", None
+        got = []
+        async for m in channel.history(limit=_ai_bulk.MAX_SCAN_MESSAGES):
+            if m.author.id == member.id and (m.content or "").strip():
+                got.append({"id": m.id, "content": m.content, "url": m.jump_url})
+                if len(got) >= _mscan.SCAN_COUNT:
+                    break
+        if not got:
+            return f"Nothing to scan \u2014 no recent text messages from {member.mention} in {channel.mention}.", None
+        cfg = await db.get_automod_config(interaction.guild.id, clone_id=getattr(interaction.client, "clone_id", None)) or {}
+        flagged = _mscan.scan_words(got, cfg.get("banned_words", []))
+        seen = {f["id"] for f in flagged}
+        ai_hits, ai_ok = await _mscan.ai_review([g for g in got if g["id"] not in seen])
+        flagged += ai_hits
+        flagged.sort(key=lambda f: f["id"], reverse=True)
+        report = _mscan.format_report(member.display_name, len(got), flagged, ai_ok)
+        if not flagged:
+            return report, None
+        summary = ", ".join(sorted({f["reason"] for f in flagged}))
+        return report, ScanActionView(self, interaction.user.id, member, channel, [f["id"] for f in flagged], summary)
+
+    async def ai_userscan(self, interaction, member=None, channel=None, **_ignored):
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        text, view = await self._run_user_scan(interaction, member, channel)
+        await interaction.followup.send(text, view=view, ephemeral=True) if view else await interaction.followup.send(text, ephemeral=True)
+
+    @messages_group.command(name="user-scan", description="Check a member's last 100 messages for racism and bad words")
+    @app_commands.describe(member="Whose messages to check", channel="Channel to check (default: this one)")
+    async def userscan(self, interaction: discord.Interaction, member: discord.Member, channel: discord.TextChannel = None):
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=True)
+        text, view = await self._run_user_scan(interaction, member, channel)
+        await interaction.followup.send(text, view=view, ephemeral=True) if view else await interaction.followup.send(text, ephemeral=True)
 
     # ── /modlogs ─────────────────────────────────────────────────────────
     async def send_modlogs(self, interaction: discord.Interaction, limit: int = 10, page: int = 0, edit: bool = False):
