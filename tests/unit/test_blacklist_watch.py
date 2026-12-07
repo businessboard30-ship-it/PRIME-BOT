@@ -163,3 +163,38 @@ def test_ai_chat_is_silent_for_a_blacklisted_person(world):
     msg.reply.assert_not_awaited(); msg.channel.send.assert_not_awaited()
     assert run(at.AIToolsCog._blacklisted_author(MagicMock(id=GOOD))) is False
     assert run(at.AIToolsCog._blacklisted_author(MagicMock(id=OWNER))) is False
+
+
+SUPPORT_GID = 777
+
+
+def test_a_blacklisted_person_can_chat_in_the_support_server(world, monkeypatch):
+    """They are told to appeal in the support server, so there the watcher stays quiet and the AI answers."""
+    from modules import admin_controls
+    monkeypatch.setattr(config, "DISCORD_SUPPORT_SERVER_ID", SUPPORT_GID, raising=False)
+    cog, _ = world
+    msg, log = make_message(guild_id=SUPPORT_GID)
+    run(cog.on_message(msg))
+    log.send.assert_not_awaited(); msg.author.send.assert_not_awaited()
+    assert admin_controls.is_support_server(SUPPORT_GID) and not admin_controls.is_support_server(10)
+
+    from discord_bot.cogs import ai_tools as at
+    support = MagicMock(); support.id = SUPPORT_GID
+    other = MagicMock(); other.id = 10
+    user = MagicMock(id=BAD)
+    assert run(at.AIToolsCog._blacklisted_author(user, support)) is False       # may chat with the AI here
+    assert run(at.AIToolsCog._blacklisted_author(user, other)) is True          # still silenced everywhere else
+    assert run(at.AIToolsCog._blacklisted_author(user)) is True
+
+
+def test_support_server_exemption_does_not_unblock_commands_or_misfire_when_unset(world, monkeypatch):
+    from modules import admin_controls
+    monkeypatch.setattr(config, "DISCORD_SUPPORT_SERVER_ID", 0, raising=False)   # unset: nothing is exempt
+    assert not admin_controls.is_support_server(0) and not admin_controls.is_support_server(None)
+    cog, _ = world
+    msg, log = make_message(guild_id=10)
+    run(cog.on_message(msg))
+    log.send.assert_awaited_once()
+    # slash commands use block_reason, which has no support-server carve-out
+    import inspect
+    assert "is_support_server" not in inspect.getsource(admin_controls.block_reason)
