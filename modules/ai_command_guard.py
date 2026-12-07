@@ -239,6 +239,10 @@ def check_spec_permissions(interaction, spec: AICommandSpec) -> Tuple[bool, Opti
     wanted = tuple(getattr(spec, "needs_perms", ()) or ())
     if not wanted:
         return True, None
+    if getattr(spec, "bot_owner_ok", False):
+        from modules.ai_server_ops import is_bot_owner_asker
+        if is_bot_owner_asker(interaction):
+            return True, None
     perms = getattr(interaction, "permissions", None)
     if perms is None:
         member = getattr(interaction, "user", None)
