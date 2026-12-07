@@ -60,7 +60,12 @@ _ROOT_TO_FEATURE: Dict[str, str] = {root: key for key, (_, roots) in FEATURES.it
 
 MSG_MAINTENANCE = "\N{HAMMER AND WRENCH}\N{VARIATION SELECTOR-16} The bot is in maintenance mode right now. Please try again in a little while."
 MSG_FEATURE = "\N{DOUBLE VERTICAL BAR}\N{VARIATION SELECTOR-16} {label} is temporarily turned off by the bot owner. Please try again later."
-MSG_USER = "\N{NO ENTRY SIGN} You've been blocked from using this bot."
+try:                                   # config needs the environment; keep this module importable without it
+    from config import DISCORD_SUPPORT_SERVER_INVITE as _SUPPORT
+except Exception:
+    _SUPPORT = ""
+MSG_USER = ("\N{NO ENTRY SIGN} You've been blocked from using this bot. If you think this is a mistake, ask for help in our support server"
+            + (f": {_SUPPORT}" if _SUPPORT else "."))
 MSG_GUILD = "\N{NO ENTRY SIGN} This server has been blocked from using this bot."
 
 _snapshot: dict = {"ts": 0.0, "ok": False, "switches": set(), "users": set(), "guilds": set()}
