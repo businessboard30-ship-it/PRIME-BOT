@@ -29,7 +29,34 @@ logger = logging.getLogger(__name__)
 
 PAYMENT_TYPE = "bot_builder"          # the Gumroad payment type (gumroad_autocreate.PRODUCTS key)
 PROVIDER = "gumroad"
+TEST_PROVIDER = "test"                # owner-only test payment (BOT_BUILDER_TEST_PAYMENTS): no money, no Gumroad
 APPLIED, DUPLICATE, IGNORED = "applied", "duplicate", "ignored"
+
+
+def test_payment_allowed(owner_user_id: int) -> bool:
+    """True only when the flag is on AND the account is a PRIME BOT owner. Nobody else can ever skip payment."""
+    import config
+    return bool(getattr(config, "BOT_BUILDER_TEST_PAYMENTS", False)) and int(owner_user_id) in set(getattr(config, "DASH_OWNER_IDS", set()))
+
+
+async def _start_test_checkout(order: Dict, owner_user_id: int) -> Dict:
+    """Marks the owner's open order paid at $0 through the SAME mark_paid path, so activation, the repo and the DMs behave as for a real sale."""
+    import secrets
+    import config
+    reference = order["provider_ref"] if order.get("provider") == TEST_PROVIDER and order.get("provider_ref") else f"test_bot_builder_{owner_user_id}_{secrets.token_hex(6)}"
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE bot_builds SET status = $2, provider = $3, provider_ref = $4, charge_amount_minor = 0, charge_currency = 'USD', "
+            "updated_at = NOW() WHERE id = $1 AND status = ANY($5::text[]) RETURNING id",
+            order["id"], bb.AWAITING_PAYMENT, TEST_PROVIDER, reference, list(bb.OPEN_STATUSES))
+    if not row:
+        return {"ok": False, "error": "That order can't be paid any more."}
+    result = await mark_paid(TEST_PROVIDER, reference, owner_user_id)
+    if result not in (APPLIED, DUPLICATE):
+        return {"ok": False, "error": "The test payment could not be applied."}
+    logger.warning("[bot-builder] TEST payment applied to order %s (owner %s): no money was taken", order["id"], owner_user_id)
+    return {"ok": True, "url": f"{(config.DASH_PAGES_URL or '').rstrip('/')}/#/bots", "reference": reference, "build_id": order["id"], "test": True}
 
 
 async def start_checkout(owner_user_id: int) -> Dict:
@@ -45,6 +72,8 @@ async def start_checkout(owner_user_id: int) -> Dict:
     _, error = bb.validate_functions(order["functions"])
     if error:
         return {"ok": False, "error": error}
+    if test_payment_allowed(owner_user_id):
+        return await _start_test_checkout(order, owner_user_id)
     await auto.load_runtime()
     if not auto.link_for(PAYMENT_TYPE):
         return {"ok": False, "error": "Checkout isn't ready yet, please try again in a few minutes."}
