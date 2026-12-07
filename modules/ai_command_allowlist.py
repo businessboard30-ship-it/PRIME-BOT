@@ -275,6 +275,10 @@ AI_COMMANDS = (
          "Delete one member's recent messages in a channel (user purge). Args: `member`, `channel` (default: this "
          "one), `amount` (max 200). Only looks at the past 13 days; never touches pinned messages.",
          ("manage_messages",), ai_only=True),
+    _sub("messages user-scan", "discord_bot.cogs.moderation", False,
+         "Check one member's last 100 messages in a channel for racist/hateful language, slurs and bad words (word list "
+         "+ the server's banned words + AI review). Read-only: reports, deletes nothing. Args: `member`, `channel` "
+         "(default: this one). Needs Manage Messages.", ("manage_messages",), ai_only=True),
     _sub("setup reportchannel", "discord_bot.cogs.setup_channels", True, "Choose which channel receives server reports", ("manage_guild",)),
     _sub("invites setup", "discord_bot.cogs.invites", True, "Open the invite tracker setup wizard", ("manage_guild",)),
     _sub("ticket setup", "discord_bot.cogs.ticket", True, "Set up the ticket system", ("manage_guild",)),
