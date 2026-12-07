@@ -441,9 +441,9 @@ def _require_confirm(body: dict, expected: str) -> None:
 
 def _merged(attr: str) -> dict:
     """ROUTES / WRITES of every owner module. A duplicate action name is a bug, so fail loudly (tested)."""
-    from api import dash_owner, dash_owner_growth, dash_owner_insights, dash_owner_ops, dash_owner_safety
+    from api import dash_owner, dash_owner_builds, dash_owner_growth, dash_owner_insights, dash_owner_ops, dash_owner_safety
     out: dict = {}
-    for mod in (dash_owner, dash_owner_growth, dash_owner_safety, dash_owner_ops, dash_owner_insights):
+    for mod in (dash_owner, dash_owner_growth, dash_owner_safety, dash_owner_ops, dash_owner_insights, dash_owner_builds):
         part = getattr(mod, attr)
         dup = out.keys() & part.keys()
         if dup:
