@@ -222,6 +222,25 @@ async def add_blacklist(kind: str, target_id: int, reason: str, by: int) -> None
     invalidate()
 
 
+# Saved by the user inspector's one-tap Block button when the owner types no reason. Not a real reason, so it is never shown.
+INSPECTOR_BLOCK_REASON = "Blocked from the user inspector"
+
+
+async def user_blacklist_reason(user_id) -> str:
+    """The reason the owner typed when blacklisting this user, or \"\" when there isn't one (none given, the inspector's
+    canned placeholder, or a lookup failure: this only decorates a flag, so it never raises)."""
+    try:
+        pool = await _pool()
+        async with pool.acquire() as conn:
+            raw = await conn.fetchval(
+                "SELECT reason FROM bot_blacklist WHERE kind = 'user' AND target_id = $1", int(user_id))
+    except Exception:
+        logger.warning("couldn't read the blacklist reason for %s", user_id, exc_info=True)
+        return ""
+    reason = " ".join(str(raw or "").split())
+    return "" if reason == INSPECTOR_BLOCK_REASON else reason
+
+
 async def remove_blacklist(kind: str, target_id: int) -> bool:
     pool = await _pool()
     async with pool.acquire() as conn:

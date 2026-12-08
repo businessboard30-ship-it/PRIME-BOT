@@ -761,7 +761,7 @@ class UserInspectView(PanelView):
                 await i.response.send_message("You can't block a bot owner.", ephemeral=True)
                 return
             try:
-                await ac.add_blacklist("user", self.user_id, "Blocked from the user inspector", i.user.id)
+                await ac.add_blacklist("user", self.user_id, ac.INSPECTOR_BLOCK_REASON, i.user.id)
             except Exception:
                 logger.exception("[admin-panel] couldn't block user")
                 await i.response.send_message("Couldn't save that (database problem). Nothing was changed.",

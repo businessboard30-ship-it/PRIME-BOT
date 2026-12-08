@@ -33,6 +33,10 @@ def world(monkeypatch):
         return uid == BAD
     monkeypatch.setattr(admin_controls, "user_blocked", blocked)
 
+    async def no_reason(uid):
+        return ""
+    monkeypatch.setattr(admin_controls, "user_blacklist_reason", no_reason)
+
     class FakeDB:
         log_channel_id = 500
 
@@ -198,3 +202,67 @@ def test_support_server_exemption_does_not_unblock_commands_or_misfire_when_unse
     # slash commands use block_reason, which has no support-server carve-out
     import inspect
     assert "is_support_server" not in inspect.getsource(admin_controls.block_reason)
+
+
+# ── the owner's reason is shown on the mod-log flag ──────────────────────
+
+def flag_text(view):
+    return "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay))
+
+
+def test_the_flag_shows_the_reason_the_owner_typed(world, monkeypatch):
+    cog, _ = world
+
+    async def reason(uid):
+        return "Scammed members in DMs" if uid == BAD else ""
+    monkeypatch.setattr(admin_controls, "user_blacklist_reason", reason)
+    msg, log = make_message()
+    run(cog.on_message(msg))
+    text = flag_text(log.send.await_args.kwargs["view"])
+    assert "**Reason:** Scammed members in DMs" in text
+    assert "reconsider" in text                                   # the rest of the flag is unchanged
+    assert "Scammed" not in msg.author.send.await_args.args[0]    # the DM to the blacklisted person never carries it
+
+
+def test_no_reason_means_no_reason_line(world):
+    cog, _ = world
+    msg, log = make_message()
+    run(cog.on_message(msg))
+    assert "Reason" not in flag_text(log.send.await_args.kwargs["view"])
+
+
+def test_reason_line_is_one_safe_line():
+    assert bw.reason_line("") == "" and bw.reason_line(None) == "" and bw.reason_line("   \n ") == ""
+    line = bw.reason_line("spam\n\n@everyone <@123456789012345678> **bold** `x`")
+    assert "\n" not in line.strip() and "@everyone" not in line.replace("@\u200beveryone", "")
+    assert "<@123456789012345678>" not in line and "\\*\\*bold\\*\\*" in line
+    assert len(bw.reason_line("x" * 1000)) < 330
+
+
+def test_user_blacklist_reason_reads_real_reasons_only(monkeypatch):
+    def pool_with(value=None, boom=False):
+        conn = MagicMock()
+        if boom:
+            conn.fetchval = AsyncMock(side_effect=RuntimeError("db down"))
+        else:
+            conn.fetchval = AsyncMock(return_value=value)
+        pool = MagicMock()
+        pool.acquire.return_value.__aenter__ = AsyncMock(return_value=conn)
+        pool.acquire.return_value.__aexit__ = AsyncMock(return_value=False)
+
+        async def get_pool():
+            return pool
+        return get_pool
+
+    for value, expected in (("  Scams   in DMs ", "Scams in DMs"), ("", ""), (None, ""),
+                            (admin_controls.INSPECTOR_BLOCK_REASON, "")):
+        monkeypatch.setattr(admin_controls, "_pool", pool_with(value))
+        assert run(admin_controls.user_blacklist_reason(BAD)) == expected
+    monkeypatch.setattr(admin_controls, "_pool", pool_with(boom=True))
+    assert run(admin_controls.user_blacklist_reason(BAD)) == ""   # never raises
+
+
+def test_inspector_block_button_uses_the_shared_placeholder():
+    import pathlib
+    src = (pathlib.Path(__file__).resolve().parents[2] / "discord_bot/cogs/_views_admin_panel_inspect.py").read_text(encoding="utf-8")
+    assert "ac.INSPECTOR_BLOCK_REASON" in src and '"Blocked from the user inspector"' not in src
