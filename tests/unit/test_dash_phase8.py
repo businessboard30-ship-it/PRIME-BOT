@@ -177,8 +177,8 @@ def test_front_end_has_meters_privacy_page_and_no_innerhtml():
 def test_policy_pages_describe_dashboard_data_and_personal_plans(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "postgresql://x:y@h/d")
     legal = importlib.import_module("api.legal_pages")
-    assert "Web dashboard" in legal.PRIVACY_HTML and "Privacy &amp; data" in legal.PRIVACY_HTML
-    assert "Personal plans" in legal.PRICING_HTML and "Developer mode" in legal.PRICING_HTML
+    assert "Dashboard and website" in legal.PRIVACY_HTML and "Privacy &amp; data" in legal.PRIVACY_HTML
+    assert "Personal dashboard plans" in legal.PRICING_HTML and "Developer mode" in legal.PRICING_HTML
 
 
 def test_delete_covers_messaging_without_undoing_bans_blocks_or_reports():

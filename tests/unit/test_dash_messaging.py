@@ -855,7 +855,7 @@ def test_report_snapshots_are_purged_90_days_after_resolution_and_the_privacy_pa
     assert "status <> 'new' AND resolved_at IS NOT NULL" in db_src          # open reports are never purged
     from api import legal_pages
     page = legal_pages.PRIVACY_HTML
-    assert "30 days" in page and "90 days" in page and "not stored by us" in page and "up to 20" in page
+    assert "30 days" in page and "90 days" in page and "are not stored" in page and "up to 20" in page
 
 
 def test_every_messaging_route_is_documented_in_the_router_docstring():

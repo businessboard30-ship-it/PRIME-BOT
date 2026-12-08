@@ -337,4 +337,4 @@ def test_the_one_dollar_boost_is_gone(monkeypatch):
 
 def test_terms_no_longer_list_the_one_dollar_boost():
     src = (ROOT / "api/legal_pages.py").read_text(encoding="utf-8")
-    assert "XP_BOOST_FEE_USD" not in src and "Level Pass" in src
+    assert "one-dollar" not in src.lower() and "$1 XP" not in src and "Level Pass" in src

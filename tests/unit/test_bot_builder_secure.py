@@ -173,8 +173,10 @@ def test_the_table_has_no_token_column_and_the_page_never_stores_it():
 
 def test_the_endpoint_is_routed_and_cors_is_never_open():
     import inspect
-    import api_server
-    assert "api.bot_builder_secure" in inspect.getsource(api_server)
+    from pathlib import Path
+    # Read the file instead of importing it: importing api_server replaces asyncio.run for the whole test process.
+    server_src = (Path(__file__).resolve().parents[2] / "api_server.py").read_text(encoding="utf-8")
+    assert "api.bot_builder_secure" in server_src
     assert 'Allow-Origin", "*"' not in inspect.getsource(api.handler._cors)
 
 

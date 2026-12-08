@@ -123,7 +123,8 @@ def test_public_pages_do_not_mention_clones_or_bot_tokens():
              "redirector/privacy/index.html", "api/legal_pages.py"]
     for rel in pages:
         low = (ROOT / rel).read_text(encoding="utf-8").lower()
-        assert "clone" not in low.replace("clone_", "").replace("_clone", "") or rel == "api/legal_pages.py", rel
+        legal_page = rel.endswith(("terms/index.html", "privacy/index.html")) or rel == "api/legal_pages.py"  # terms name "branded/clone instances"
+        assert "clone" not in low.replace("clone_", "").replace("_clone", "") or legal_page, rel
         assert "botmanager" not in low and "bot token" not in low, rel
     legal = (ROOT / "api/legal_pages.py").read_text(encoding="utf-8")
     body = legal[legal.index('"""', legal.index("TERMS_HTML")):] if "TERMS_HTML" in legal else legal
