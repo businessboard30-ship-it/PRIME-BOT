@@ -15,7 +15,7 @@ function scEmbed(id){
 function card(t){
   var sc=/^\d{5,15}$/.test(String(t.soundcloud_id||""));
   var live=sc||okUrl(t.url),dl=(!sc&&okUrl(t.download))?t.download:((!sc&&live)?t.url:"");
-  var c=el("article","card track reveal"+(live?"":" soon"));
+  var c=el("article","card track"+(live?"":" soon"));
   var art=el("div","track-art");art.setAttribute("aria-hidden","true");art.appendChild(el("span","",(t.title||"?").charAt(0).toUpperCase()));
   var body=el("div","track-body");
   body.appendChild(el("h3","",t.title||"Untitled"));
