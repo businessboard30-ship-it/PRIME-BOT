@@ -52,3 +52,12 @@ def test_soundcloud_embed_is_wired_and_not_downloadable():
     assert "frame-src https://w.soundcloud.com" in (ROOT / "website/_headers").read_text(encoding="utf-8")
     js = (ROOT / "website/assets/music.js").read_text(encoding="utf-8")
     assert "w.soundcloud.com/player" in js and "scEmbed" in js
+
+
+def test_music_command_lives_outside_the_banned_music_cog_and_ai_can_run_it():
+    from modules.ai_command_allowlist import AI_COMMANDS_BY_NAME, module_is_banned
+    spec = AI_COMMANDS_BY_NAME["music"]
+    assert spec.cog_module == "discord_bot.cogs.site_library" and not module_is_banned(spec.cog_module)
+    assert not spec.ai_only and spec.needs_perms == ()
+    assert 'name="music"' not in (ROOT / "discord_bot/cogs/music.py").read_text(encoding="utf-8")
+    assert "discord_bot.cogs.site_library" in (ROOT / "discord_bot/bot.py").read_text(encoding="utf-8")
