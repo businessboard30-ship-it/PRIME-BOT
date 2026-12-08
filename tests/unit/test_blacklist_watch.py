@@ -1,5 +1,5 @@
-"""A blacklisted account that chats in a server: flagged ONCE a day in the mod-log (admins asked to reconsider, optional one-tap
-quarantine, support link), DMed ONCE a day with the support link, never pinged, never actioned automatically, and AI chat stays silent."""
+"""A blacklisted account that chats in a server: every message deleted, quarantined (or kicked when there is no quarantine role) the first
+time each day, flagged ONCE a day in the mod-log (optional one-tap quarantine, support link), DMed ONCE a day, never pinged, AI chat silent."""
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
@@ -47,6 +47,7 @@ def world(monkeypatch):
     bot = MagicMock(); bot.clone_id = None
     cog = bw.BlacklistWatchCog(bot)
     cog._can_quarantine = AsyncMock(return_value=True)
+    cog._act = AsyncMock(return_value="")
     return cog, fake
 
 
@@ -59,6 +60,7 @@ def make_message(user_id=BAD, guild_id=10, in_guild=True, is_bot=False, log_ok=T
     author = MagicMock(); author.id, author.bot, author.mention = user_id, is_bot, f"<@{user_id}>"
     author.send = AsyncMock()
     msg = MagicMock(); msg.guild = guild if in_guild else None; msg.author = author; msg.webhook_id = None
+    msg.delete = AsyncMock()
     msg.channel.mention = "<#9>"
     return msg, log
 
@@ -266,3 +268,59 @@ def test_inspector_block_button_uses_the_shared_placeholder():
     import pathlib
     src = (pathlib.Path(__file__).resolve().parents[2] / "discord_bot/cogs/_views_admin_panel_inspect.py").read_text(encoding="utf-8")
     assert "ac.INSPECTOR_BLOCK_REASON" in src and '"Blocked from the user inspector"' not in src
+
+
+def test_every_message_from_a_blacklisted_account_is_deleted_even_after_the_daily_flag(world):
+    cog, _ = world
+    msg, log = make_message()
+    run(cog.on_message(msg)); run(cog.on_message(msg)); run(cog.on_message(msg))
+    assert msg.delete.await_count == 3 and log.send.await_count == 1
+    ok, _ = make_message(user_id=GOOD)
+    run(cog.on_message(ok))
+    ok.delete.assert_not_awaited()
+
+
+def test_a_failed_delete_never_raises_and_the_rest_still_happens(world):
+    cog, _ = world
+    msg, log = make_message()
+    msg.delete = AsyncMock(side_effect=discord.Forbidden(MagicMock(status=403), "no"))
+    run(cog.on_message(msg))
+    log.send.assert_awaited_once(); msg.author.send.assert_awaited_once()
+
+
+def test_the_action_runs_once_a_day_per_server_and_the_flag_says_what_was_done(world):
+    cog, _ = world
+    cog._act = AsyncMock(return_value="LOCKNOTE")
+    msg, log = make_message()
+    run(cog.on_message(msg)); run(cog.on_message(msg))
+    assert cog._act.await_count == 1
+    view = log.send.await_args.kwargs["view"]
+    text = "\n".join(c.content for c in view.walk_children() if isinstance(c, discord.ui.TextDisplay))
+    assert "LOCKNOTE" in text
+
+
+def _real_act_member(top=1, me_top=5, kick=True, owner=False):
+    member = MagicMock(spec=discord.Member); member.id = BAD; member.bot = False; member.top_role = top
+    guild = MagicMock(); guild.id = 10; guild.owner_id = BAD if owner else 1
+    guild.me.top_role = me_top; guild.me.guild_permissions.kick_members = kick
+    guild.kick = AsyncMock()
+    msg = MagicMock(); msg.guild = guild; msg.author = member
+    return msg, guild
+
+
+def test_quarantine_is_preferred_and_kick_is_the_fallback(monkeypatch):
+    from modules import server_panel_quarantine as q
+    cog = bw.BlacklistWatchCog(MagicMock())
+    msg, guild = _real_act_member()
+    cog._can_quarantine = AsyncMock(return_value=True)
+    monkeypatch.setattr(q, "quarantine_member", AsyncMock(return_value=(True, "ok")))
+    assert "Quarantined" in run(cog._act(msg, None)); guild.kick.assert_not_awaited()
+    cog._can_quarantine = AsyncMock(return_value=False)
+    assert "Kicked" in run(cog._act(msg, None)); guild.kick.assert_awaited_once()
+
+
+def test_nobody_outranking_the_bot_or_the_owner_is_kicked():
+    cog = bw.BlacklistWatchCog(MagicMock()); cog._can_quarantine = AsyncMock(return_value=False)
+    for kw in ({"top": 9}, {"kick": False}, {"owner": True}):
+        msg, guild = _real_act_member(**kw)
+        assert "couldn't" in run(cog._act(msg, None)); guild.kick.assert_not_awaited()
