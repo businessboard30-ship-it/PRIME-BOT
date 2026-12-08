@@ -147,6 +147,7 @@ AI_COMMANDS = (
     AICommandSpec("myclones", "discord_bot.cogs.clone_admin", False, "List the Discord bot clones you own"),
     AICommandSpec("discover", "discord_bot.cogs.discover", False, "Browse anime by category"),
     AICommandSpec("search", "discord_bot.cogs.discover", False, "Search for an anime by name"),
+    AICommandSpec("music", "discord_bot.cogs.site_library", False, "List the music tracks available to stream on the website, with stream links (read-only; nothing plays in voice)"),
     _sub("tools imagesearch", "discord_bot.cogs.external_tools", False, "Reverse image search"),
     _sub("tools news", "discord_bot.cogs.external_tools", False, "Get top headlines about a topic"),
     _sub("tools convert", "discord_bot.cogs.external_tools", False, "Convert an amount between currencies"),

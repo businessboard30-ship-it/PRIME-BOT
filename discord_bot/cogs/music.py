@@ -55,7 +55,6 @@ from discord import app_commands
 from discord.ext import commands, tasks
 import config
 from database import db
-from modules import site_music
 from config import DISCORD_CLONE_ADMIN_IDS
 from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs._views_music_panel import (
@@ -357,23 +356,6 @@ class MusicCog(GuildOnlyCog):
             logger.warning(f"[v0] Using potentially stale Discord CDN URL — couldn't fetch fresh one")
         
         return url  # Fall back to original if refresh fails or no entry data
-
-    # ── /music: show what's on the website's music page (list + stream links only; nothing plays in voice) ───────
-    @app_commands.command(name="music", description="See the music you can stream on our website")
-    @app_commands.guild_only()
-    async def music_list(self, interaction: discord.Interaction):
-        await interaction.response.defer(ephemeral=True)
-        tracks = await site_music.get_tracks()
-        page = f"{config.WEBSITE_URL}/music/"
-        if not tracks:
-            await interaction.followup.send(f"\U0001f3b6 No tracks yet. New music appears at {page}", ephemeral=True)
-            return
-        lines = []
-        for t in tracks[:20]:
-            who = f" \u2014 {t['artist']}" if t["artist"] else ""
-            lines.append(f"\u2022 **{t['title']}**{who} \u00b7 [stream]({t['link']})")
-        await interaction.followup.send(
-            ("\U0001f3b6 **Music you can stream**\n" + "\n".join(lines) + f"\n\nAll tracks: {page}")[:1900], ephemeral=True)
 
     @app_commands.command(name="activate-pro", description="[Owner] Activate the Music Pro upgrade for this server after confirming payment")
     async def activate_pro(self, interaction: discord.Interaction):
