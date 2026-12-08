@@ -158,6 +158,7 @@ ROUTES = {
     "/api/oauth_gdrive": "api.oauth_gdrive",
     "/api/discord_login_oauth": "api.discord_login_oauth",
     "/api/site_visits": "api.site_visits",
+    "/api/music_stats": "api.music_stats",
     "/api/apply_boost": "api.apply_boost",
     "/api/gumroad_webhook": "api.gumroad_webhook",
     "/api/topgg_webhook": "api.topgg_webhook",
