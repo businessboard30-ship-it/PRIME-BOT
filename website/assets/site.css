@@ -49,7 +49,7 @@ section{padding:clamp(48px,7vw,84px) 0;position:relative}
 .nav a[aria-current="page"]{background:var(--accent-soft);color:var(--text);font-weight:700}
 .menu-btn{display:none;min-height:38px;padding:0 14px;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--text);font:inherit;font-size:13px;font-weight:700;letter-spacing:.04em;cursor:pointer}
 .hdr-cta{display:inline-flex;flex:none;white-space:nowrap}
-@media (max-width:1240px){
+@media (max-width:1440px){
   .brand .full{display:none}.brand .short{display:inline}
   .menu-btn{display:block}
   .js .nav{position:absolute;top:var(--hdr);left:0;right:0;flex-direction:column;align-items:stretch;gap:0;background:var(--bg);border-bottom:1px solid var(--border);padding:8px 24px 16px;display:none;box-shadow:var(--shadow)}
@@ -299,5 +299,5 @@ details.faq .a{padding:0 20px 18px;color:var(--lede)}
 #tracks{display:grid;gap:16px;margin-top:24px}
 @media (max-width:560px){.track{grid-template-columns:1fr}.track-art{width:72px;height:72px;font-size:30px}}
 
-/* nav: one more link (Music) -> tighter spacing before the menu collapses, so nothing hides under the CTA */
-@media (min-width:1241px) and (max-width:1440px){.nav a{padding:8px 8px}.hdr-in{gap:12px}}
+
+.track iframe{width:100%;max-width:640px;height:166px;border:0;border-radius:var(--radius);display:block}

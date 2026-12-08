@@ -1,6 +1,19 @@
 {
   "tracks": [
     {
+      "id": "devil-failed",
+      "title": "Devil Failed",
+      "artist": "Jay Brown",
+      "genre": "Melodic drill",
+      "mood": "Dark, uplifting",
+      "duration": 0,
+      "url": "",
+      "download": "",
+      "soundcloud_id": "2452227942",
+      "soundcloud_page": "https://soundcloud.com/jay-brown-986992244/devil-failed",
+      "added": "2026-12-08"
+    },
+    {
       "id": "no-love-here",
       "title": "No Love Here",
       "artist": "Jay Brown",
@@ -9,7 +22,9 @@
       "duration": 0,
       "url": "",
       "download": "",
-      "added": "2026-12-08"
+      "added": "2026-12-08",
+      "soundcloud_id": "2452227198",
+      "soundcloud_page": "https://soundcloud.com/jay-brown-986992244/no-love-here"
     }
   ]
 }
