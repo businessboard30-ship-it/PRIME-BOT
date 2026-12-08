@@ -55,6 +55,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 import config
 from database import db
+from modules import site_music
 from config import DISCORD_CLONE_ADMIN_IDS
 from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs._views_music_panel import (
@@ -356,6 +357,46 @@ class MusicCog(GuildOnlyCog):
             logger.warning(f"[v0] Using potentially stale Discord CDN URL — couldn't fetch fresh one")
         
         return url  # Fall back to original if refresh fails or no entry data
+
+    # ── /sitemusic: play tracks from the website's music library ─────────────────────────────────────────────────
+    async def _site_track_autocomplete(self, interaction: discord.Interaction, current: str):
+        tracks = await site_music.get_tracks()
+        cur = (current or "").lower()
+        return [app_commands.Choice(name=f"{t['title']} \u2014 {t['artist']}"[:100] if t["artist"] else t["title"][:100], value=t["id"])
+                for t in tracks if not cur or cur in t["title"].lower() or cur in t["artist"].lower()][:25]
+
+    @app_commands.command(name="sitemusic", description="Play a track from our music library (see the Music page on the website)")
+    @app_commands.describe(track="Which track to play (leave empty to see the list)")
+    @app_commands.guild_only()
+    async def sitemusic(self, interaction: discord.Interaction, track: str = ""):
+        await interaction.response.defer(ephemeral=True)
+        tracks = await site_music.get_tracks()
+        page = f"{config.WEBSITE_URL}/music/"
+        if not tracks:
+            await interaction.followup.send(f"\U0001f3b6 The library is empty right now. New tracks appear at {page}", ephemeral=True)
+            return
+        picked = site_music.find(tracks, track)
+        if picked is None:
+            lines = "\n".join(f"\u2022 **{t['title']}**" + (f" \u2014 {t['artist']}" if t["artist"] else "") for t in tracks[:20])
+            msg = ("\U0001f50e I couldn't find that track.\n" if track else "\U0001f3b6 **Music library**\n") + lines + f"\n\nStream or download: {page}"
+            await interaction.followup.send(msg[:1900], ephemeral=True)
+            return
+        member = interaction.user
+        if not isinstance(member, discord.Member):
+            await interaction.followup.send("\u274c Use this inside a server.", ephemeral=True)
+            return
+        reason = await self.queue_direct_url_for_playback(
+            interaction.guild, member, picked["url"], picked["title"],
+            getattr(self.bot, "clone_id", None), interaction.channel,
+        )
+        if reason:
+            await interaction.followup.send(f"\u274c Couldn't play it: {reason}.", ephemeral=True)
+        else:
+            await interaction.followup.send(f"\U0001f3a7 Queued **{picked['title']}** from the library.", ephemeral=True)
+
+    @sitemusic.autocomplete("track")
+    async def _sitemusic_track_ac(self, interaction: discord.Interaction, current: str):
+        return await self._site_track_autocomplete(interaction, current)
 
     @app_commands.command(name="activate-pro", description="[Owner] Activate the Music Pro upgrade for this server after confirming payment")
     async def activate_pro(self, interaction: discord.Interaction):

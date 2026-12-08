@@ -284,3 +284,17 @@ details.faq .a{padding:0 20px 18px;color:var(--lede)}
 @media (max-width:640px){.games-teaser-grid,.games-grid{grid-template-columns:1fr}.games-teaser-head,.games-catalogue-head,.games-feature-panel,.games-bottom-panel{flex-direction:column;align-items:flex-start}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.cursor::after{animation:none}.js .reveal{opacity:1;transform:none;transition:none}*{transition:none!important}}
 @media print{.site-header,.menu-btn{display:none}}
+
+/* ---- Music library ---- */
+.track{display:grid;grid-template-columns:96px 1fr;gap:20px;align-items:center}
+.track-art{width:96px;height:96px;border-radius:var(--radius);display:grid;place-items:center;font-size:40px;font-weight:700;color:#fff;background:linear-gradient(135deg,#171717 0%,#3b3b3b 55%,var(--orange) 140%)}
+.track h3{margin:0 0 4px;font-size:20px}
+.track-meta{margin:0 0 12px;color:var(--muted);font-size:14px}
+.track audio{width:100%;max-width:520px;height:40px;display:block}
+.track-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:12px}
+.track-cmd{font-family:var(--mono);font-size:13px;background:var(--accent-soft);padding:6px 10px;border-radius:var(--radius);color:var(--accent)}
+.track-soon{margin:0;color:var(--faint);font-weight:600;letter-spacing:.04em;text-transform:uppercase;font-size:13px}
+.track.soon{opacity:.85}
+.track-search{width:100%;max-width:420px;min-height:44px;padding:0 14px;border:1px solid var(--border-strong);border-radius:var(--radius);font:inherit;background:var(--surface);color:var(--text)}
+#tracks{display:grid;gap:16px;margin-top:24px}
+@media (max-width:560px){.track{grid-template-columns:1fr}.track-art{width:72px;height:72px;font-size:30px}}
