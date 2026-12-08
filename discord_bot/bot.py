@@ -676,6 +676,14 @@ class AnimeBotDiscord(commands.Bot):
         if getattr(self, "_automod_prewarm_task", None) is None:
             self._automod_prewarm_task = asyncio.create_task(
                 db.prewarm_automod_cache([g.id for g in self.guilds], self.clone_id))
+        # One-time "what's new + Music" post in each server's main channel (never the mod-log). Claimed per server in the
+        # DB before sending, so it can't repeat; fire-and-forget so it never delays startup.
+        if getattr(self, "_music_announce_task", None) is None:
+            try:
+                from modules import music_announcement
+                self._music_announce_task = asyncio.create_task(music_announcement.run(self))
+            except Exception:
+                logger.debug("[music-announcement] could not schedule", exc_info=True)
         if self.clone_id is not None:
             await db.touch_discord_clone_heartbeat(self.clone_id)
             # Publish the clone's public avatar for the About page showcase.

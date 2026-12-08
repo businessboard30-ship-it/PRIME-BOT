@@ -1714,6 +1714,13 @@ async def _route(method: str, query: dict, headers, body: dict):
         gid = await _authorised_guild(sess, body.get("guild_id"))
         raise _Reply(200, await _bot_action(sess, gid, body.get("id")))
 
+    if method == "GET" and action == "music":
+        await _authorised_guild(sess, q("guild_id"))      # any dashboard member of the server may see the public library
+        from modules import site_music
+        tracks = await site_music.get_tracks()
+        raise _Reply(200, {"ok": True, "page": f"{config.WEBSITE_URL}/music/",
+                           "tracks": [{k: t[k] for k in ("id", "title", "artist", "genre", "link")} for t in tracks]})
+
     if method == "GET" and action == "billing":
         gid = await _authorised_guild(sess, q("guild_id"))
         raise _Reply(200, {"ok": True, **await _billing(gid)})
