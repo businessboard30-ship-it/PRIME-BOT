@@ -6,7 +6,7 @@ Only tracks that can actually be streamed (https audio url or a SoundCloud page)
 """
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import aiohttp
 
