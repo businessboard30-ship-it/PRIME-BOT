@@ -214,6 +214,8 @@
     nav.appendChild(link(gpath(gid, "quarantine"), "shield-check", "Quarantine role", modId === "quarantine"));
     nav.appendChild(link(gpath(gid, "applications"), "scroll", "Applications", modId === "applications"));
     nav.appendChild(link(gpath(gid, "tickethistory"), "ticket", "Ticket history", modId === "tickethistory"));
+    nav.appendChild(h("div", { class: "grp", text: "Music" }));
+    nav.appendChild(link(gpath(gid, "music"), "star", "Music library", modId === "music"));
     S.schema.categories.forEach(function (cat) {
       var list = mods().filter(function (m) { return m.category === cat; });
       if (!list.length) return;
@@ -610,6 +612,24 @@
         h("p", { class: "muted", text: "Who changed which setting, and when. Kept for 180 days. Changes made with slash commands in Discord are not listed." })), filter),
       list, h("div", { class: "more" }, moreBtn)]);
     load(true);
+  }
+
+  /* ---------- music library (read-only: what's streamable on the website) ---------- */
+  function renderMusic(gid, main) {
+    var list = h("div", { class: "audit" });
+    add(main, [h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: "Music" }), h("h1", { text: "Music library" }),
+      h("p", { class: "muted", text: "Tracks you can stream from our website. In Discord, run /music or just ask the AI what music is available." }))), list]);
+    list.appendChild(h("div", { class: "skel", style: "height:90px" }));
+    api("music", { guild_id: gid }).then(function (r) {
+      list.textContent = "";
+      if (!r.tracks.length) { list.appendChild(h("div", { class: "card empty" }, h("h3", { text: "No tracks yet" }), h("p", { class: "muted", text: "New music appears on the website first." }))); }
+      r.tracks.forEach(function (t) {
+        list.appendChild(h("div", { class: "card entry rv" }, h("div", { class: "entry-top" }, h("b", { text: t.title }), t.genre ? h("span", { class: "tag", text: t.genre }) : null),
+          h("p", { class: "muted", text: t.artist || "" }),
+          h("a", { class: "btn sm primary", href: t.link, target: "_blank", rel: "noopener noreferrer", text: "Stream" })));
+      });
+      list.appendChild(h("div", { class: "more" }, h("a", { class: "btn sm ghost", href: r.page, target: "_blank", rel: "noopener noreferrer", text: "Open the Music page" })));
+    }).catch(function (e) { if (e.message !== "401") { list.textContent = ""; list.appendChild(h("p", { text: e.message })); } });
   }
 
   /* ---------- anti-raid review ---------- */
@@ -2225,7 +2245,7 @@
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling };
+      var PAGES = { analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else renderOverview(gid, main);
