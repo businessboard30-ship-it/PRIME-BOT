@@ -46,3 +46,12 @@ def test_shipped_library_file_is_valid_and_page_is_wired():
     assert "/assets/music.js" in page and 'id="tracks"' in page and "/sitemusic" in page
     assert "media-src" in (ROOT / "website/_headers").read_text(encoding="utf-8")
     assert "/music/" in (ROOT / "website/sitemap.xml").read_text(encoding="utf-8")
+
+
+def test_soundcloud_embed_is_wired_and_not_downloadable():
+    data = json.loads((ROOT / "website/music/tracks.json").read_text(encoding="utf-8"))
+    sc = [t for t in data["tracks"] if t.get("soundcloud_id")]
+    assert sc and all(t["soundcloud_id"].isdigit() and not t.get("download") for t in sc)
+    assert "frame-src https://w.soundcloud.com" in (ROOT / "website/_headers").read_text(encoding="utf-8")
+    js = (ROOT / "website/assets/music.js").read_text(encoding="utf-8")
+    assert "w.soundcloud.com/player" in js and "scEmbed" in js
