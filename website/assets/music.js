@@ -15,7 +15,7 @@ function scEmbed(id){
 function card(t){
   var sc=/^\d{5,15}$/.test(String(t.soundcloud_id||""));
   var live=sc||okUrl(t.url),dl=(!sc&&okUrl(t.download))?t.download:((!sc&&live)?t.url:"");
-  var c=el("article","card track reveal"+(live?"":" soon"));
+  var c=el("article","card track"+(live?"":" soon"));
   var art=el("div","track-art");art.setAttribute("aria-hidden","true");art.appendChild(el("span","",(t.title||"?").charAt(0).toUpperCase()));
   var body=el("div","track-body");
   body.appendChild(el("h3","",t.title||"Untitled"));
@@ -28,7 +28,6 @@ function card(t){
     var a=el("audio");a.controls=true;a.preload="none";a.src=t.url;a.setAttribute("aria-label","Play "+(t.title||"track"));body.appendChild(a);
     var row=el("div","track-actions");
     var d=el("a","btn sm primary","Download");d.href=dl;d.rel="noopener";d.setAttribute("download","");row.appendChild(d);
-    var cmd=el("code","track-cmd","/sitemusic "+(t.title||""));row.appendChild(cmd);
     body.appendChild(row);
   }else{body.appendChild(el("p","track-soon","Coming soon"))}
   c.appendChild(art);c.appendChild(body);return c;
