@@ -104,6 +104,13 @@ async def _post_clear_log(interaction: discord.Interaction, channel: discord.abc
         logger.warning(f"[v0] Unexpected error posting clear log for guild={interaction.guild_id}: {e}")
 
 
+async def _scan_premium(guild_id, clone_id) -> bool:
+    try:
+        return bool(await db.is_guild_premium_active(guild_id, clone_id))
+    except Exception:
+        return False
+
+
 def _require_perm(interaction: discord.Interaction, perm: str) -> bool:
     """Checks the invoking user's permission in the current channel.
 
@@ -705,30 +712,50 @@ class ModerationCog(GuildOnlyCog):
     AI_TOOL_PARAMS["user-scan"] = [
         {"name": "member", "type": "user", "required": True, "description": "The member whose recent messages to check (@mention or ID)"},
         {"name": "channel", "type": "channel", "description": "Channel to check (#mention, name, or 'this'). Defaults to the channel we're chatting in."},
+        {"name": "all_channels", "type": "boolean", "description": "PREMIUM servers only: check every channel the asker moderates instead of one."},
     ]
 
-    async def _run_user_scan(self, interaction, member, channel):
+    async def _run_user_scan(self, interaction, member, channel, all_channels=False):
         if interaction.guild is None:
             return "\u274c This only works inside a server.", None
         if member is None:
             return "\u274c Which member? Mention them (@name).", None
-        channel = channel or getattr(interaction, "channel", None)
-        if not isinstance(channel, (discord.TextChannel, discord.VoiceChannel, discord.StageChannel, discord.Thread)):
-            return "\u274c I can only check text, voice-text and thread channels.", None
-        if not channel.permissions_for(interaction.user).manage_messages:
-            return f"\u274c You need **Manage Messages** in {channel.mention}.", None
-        me = channel.permissions_for(interaction.guild.me)
-        if not (me.view_channel and me.read_message_history):
-            return f"\u274c I need **Read Message History** in {channel.mention}.", None
+        guild, clone = interaction.guild, getattr(interaction.client, "clone_id", None)
+        premium = await _scan_premium(guild.id, clone)
+        if all_channels and not premium:
+            return ("\U0001f48e Scanning **every channel** is a Premium feature. Run it on one channel for free, "
+                    "or use /premium to unlock all-channel scans and the Ban button."), None
+        if all_channels:
+            chans = [c for c in guild.text_channels
+                     if c.permissions_for(interaction.user).manage_messages
+                     and c.permissions_for(guild.me).view_channel and c.permissions_for(guild.me).read_message_history][:30]
+            if not chans:
+                return "\u274c No channels where you have Manage Messages and I can read history.", None
+        else:
+            channel = channel or getattr(interaction, "channel", None)
+            if not isinstance(channel, (discord.TextChannel, discord.VoiceChannel, discord.StageChannel, discord.Thread)):
+                return "\u274c I can only check text, voice-text and thread channels.", None
+            if not channel.permissions_for(interaction.user).manage_messages:
+                return f"\u274c You need **Manage Messages** in {channel.mention}.", None
+            me = channel.permissions_for(guild.me)
+            if not (me.view_channel and me.read_message_history):
+                return f"\u274c I need **Read Message History** in {channel.mention}.", None
+            chans = [channel]
         got = []
-        async for m in channel.history(limit=_ai_bulk.MAX_SCAN_MESSAGES):
-            if m.author.id == member.id and (m.content or "").strip():
-                got.append({"id": m.id, "content": m.content, "url": m.jump_url})
-                if len(got) >= _mscan.SCAN_COUNT:
-                    break
+        for ch in chans:
+            n = 0
+            async for m in ch.history(limit=_ai_bulk.MAX_SCAN_MESSAGES):
+                if m.author.id == member.id and (m.content or "").strip():
+                    got.append({"id": m.id, "content": m.content, "url": m.jump_url, "channel_id": ch.id})
+                    n += 1
+                    if n >= _mscan.SCAN_COUNT:
+                        break
+        got.sort(key=lambda g: g["id"], reverse=True)
+        got = got[:_mscan.SCAN_COUNT]
+        where = f"{len(chans)} channels" if all_channels else chans[0].mention
         if not got:
-            return f"Nothing to scan \u2014 no recent text messages from {member.mention} in {channel.mention}.", None
-        cfg = await db.get_automod_config(interaction.guild.id, clone_id=getattr(interaction.client, "clone_id", None)) or {}
+            return f"Nothing to scan \u2014 no recent text messages from {member.mention} in {where}.", None
+        cfg = await db.get_automod_config(guild.id, clone_id=clone) or {}
         flagged = _mscan.scan_words(got, cfg.get("banned_words", []))
         seen = {f["id"] for f in flagged}
         ai_hits, ai_ok = await _mscan.ai_review([g for g in got if g["id"] not in seen])
@@ -738,20 +765,30 @@ class ModerationCog(GuildOnlyCog):
         if not flagged:
             return report, None
         summary = ", ".join(sorted({f["reason"] for f in flagged}))
-        return report, ScanActionView(self, interaction.user.id, member, channel, [f["id"] for f in flagged], summary)
+        try:  # Premium: keep the evidence in /modlogs
+            if premium:
+                ev = " | ".join(f"{f['url']} {(f.get('content') or '')[:60]!r}" for f in flagged[:3])
+                await modx.log_action(guild.id, "scan", interaction.user.id, target_user_id=member.id,
+                                      reason=f"AI scan flagged {len(flagged)}/{len(got)} ({summary}): {ev}"[:900])
+        except Exception:
+            logger.warning("scan evidence log failed", exc_info=True)
+        return report, ScanActionView(self, interaction.user.id, member, guild, [(f["channel_id"], f["id"]) for f in flagged],
+                                      summary, premium=premium)
 
-    async def ai_userscan(self, interaction, member=None, channel=None, **_ignored):
+    async def ai_userscan(self, interaction, member=None, channel=None, all_channels=False, **_ignored):
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=True)
-        text, view = await self._run_user_scan(interaction, member, channel)
+        text, view = await self._run_user_scan(interaction, member, channel, bool(all_channels))
         await interaction.followup.send(text, view=view, ephemeral=True) if view else await interaction.followup.send(text, ephemeral=True)
 
     @messages_group.command(name="user-scan", description="Check a member's last 100 messages for racism and bad words")
-    @app_commands.describe(member="Whose messages to check", channel="Channel to check (default: this one)")
-    async def userscan(self, interaction: discord.Interaction, member: discord.Member, channel: discord.TextChannel = None):
+    @app_commands.describe(member="Whose messages to check", channel="Channel to check (default: this one)",
+                           all_channels="\U0001f48e Premium: check every channel you moderate")
+    async def userscan(self, interaction: discord.Interaction, member: discord.Member, channel: discord.TextChannel = None,
+                       all_channels: bool = False):
         if not interaction.response.is_done():
             await interaction.response.defer(ephemeral=True)
-        text, view = await self._run_user_scan(interaction, member, channel)
+        text, view = await self._run_user_scan(interaction, member, channel, bool(all_channels))
         await interaction.followup.send(text, view=view, ephemeral=True) if view else await interaction.followup.send(text, ephemeral=True)
 
     # ── /modlogs ─────────────────────────────────────────────────────────
