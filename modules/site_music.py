@@ -1,12 +1,12 @@
 # path: modules/site_music.py
-"""The website's music library (website/music/tracks.json) as a source for the bot's voice player.
+"""The website's music library (website/music/tracks.json), read by the bot so /music can list what is streamable.
 
-One file feeds both places: the site page lists/streams/downloads the tracks, and /sitemusic plays them in voice.
-Cached for 5 minutes; a failed fetch keeps serving the last good copy. Only https tracks are ever returned.
+List-only: the bot never plays these in voice. Cached for 5 minutes; a failed fetch keeps serving the last good copy.
+Only tracks that can actually be streamed (https audio url or a SoundCloud page) are returned, each with a stream link.
 """
 import logging
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import aiohttp
 
@@ -23,22 +23,23 @@ def library_url() -> str:
 
 
 def clean_tracks(data) -> List[Dict]:
-    """Keep only playable entries: an id, a title and an https audio url. Everything else is dropped."""
+    """Keep only streamable entries: a title plus an https audio url or a soundcloud.com page. Adds a `link` to stream it."""
     out = []
     for t in (data or {}).get("tracks", [])[:MAX_TRACKS] if isinstance(data, dict) else []:
         if not isinstance(t, dict):
             continue
-        url = str(t.get("url") or "").strip()
         title = str(t.get("title") or "").strip()
-        if not title or not url.lower().startswith("https://"):
+        url = str(t.get("url") or "").strip()
+        sc = str(t.get("soundcloud_page") or "").strip()
+        link = sc if sc.lower().startswith("https://soundcloud.com/") else (url if url.lower().startswith("https://") else "")
+        if not title or not link:
             continue
         out.append({
             "id": str(t.get("id") or title.lower().replace(" ", "-"))[:80],
             "title": title[:100],
             "artist": str(t.get("artist") or "")[:80],
             "genre": str(t.get("genre") or "")[:40],
-            "duration": float(t.get("duration") or 0) if str(t.get("duration") or 0).replace(".", "", 1).isdigit() else 0.0,
-            "url": url,
+            "link": link,
         })
     return out
 
@@ -59,16 +60,3 @@ async def get_tracks(force: bool = False) -> List[Dict]:
         logger.warning("site music library fetch failed: %r", e)
         _cache["at"] = now - CACHE_SECONDS + 30  # retry in 30s, keep serving what we had
     return list(_cache["tracks"])  # type: ignore[arg-type]
-
-
-def find(tracks: List[Dict], query: str) -> Optional[Dict]:
-    q = (query or "").strip().lower()
-    if not q:
-        return None
-    for t in tracks:
-        if q in (t["id"].lower(), t["title"].lower()):
-            return t
-    for t in tracks:
-        if q in t["title"].lower():
-            return t
-    return None
