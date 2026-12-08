@@ -30,16 +30,19 @@ _PREFER = ("general", "chat", "main", "lounge", "community", "announcement", "ne
 def build_embed() -> discord.Embed:
     page = f"{config.WEBSITE_URL}/music/"
     e = discord.Embed(
-        title="\U0001f9ff What's new: Music + recent updates",
+        title="\U0001f384 Merry Christmas! What's new: Music + recent updates",
         description=(
+            "\u2744\ufe0f Wishing every member of this server a warm, peaceful Christmas. "
+            "Thank you for being here, and be kind to yourselves this season. You matter, and so does everyone in this chat. \U0001f56f\ufe0f\n\n"
             "\U0001f3b6 **New Music section.** Original tracks you can stream on our website. "
-            f"[Open the Music page]({page}). Run `/music` or just ask the AI what music is available.\n\n"
+            f"[Open the Music page]({page}). Run `/music` or just ask the AI what music is available. A little something to enjoy over the holidays.\n\n"
             "\U0001f6e1\ufe0f **AI message scan.** Ask the AI to check a member's last 100 messages for racism or bad words, "
             "then act with one-tap Delete, Warn, Timeout or Kick buttons. Premium servers can scan every channel and use Ban.\n\n"
             "\U0001f4ca **Dashboard.** A new Music library page, in the same place as your other server settings.\n\n"
-            "\U0001f9ed **Website.** A cleaner header, so every page link fits on one row."),
-        colour=0x111111)
-    e.set_footer(text="One-time update message")
+            "\U0001f9ed **Website.** A cleaner header, so every page link fits on one row.\n\n"
+            "\U0001f381 Merry Christmas, and a happy, healthy new year to you and the people you love."),
+        colour=0x1B6B3A)
+    e.set_footer(text="Merry Christmas from the PRIME BOT team \U0001f9e6")
     return e
 
 
