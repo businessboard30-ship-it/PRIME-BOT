@@ -13,27 +13,24 @@ def run(c):
     return asyncio.run(c)
 
 
-def test_clean_tracks_keeps_only_playable_https():
+def test_clean_tracks_keeps_only_streamable_and_adds_link():
     data = {"tracks": [
-        {"id": "a", "title": "Song A", "url": "https://x.test/a.mp3", "duration": 120},
+        {"id": "a", "title": "Song A", "url": "https://x.test/a.mp3"},
+        {"id": "sc", "title": "On SoundCloud", "soundcloud_page": "https://soundcloud.com/u/sc"},
         {"id": "b", "title": "Coming soon", "url": ""},
         {"id": "c", "title": "Insecure", "url": "http://x.test/c.mp3"},
+        {"id": "d", "title": "Wrong host", "soundcloud_page": "https://evil.test/x"},
         {"title": "", "url": "https://x.test/d.mp3"},
         "junk",
     ]}
     out = sm.clean_tracks(data)
-    assert [t["id"] for t in out] == ["a"] and out[0]["duration"] == 120.0
+    assert [t["id"] for t in out] == ["a", "sc"]
+    assert out[1]["link"] == "https://soundcloud.com/u/sc" and out[0]["link"] == "https://x.test/a.mp3"
     assert sm.clean_tracks(None) == [] and sm.clean_tracks({"tracks": "x"}) == []
 
 
-def test_find_by_id_title_and_partial():
-    tracks = sm.clean_tracks({"tracks": [{"id": "no-love-here", "title": "No Love Here", "url": "https://x.test/n.mp3"}]})
-    assert sm.find(tracks, "no-love-here") and sm.find(tracks, "NO LOVE HERE") and sm.find(tracks, "love")
-    assert sm.find(tracks, "") is None and sm.find(tracks, "zzz") is None
-
-
 def test_failed_fetch_keeps_last_good_copy():
-    sm._cache.update({"at": 0.0, "tracks": [{"id": "k", "title": "Kept", "artist": "", "genre": "", "duration": 0.0, "url": "https://x.test/k.mp3"}]})
+    sm._cache.update({"at": 0.0, "tracks": [{"id": "k", "title": "Kept", "artist": "", "genre": "", "link": "https://x.test/k.mp3"}]})
     with patch("aiohttp.ClientSession", side_effect=RuntimeError("down")):
         got = run(sm.get_tracks(force=True))
     assert [t["id"] for t in got] == ["k"]
@@ -43,7 +40,7 @@ def test_shipped_library_file_is_valid_and_page_is_wired():
     data = json.loads((ROOT / "website/music/tracks.json").read_text(encoding="utf-8"))
     assert data["tracks"] and all(t.get("title") and "url" in t for t in data["tracks"])
     page = (ROOT / "website/music/index.html").read_text(encoding="utf-8")
-    assert "/assets/music.js" in page and 'id="tracks"' in page and "/sitemusic" in page
+    assert "/assets/music.js" in page and 'id="tracks"' in page and "sitemusic" not in page and "/music" in page
     assert "media-src" in (ROOT / "website/_headers").read_text(encoding="utf-8")
     assert "/music/" in (ROOT / "website/sitemap.xml").read_text(encoding="utf-8")
 
