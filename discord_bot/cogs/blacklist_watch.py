@@ -63,7 +63,7 @@ def reason_line(reason) -> str:
     return "**Reason:** " + discord.utils.escape_markdown(discord.utils.escape_mentions(text)) + "\n\n"
 
 
-def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool, reason: str = "") -> discord.ui.LayoutView:
+def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool, reason: str = "", action_note: str = "") -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=discord.Color.red())
     where = f" in {channel.mention}" if channel is not None else ""
@@ -73,8 +73,9 @@ def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool, reas
         "and refuses their commands.\n\n"
         + reason_line(reason) +
         "**Admins, please reconsider whether this account should stay in your server.** Look at what they posted, and decide "
-        "whether to keep, quarantine, mute or remove them.\n"
-        "-# Nothing has been done to them automatically. This flag appears at most once a day per account."))
+        "whether to keep, quarantine, mute or remove them.\n\n"
+        + (action_note + "\n" if action_note else "")
+        + "-# Their messages are deleted automatically. This flag appears at most once a day per account."))
     row = discord.ui.ActionRow()
     if can_quarantine:
         row.add_item(BlacklistQuarantineButton(guild_id, clone_id, user.id))
@@ -129,6 +130,7 @@ class BlacklistWatchCog(commands.Cog):
         self.bot = bot
         self._flagged: dict = {}      # (guild_id, user_id) -> monotonic time of the last flag
         self._dmed: dict = {}         # user_id -> monotonic time of the last DM
+        self._actioned: dict = {}     # (guild_id, user_id) -> monotonic time of the last quarantine/kick attempt
 
     @staticmethod
     def _due(book: dict, key, now: float) -> bool:
@@ -155,8 +157,12 @@ class BlacklistWatchCog(commands.Cog):
                 return
             now = time.monotonic()
             clone_id = getattr(self.bot, "clone_id", None)
+            await self._delete(message)
+            action_note = ""
+            if self._due(self._actioned, (message.guild.id, message.author.id), now):
+                action_note = await self._act(message, clone_id)
             if self._due(self._flagged, (message.guild.id, message.author.id), now):
-                await self._flag(message, clone_id)
+                await self._flag(message, clone_id, action_note)
             if self._due(self._dmed, message.author.id, now):
                 await self._dm(message.author)
         except Exception:
@@ -182,14 +188,49 @@ class BlacklistWatchCog(commands.Cog):
         except Exception:
             return False
 
-    async def _flag(self, message: discord.Message, clone_id) -> bool:
+    async def _delete(self, message: discord.Message) -> bool:
+        try:
+            await message.delete()
+            return True
+        except (discord.Forbidden, discord.NotFound, discord.HTTPException):
+            return False
+
+    async def _act(self, message: discord.Message, clone_id) -> str:
+        """Quarantine the blacklisted member (kick when the server has no working quarantine role). Returns a one-line note for the flag."""
+        guild = message.guild
+        member = message.author if isinstance(message.author, discord.Member) else None
+        if member is None:
+            try:
+                member = await guild.fetch_member(message.author.id)
+            except (discord.NotFound, discord.HTTPException):
+                return ""
+        reason = "On the bot's global blacklist (auto-action)"
+        if await self._can_quarantine(guild, clone_id):
+            from modules import server_panel_quarantine as q
+            ok, note = await q.quarantine_member(guild, clone_id, None, member, reason)
+            if ok:
+                return "\N{LOCK} **Quarantined automatically.** Release them from the quarantine panel if this was a mistake."
+            if "already quarantined" in note:
+                return ""
+        me = getattr(guild, "me", None)
+        can_kick = (me is not None and me.guild_permissions.kick_members and member.id != guild.owner_id
+                    and not member.bot and member.top_role < me.top_role)
+        if can_kick:
+            try:
+                await guild.kick(member, reason=reason)
+                return "\N{WOMANS BOOTS} **Kicked automatically** (this server has no working quarantine role)."
+            except (discord.Forbidden, discord.HTTPException):
+                logger.info("[blacklist-watch] couldn't kick %s in guild %s", member.id, guild.id)
+        return "\N{WARNING SIGN} I couldn't quarantine or kick them automatically (missing permissions or they outrank me)."
+
+    async def _flag(self, message: discord.Message, clone_id, action_note: str = "") -> bool:
         channel = await self._modlog_channel(message.guild, clone_id)
         if channel is None:
             return False
         from modules import admin_controls
         reason = await admin_controls.user_blacklist_reason(message.author.id)
         view = flag_view(message.author, message.channel, message.guild.id, clone_id,
-                         await self._can_quarantine(message.guild, clone_id), reason)
+                         await self._can_quarantine(message.guild, clone_id), reason, action_note)
         try:
             await channel.send(view=view, allowed_mentions=NO_PINGS)
             return True
