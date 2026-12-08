@@ -394,6 +394,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.card_hub")
         await self.load_extension("discord_bot.cogs.automation")
         await self.load_extension("discord_bot.cogs.discover")
+        await self.load_extension("discord_bot.cogs.site_library")
         await self.load_extension("discord_bot.cogs.ai_tools")
         await self.load_extension("discord_bot.cogs.style")
         await self.load_extension("discord_bot.cogs.roast")
