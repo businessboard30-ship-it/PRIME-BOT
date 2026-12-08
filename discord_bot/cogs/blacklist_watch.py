@@ -8,8 +8,9 @@ A blacklisted account (the owner's global blacklist, modules/admin_controls.py) 
     for people who can manage roles) and a link to the support server. Nothing is done to the member automatically.
   * the blacklisted person gets ONE DM per day that says they are blocked and points to the support server to ask for help.
 
-The bot itself already ignores them (slash commands are refused, AI chat stays silent). Nobody is pinged, and the blacklist reason is
-never shown to the server (it is the owner's private note).
+The bot itself already ignores them (slash commands are refused, AI chat stays silent). Nobody is pinged. When the owner typed a
+reason for the blacklist entry, the mod-log flag shows it so the admins know why (blank and canned reasons are left out). The DM to
+the blacklisted person never includes it.
 """
 
 from __future__ import annotations
@@ -54,7 +55,15 @@ def dm_text() -> str:
             + (f": {link}" if link else ".") + "\nPlease be polite there; the team will read your message.")
 
 
-def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool) -> discord.ui.LayoutView:
+def reason_line(reason) -> str:
+    """One safe line for the flag: the owner's typed reason on a single line, markdown and mentions neutralised. \"\" when none."""
+    text = " ".join(str(reason or "").split())[:300]
+    if not text:
+        return ""
+    return "**Reason:** " + discord.utils.escape_markdown(discord.utils.escape_mentions(text)) + "\n\n"
+
+
+def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool, reason: str = "") -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     box = discord.ui.Container(accent_colour=discord.Color.red())
     where = f" in {channel.mention}" if channel is not None else ""
@@ -62,6 +71,7 @@ def flag_view(user, channel, guild_id: int, clone_id, can_quarantine: bool) -> d
         "## \N{NO ENTRY SIGN} Blacklisted account is chatting here\n"
         f"{user.mention} (`{user.id}`) just posted{where}. This account is on PRIME BOT's **global blacklist**, so the bot ignores them "
         "and refuses their commands.\n\n"
+        + reason_line(reason) +
         "**Admins, please reconsider whether this account should stay in your server.** Look at what they posted, and decide "
         "whether to keep, quarantine, mute or remove them.\n"
         "-# Nothing has been done to them automatically. This flag appears at most once a day per account."))
@@ -176,7 +186,10 @@ class BlacklistWatchCog(commands.Cog):
         channel = await self._modlog_channel(message.guild, clone_id)
         if channel is None:
             return False
-        view = flag_view(message.author, message.channel, message.guild.id, clone_id, await self._can_quarantine(message.guild, clone_id))
+        from modules import admin_controls
+        reason = await admin_controls.user_blacklist_reason(message.author.id)
+        view = flag_view(message.author, message.channel, message.guild.id, clone_id,
+                         await self._can_quarantine(message.guild, clone_id), reason)
         try:
             await channel.send(view=view, allowed_mentions=NO_PINGS)
             return True
