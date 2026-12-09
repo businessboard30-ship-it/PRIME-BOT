@@ -234,3 +234,15 @@ def test_birthday_validation():
     m = S.BY_ID["birthdays"]
     assert S.export_values(m, {"show_avatar": None})["show_avatar"] is True              # unset means shown
     assert S.export_values(m, {"show_avatar": False})["show_avatar"] is False
+
+
+def test_antinuke_and_welcome_extras_modules_match_the_bot_limits():
+    from modules import antinuke as an
+    mods = {m["id"]: m for m in S.MODULES}
+    f = {x["key"]: x for x in mods["antinuke"]["fields"]}
+    assert (f["threshold"]["min"], f["threshold"]["max"]) == (an.MIN_THRESHOLD, an.MAX_THRESHOLD)
+    assert (f["window_seconds"]["min"], f["window_seconds"]["max"]) == (an.MIN_WINDOW, an.MAX_WINDOW)
+    assert [o[0] for o in f["action"]["options"]] == list(an.ACTIONS)
+    assert {x["key"] for x in mods["welcome_extras"]["fields"]} <= {
+        "goodbye_enabled", "goodbye_channel_id", "goodbye_message", "goodbye_title", "goodbye_footer",
+        "goodbye_show_avatar", "member_role_id", "bot_role_id"}
