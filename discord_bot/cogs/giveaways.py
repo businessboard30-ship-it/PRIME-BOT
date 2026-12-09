@@ -28,21 +28,7 @@ from discord_bot.cogs._views_giveaway_wizard import build_wizard_view as build_g
 
 logger = logging.getLogger(__name__)
 
-DURATION_RE = re.compile(r"(\d+)\s*([smhdw])", re.IGNORECASE)
-UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
-
-
-def _parse_duration(text: str) -> int | None:
-    """Parses strings like '1h', '30m', '2d12h' into total seconds. Returns
-    None if nothing matched. Sums every unit found rather than requiring one
-    single token, so '1h30m' works alongside plain '1h'."""
-    matches = DURATION_RE.findall(text.strip())
-    if not matches:
-        return None
-    total = 0
-    for amount, unit in matches:
-        total += int(amount) * UNIT_SECONDS[unit.lower()]
-    return total or None
+from modules.giveaway_rules import DURATION_RE, UNIT_SECONDS, parse_duration as _parse_duration  # noqa: E402,F401
 
 
 def _require_perm(interaction: discord.Interaction, perm: str) -> bool:
@@ -55,22 +41,7 @@ def _clone_id_of(interaction: discord.Interaction):
     return getattr(interaction.client, "clone_id", None)
 
 
-def _giveaway_embed(prize: str, winner_count: int, ends_at: datetime, host: discord.abc.User, entrant_count: int,
-                     ended: bool = False, role_requirement_id: int = None, color=None) -> discord.Embed:
-    requirement_line = f"**Requires role:** <@&{role_requirement_id}>\n" if role_requirement_id else ""
-    embed = discord.Embed(
-        title=f"🎉 Giveaway: {prize}",
-        description=(
-            f"Click 🎉 **Enter** below to join!\n\n"
-            f"{requirement_line}"
-            f"**Winners:** {winner_count}\n"
-            f"**Ends:** <t:{int(ends_at.timestamp())}:R>\n"
-            f"**Entries:** {entrant_count}"
-        ),
-        color=(color or discord.Color.gold()) if not ended else discord.Color.dark_grey(),
-    )
-    embed.set_footer(text=f"Hosted by {host.display_name}")
-    return embed
+from modules.giveaway_embed import giveaway_embed as _giveaway_embed  # noqa: E402
 
 
 class GiveawayEntryView(discord.ui.View):
