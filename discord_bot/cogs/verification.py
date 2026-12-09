@@ -825,10 +825,18 @@ class VerificationCog(GuildOnlyCog):
             self.poll_turnstile_passes.start()
         else:
             missing = turnstile_missing(config)
+            try:
+                from modules import owner_env
+                from_db = sorted(n for n in ("TURNSTILE_SECRET_KEY", "TURNSTILE_PAGES_URL", "VERIFY_SIGNING_SECRET")
+                                 if n in owner_env.APPLIED)
+            except Exception:
+                from_db = []
             logger.warning(
-                "verification: Cloudflare Turnstile is NOT enabled (missing: %s). Servers on Captcha mode fall back to the "
-                "in-Discord maths question (e.g. 3 + 5) until these environment variables are set on the bot service.",
-                ", ".join(missing) or "unknown")
+                "verification: Cloudflare Turnstile is NOT enabled. Still missing: %s. Loaded from the database at start: %s. "
+                "Servers on Captcha mode use the in-Discord maths question (e.g. 3 + 5) until all three are set, either with "
+                "/admin envsetup (then restart the bot, values load only at start) or as Railway variables. "
+                "Look for the '[owner_env]' lines above: they say whether the database values loaded or were unreadable.",
+                ", ".join(missing) or "unknown", ", ".join(from_db) or "none")
         self.kick_unverified.start()
 
     async def cog_unload(self):
