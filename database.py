@@ -11969,14 +11969,6 @@ class Database:
                 guild_id, clone_id, role_id)
 
     # Thin adapters so the web dashboard (utils/dash_schema.py) can read and write these like every other module.
-    async def get_quarantine_config(self, guild_id: int, clone_id: Optional[int] = None) -> Dict:
-        return {"role_id": await self.get_quarantine_role(guild_id, clone_id)}
-
-    async def set_quarantine_config(self, guild_id: int, clone_id: Optional[int] = None, **fields) -> Dict:
-        if "role_id" in fields:
-            await self.set_quarantine_role(guild_id, clone_id, fields["role_id"])
-        return await self.get_quarantine_config(guild_id, clone_id)
-
     async def get_counting_config(self, guild_id: int, clone_id: Optional[int] = None) -> Dict:
         from modules import counting_store
         return await counting_store.get_config(guild_id, clone_id)
