@@ -248,7 +248,7 @@ def test_antinuke_and_welcome_extras_modules_match_the_bot_limits():
         "goodbye_show_avatar", "member_role_id", "bot_role_id"}
 
 
-def test_counting_confession_quarantine_modules_only_touch_real_fields():
+def test_counting_and_confession_modules_only_touch_real_fields():
     from modules import counting_store as cs, confession_store as cf
     from modules import counting as cnt
     mods = {m["id"]: m for m in S.MODULES}
@@ -256,6 +256,13 @@ def test_counting_confession_quarantine_modules_only_touch_real_fields():
     assert {f["key"] for f in mods["confessions"]["fields"]} <= set(cf.SETTING_FIELDS)
     ms = next(f for f in mods["counting"]["fields"] if f["key"] == "milestone_every")
     assert ms["max"] == cnt.MILESTONE_MAX and ms["premium"]
-    assert [f["key"] for f in mods["quarantine"]["fields"]] == ["role_id"]
+    assert "quarantine" not in mods   # the dashboard already has its own validated Quarantine role page
     for k in ("math_on", "saves_on"):
         assert next(f for f in mods["counting"]["fields"] if f["key"] == k)["premium"]
+
+
+def test_no_schema_module_shadows_a_custom_dashboard_page():
+    import re, pathlib
+    js = pathlib.Path(__file__).resolve().parents[2].joinpath("dashboard/assets/dash.js").read_text(encoding="utf-8")
+    pages = set(re.findall(r"(\w+): render\w+", re.search(r"var PAGES = \{(.*?)\};", js, re.S).group(1)))
+    assert pages and not ({m["id"] for m in S.MODULES} & pages)
