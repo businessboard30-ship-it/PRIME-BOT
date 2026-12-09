@@ -148,13 +148,6 @@ MODULES: List[dict] = [
         ],
     },
     {
-        "id": "quarantine", "title": "Quarantine role", "category": "Security", "icon": "shield-check",
-        "desc": "The role given to members you quarantine (by hand, by the join gate, anti-raid, or the blacklist watch).",
-        "get": "get_quarantine_config", "set": "set_quarantine_config",
-        "note": "Make the role first and hide your channels from it. Quarantined members keep their old roles saved and get them back when released. The role must be below the bot's top role.",
-        "fields": [F("role_id", "Quarantine role", "role", "Given to quarantined members.")],
-    },
-    {
         "id": "automod", "title": "Auto-moderation", "category": "Security", "icon": "gavel",
         "desc": "Filter words, invites, mention spam and message floods.",
         "get": "get_automod_config", "set": "set_automod_config",
