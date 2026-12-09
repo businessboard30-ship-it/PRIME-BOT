@@ -804,6 +804,11 @@ class WizardView(discord.ui.LayoutView):
         await interaction.response.edit_message(view=self)
 
 
+def turnstile_missing(cfg) -> list:
+    """Names of the environment variables that still stop Cloudflare Turnstile from being used."""
+    return [n for n in ("TURNSTILE_SECRET_KEY", "TURNSTILE_PAGES_URL", "VERIFY_SIGNING_SECRET") if not getattr(cfg, n, "")]
+
+
 class VerificationCog(GuildOnlyCog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -818,6 +823,12 @@ class VerificationCog(GuildOnlyCog):
         import config
         if getattr(config, "TURNSTILE_ENABLED", False):
             self.poll_turnstile_passes.start()
+        else:
+            missing = turnstile_missing(config)
+            logger.warning(
+                "verification: Cloudflare Turnstile is NOT enabled (missing: %s). Servers on Captcha mode fall back to the "
+                "in-Discord maths question (e.g. 3 + 5) until these environment variables are set on the bot service.",
+                ", ".join(missing) or "unknown")
         self.kick_unverified.start()
 
     async def cog_unload(self):
