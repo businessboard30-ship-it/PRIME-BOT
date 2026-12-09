@@ -29,3 +29,11 @@ def test_expiry():
 
 def test_nonces_unique():
     assert parse_challenge(S, sign_challenge(S, 1, 2, None))["nonce"] != parse_challenge(S, sign_challenge(S, 1, 2, None))["nonce"]
+
+
+def test_turnstile_missing_names_exactly_the_unset_variables():
+    from types import SimpleNamespace as NS
+    from discord_bot.cogs.verification import turnstile_missing
+    assert turnstile_missing(NS(TURNSTILE_SECRET_KEY="k", TURNSTILE_PAGES_URL="", VERIFY_SIGNING_SECRET="")) == [
+        "TURNSTILE_PAGES_URL", "VERIFY_SIGNING_SECRET"]
+    assert turnstile_missing(NS(TURNSTILE_SECRET_KEY="k", TURNSTILE_PAGES_URL="u", VERIFY_SIGNING_SECRET="s")) == []
