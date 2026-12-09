@@ -92,6 +92,21 @@ MODULES: List[dict] = [
                      "help": "Posts the verify button message in the verify channel (needs the channel and Unverified role saved). Does not lock any channels; /setupverification does that."}],
     },
     {
+        "id": "welcome_extras", "title": "Goodbye and auto-roles", "category": "Onboarding", "icon": "wave",
+        "desc": "Post a goodbye when someone leaves, and give new members and bots a role automatically.",
+        "get": "get_welcome_extras", "set": "set_welcome_extras",
+        "fields": [
+            F("goodbye_enabled", "Goodbye messages", "toggle", "Post a message when someone leaves."),
+            F("goodbye_channel_id", "Goodbye channel", "channel", "Where the goodbye is posted.", kind="text"),
+            F("goodbye_message", "Goodbye message", "textarea", "Placeholders: {member}, {guild}, {count}.", maxlen=500),
+            F("goodbye_title", "Goodbye title", "text", "Optional heading on the goodbye card.", maxlen=100),
+            F("goodbye_footer", "Goodbye footer", "text", "Optional small text at the bottom.", maxlen=100),
+            F("goodbye_show_avatar", "Show the member's picture", "toggle", ""),
+            F("member_role_id", "Role for new members", "role", "Given to every human who joins."),
+            F("bot_role_id", "Role for new bots", "role", "Given to every bot that is added."),
+        ],
+    },
+    {
         "id": "antiraid", "title": "Anti-raid", "category": "Security", "icon": "siren",
         "desc": "Detect join spikes and respond automatically.",
         "get": "get_antiraid_config", "set": "set_antiraid_config",
@@ -116,6 +131,20 @@ MODULES: List[dict] = [
             F("filter_suspicious_name", "Flag suspicious names", "toggle", "Premium.", premium=True),
             F("filter_action", "Filter action", "select", "Premium: what happens to flagged accounts.",
               options=opts(("flag", "Flag in the log"), ("quarantine", "Quarantine for review"), ("kick", "Kick")), premium=True),
+        ],
+    },
+    {
+        "id": "antinuke", "title": "Anti-nuke", "category": "Security", "icon": "siren",
+        "desc": "Stop one person wiping the server: mass channel or role deletes, bans and kicks.",
+        "get": "get_antinuke_config", "set": "set_antinuke_config",
+        "note": "Needs the bot to have View Audit Log, plus Manage Roles for containment. Off by default.",
+        "fields": [
+            F("enabled", "Anti-nuke", "toggle", "Watch for one person deleting or banning in bulk."),
+            F("threshold", "Actions that trigger it", "number", "How many destructive actions inside the window count as a nuke.", min=2, max=20),
+            F("window_seconds", "Window (seconds)", "number", "The time span those actions must happen inside.", min=5, max=120),
+            F("action", "When it triggers", "select", "",
+              options=opts(("alert", "Alert staff only"), ("contain", "Alert and strip the person's dangerous roles"))),
+            F("log_channel_id", "Alert channel", "channel", "Where the alert is posted.", kind="text"),
         ],
     },
     {
