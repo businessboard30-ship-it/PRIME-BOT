@@ -1570,14 +1570,25 @@ class WelcomeCog(GuildOnlyCog):
             )
             return
         channel = resolved
+        if interaction.guild is None or interaction.guild.me is None:   # not cached yet: nothing to check my permissions against
+            await interaction.followup.send("⚠️ I can't see my own permissions in this server yet. Try again in a few seconds.", ephemeral=True)
+            return
         problem = perm_check.channel_problem(channel, interaction.guild.me)
         if problem:
             await interaction.followup.send(f"⚠️ Welcome cards not enabled. {problem}", ephemeral=True)
             return
         perm_check.clear(interaction.guild_id, _clone_id_of(interaction), "welcome_post")
         clone_id = _clone_id_of(interaction)
-        await db.set_welcome_config(interaction.guild_id, clone_id=clone_id, enabled=True, channel_id=channel.id)
-        await refresh_posted_wizard(self.bot, interaction.guild_id, clone_id)
+        try:
+            await db.set_welcome_config(interaction.guild_id, clone_id=clone_id, enabled=True, channel_id=channel.id)
+        except Exception:
+            logger.exception("[welcome] /welcome enable couldn't save for guild %s", interaction.guild_id)
+            await interaction.followup.send("⚠️ I couldn't save that just now. Try again in a moment.", ephemeral=True)
+            return
+        try:
+            await refresh_posted_wizard(self.bot, interaction.guild_id, clone_id)   # a stale old panel must never fail the enable itself
+        except Exception:
+            logger.warning("[welcome] enable: refreshing the old control panel failed for guild %s", interaction.guild_id, exc_info=True)
         confirm = f"✅ Welcome cards enabled in {channel.mention}."
         # Post the persistent Components V2 control panel (status, channel,
         # delivery, message, card look, toggles) where the command was run.

@@ -947,14 +947,22 @@ class LevelingCog(GuildOnlyCog):
     async def leaderboard(self, interaction: discord.Interaction):
         await interaction.response.defer()
         clone_id = _clone_id_of(interaction)
-        view = await build_leaderboard_view(
-            interaction.client, interaction.guild, clone_id,
-            mode="local", page=0, stats_for_user_id=interaction.user.id,
-        )
-        if view is None:
-            await interaction.followup.send("No XP earned yet.", ephemeral=True)
-            return
-        await interaction.followup.send(view=view)
+        try:
+            view = await build_leaderboard_view(
+                interaction.client, interaction.guild, clone_id,
+                mode="local", page=0, stats_for_user_id=interaction.user.id,
+            )
+            if view is None:
+                await interaction.followup.send("No XP earned yet.", ephemeral=True)
+                return
+            await interaction.followup.send(view=view)
+        except Exception:
+            # Logged with the traceback so the cause is visible; the member gets a message instead of a hanging "thinking..." state.
+            logger.exception("[leaderboard] /leaderboard failed in guild %s", getattr(interaction, "guild_id", None))
+            try:
+                await interaction.followup.send("⚠️ I couldn't load the leaderboard just now. Try again in a moment.", ephemeral=True)
+            except discord.HTTPException:
+                pass
 
     @tasks.loop(minutes=30)
     async def _leaderboard_autopost_loop(self):
