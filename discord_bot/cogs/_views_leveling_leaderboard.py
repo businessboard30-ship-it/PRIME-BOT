@@ -842,16 +842,8 @@ def level_up_view(ping_view=None) -> "discord.ui.View":
     """The level-up message's view: the existing "Pings off" view (when there is one) plus a "Global Leaderboard" link button.
     The link is added to that same view, never replaces it."""
     view = ping_view if ping_view is not None else discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(label="Global Leaderboard", emoji="🏆", style=discord.ButtonStyle.link, url=global_leaderboard_url()))
+    view.add_item(discord.ui.Button(label="Global XP Leaderboard", emoji="🏆", style=discord.ButtonStyle.link, url=global_leaderboard_url()))
     return view
-
-
-def with_leaderboard_link(text: str) -> str:
-    """The caption plus a clickable "Global Leaderboard" line (masked link, so no big preview). Left unchanged if it would not fit
-    in a Discord message."""
-    line = f"🏆 [Global Leaderboard]({global_leaderboard_url()})"
-    out = f"{text}\n{line}"
-    return out if len(out) <= 2000 else text
 
 
 class ClanPickSelect(discord.ui.Select):
