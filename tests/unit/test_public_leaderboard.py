@@ -193,8 +193,6 @@ def test_only_get_and_post_and_routed():
 def test_endpoint_takes_no_user_id(board):
     import inspect
     assert "user_id" not in inspect.getsource(pl.build) and "uid" not in inspect.getsource(pl.build)
-    _wire()
-    ACCEPTED.add(("6", config.LEADERBOARD_TERMS_VERSION))
+    _, b = get()                                       # wires the fake db and marks users 6 and 111 as accepted
     _, a = asyncio.run(pl.build("GET", {"page": ["0"], "user_id": ["333"], "uid": ["6"]}, {"Authorization": "Bearer sid"}))
-    _, b = get()
     assert a == b
