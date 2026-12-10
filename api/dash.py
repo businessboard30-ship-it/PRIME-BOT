@@ -39,7 +39,8 @@ Routes (all on /api/dash):
   GET  ?action=moderation&guild_id=&user_id=&kind=&before= -> cases from moderation_logs (+ that user's warns and count)
   POST {action: warn_remove, guild_id, user_id, warn_id} -> removes ONE warn (needs Timeout Members like /unwarn; audited; logged as an unwarn case). "Clear all" stays on Discord (/unwarn)
   GET  ?action=analytics&guild_id[&days=7|30|90] -> joins/leaves per day, active members, top XP members and inviters; read-only, no schema change (30 reads/min)
-  GET  ?action=giveaways&guild_id=&status=&before= -> giveaways for this server (prize, status, entrant count, winners); read-only
+  GET  ?action=giveaways&guild_id=&status=&before= -> giveaways for this server (prize, status, entrant count, winners)
+  POST {action: giveaway_start, guild_id, channel_id, prize, duration, winners} -> posts the giveaway message (same embed and Enter button as /giveaway start) and saves it; ends, rerolls stay in Discord
   GET  ?action=welcome_preview&guild_id&theme&shape&use_template&bg&accent -> rendered welcome card (data URL)
   GET  ?action=friends_list -> friends, incoming/outgoing requests, blocked, my servers, unread, settings (Part D; session user only)
   GET  ?action=friends_search&guild_id&query -> people in ONE of my servers who use the web and allow requests (max 10)
@@ -1709,6 +1710,39 @@ async def _route(method: str, query: dict, headers, body: dict):
         msgs, truncated = await _ticket_messages(int(row["channel_id"]))
         raise _Reply(200, {"ok": True, "ticket": S.ticket_row_view(row), "messages": msgs, "truncated": truncated,
                            "gone": msgs is None})
+
+    if method == "POST" and action == "giveaway_start":
+        gid = await _authorised_guild(sess, body.get("guild_id"))
+        _owner_rate(sess, "giveaway_start", 10, 60)
+        meta = await _meta(gid)
+        chans, _roles = _id_sets(meta)
+        clean, err = S.validate_giveaway_start(body, chans["text"])
+        if err:
+            _fail(422, err)
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+        from modules.giveaway_embed import giveaway_embed
+        host_name = str(sess["user"].get("username") or "Dashboard")[:32]
+        ends_at = datetime.now(timezone.utc) + timedelta(seconds=clean["seconds"])
+        embed = giveaway_embed(clean["prize"], clean["winners"], ends_at, SimpleNamespace(display_name=host_name), 0)
+        msg = await _post_to_channel(meta, clean["channel_id"], json_body={
+            "embeds": [embed.to_dict()],
+            "components": [{"type": 1, "components": [{"type": 2, "style": 3, "label": "Enter", "emoji": {"name": "\U0001F389"},
+                                                        "custom_id": "giveaway:enter"}]}],
+            "allowed_mentions": {"parse": []}})
+        try:
+            await db.create_giveaway(gid, clean["channel_id"], int(msg["id"]), int(sess["user"]["id"]), clean["prize"],
+                                     clean["winners"], ends_at, clone_id=_cid())
+        except Exception:
+            logger.exception("dashboard giveaway_start: saving failed, removing the posted message")
+            try:
+                await _bot_request("DELETE", f"/channels/{clean['channel_id']}/messages/{int(msg['id'])}")
+            except Exception:
+                logger.exception("dashboard giveaway_start: couldn't remove the orphan message")
+            _fail(502, "Couldn't save the giveaway, so I removed the message. Try again.")
+        await _schedule_audit(sess, gid, "Giveaway started", f"{_channel_name(meta, clean['channel_id'])}: {clean['prize'][:80]}")
+        logger.info("dashboard giveaway_start guild=%s user=%s message=%s", gid, sess["user"]["id"], msg["id"])
+        raise _Reply(200, {"ok": True, "message": f"Giveaway started in {_channel_name(meta, clean['channel_id'])}."})
 
     if method == "POST" and action == "bot_action":
         gid = await _authorised_guild(sess, body.get("guild_id"))

@@ -968,15 +968,32 @@
             g.winner_ids.length ? h("p", { text: "Winners: " + g.winner_ids.join(", ") }) : null)));
           last = g.id;
         });
-        if (!list.children.length) list.appendChild(h("p", { class: "muted", text: "No giveaways yet. Start one in Discord with /giveaway start." }));
+        if (!list.children.length) list.appendChild(h("p", { class: "muted", text: "No giveaways yet. Start one above, or in Discord with /giveaway start." }));
         moreBtn.hidden = !r.more;
       }).catch(function (e) { toast(e.message, "bad"); });
     }
     filter.addEventListener("change", function () { load(true); });
     moreBtn.addEventListener("click", function () { load(false); });
+    var gwChan = h("select", { "aria-label": "Channel" }, [h("option", { value: "", text: "Pick a channel" })].concat(S.meta.channels.text.map(function (c) { return h("option", { value: c.id, text: "# " + c.name }); })));
+    var gwPrize = h("input", { type: "text", maxlength: "200", placeholder: "What is being given away", "aria-label": "Prize" });
+    var gwTime = h("input", { type: "text", maxlength: "20", placeholder: "30m, 2h, 1d12h", value: "1h", "aria-label": "Duration" });
+    var gwWin = h("input", { type: "number", min: "1", max: "20", value: "1", "aria-label": "Winners" });
+    var gwBtn = h("button", { class: "btn sm primary", text: "Start giveaway" });
+    gwBtn.addEventListener("click", function () {
+      gwBtn.classList.add("busy"); gwBtn.disabled = true;
+      api("giveaway_start", {}, { guild_id: gid, channel_id: gwChan.value, prize: gwPrize.value, duration: gwTime.value, winners: gwWin.value })
+        .then(function (r) { toast(r.message || "Giveaway started", "ok"); gwPrize.value = ""; load(true); })
+        .catch(function (e) { toast(e.message, "bad"); }).then(function () { gwBtn.classList.remove("busy"); gwBtn.disabled = false; });
+    });
     add(main, [h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: "Community" }), h("h1", { text: "Giveaways" }),
-      h("p", { class: "muted", text: "Giveaways run by the bot in this server, newest first. Read-only: start, end and reroll them with /giveaway in Discord." })),
+      h("p", { class: "muted", text: "Start a giveaway here, or with /giveaway start in Discord. They end by themselves; ending early and rerolling stay in Discord. Newest first below." })),
       h("a", { class: "btn sm ghost", href: gpath(gid), text: "Overview" })),
+      h("div", { class: "card fields rv" }, h("h2", { text: "Start a giveaway" }),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Channel" }), h("p", { class: "help", text: "I need to be able to see and post here." })), gwChan),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Prize" })), gwPrize),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Duration" }), h("p", { class: "help", text: "Up to 30 days. Examples: 30m, 2h, 1d12h." })), gwTime),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Winners" }), h("p", { class: "help", text: "1 to 20." })), gwWin),
+        h("div", { class: "action" }, h("div", { class: "grow" }), gwBtn)),
       h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, filter), list, moreBtn)]);
     load(true);
   }

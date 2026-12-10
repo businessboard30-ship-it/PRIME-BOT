@@ -1110,6 +1110,31 @@ GIVEAWAY_STATUSES = ("active", "ended")
 GIVEAWAY_PRIZE_MAX = 200
 
 
+def validate_giveaway_start(body: dict, text_channel_ids) -> Tuple[Optional[dict], Optional[str]]:
+    """The dashboard's Start form -> ({channel_id, prize, winners, seconds}, None) or (None, reason a person can act on)."""
+    from modules import giveaway_rules as gr
+    cid = str((body or {}).get("channel_id") or "")
+    if not cid.isdigit() or cid not in set(text_channel_ids):
+        return None, "Pick a text channel from this server."
+    prize = _clean_text((body or {}).get("prize"), gr.PRIZE_MAX).strip()
+    if not prize:
+        return None, "Say what is being given away."
+    try:
+        winners = int(str((body or {}).get("winners") or 1))
+    except ValueError:
+        return None, f"Winners must be a number from {gr.WINNERS_MIN} to {gr.WINNERS_MAX}."
+    if not gr.WINNERS_MIN <= winners <= gr.WINNERS_MAX:
+        return None, f"Winners must be a number from {gr.WINNERS_MIN} to {gr.WINNERS_MAX}."
+    seconds = gr.parse_duration(str((body or {}).get("duration") or ""))
+    if seconds is None:
+        return None, "Couldn't read that duration. Try 30m, 2h or 1d12h."
+    if seconds < gr.MIN_SECONDS:
+        return None, f"A giveaway must last at least {gr.MIN_SECONDS} seconds."
+    if seconds > gr.DASH_MAX_SECONDS:
+        return None, "The dashboard starts giveaways of up to 30 days. Use /giveaway start in Discord for longer ones."
+    return {"channel_id": int(cid), "prize": prize, "winners": winners, "seconds": seconds}, None
+
+
 def giveaway_view(row: dict) -> dict:
     """One giveaway for the web page. Snowflakes are strings; entrant ids are never sent, only a count."""
     iso = lambda d: d.isoformat() if hasattr(d, "isoformat") else None
