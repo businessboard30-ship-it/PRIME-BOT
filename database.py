@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "159"
+SCHEMA_VERSION = "160"
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -180,6 +180,7 @@ SCHEMA_VERSION = "159"
 # "136" -> "137" adds 088-092 card economy rework (card_catalog columns, card_offers, card_copies, card_purchases, card_stock_events, card_coin_ledger, user_boost_items, card_boost_log, card_trades, card_trade_items, card_coin_transfers, card_game_state, card_game_log, card_profiles, card_achievements). ADD COLUMN / CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "135" -> "136" adds 087_honeypot_safety.sql (discord_honeypot_config.dm_offender BOOLEAN DEFAULT TRUE + hide_from_members BOOLEAN DEFAULT FALSE). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "134" -> "135" adds 086_verification_dm.sql (discord_verification_config.dm_verify BOOLEAN DEFAULT FALSE: verify by DM). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
+# "159" -> "160" adds 107_leaderboard_terms.sql (leaderboard_terms_acceptances: which Terms version each signed-in user accepted before viewing the website leaderboard). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "158" -> "159" adds 106_owner_payments.sql (bot_payment_accounts, bot_function_prices, bot_sales: built-bot owners collect from their own buyers). CREATE TABLE / INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "157" -> "158" adds 105_build_bot_nudge.sql (build_bot_nudge: one Build Bot reminder per server). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "133" -> "134" adds 085_anime_feed_nudge.sql (anime_feed_nudge: one setup reminder per server). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -4440,6 +4441,15 @@ class Database:
         """)
 
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS leaderboard_terms_acceptances (
+                user_id TEXT NOT NULL,
+                terms_version TEXT NOT NULL,
+                accepted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (user_id, terms_version)
+            )
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS dash_dropbox_messages (
                 id BIGSERIAL PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -6093,6 +6103,11 @@ class Database:
         anime_nudge_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "085_anime_feed_nudge.sql"
         if anime_nudge_migration.exists():
             await conn.execute(anime_nudge_migration.read_text())
+
+        # Website leaderboard Terms acceptance (user + Terms version). Additive/idempotent.
+        leaderboard_terms_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "107_leaderboard_terms.sql"
+        if leaderboard_terms_migration.exists():
+            await conn.execute(leaderboard_terms_migration.read_text())
 
         # Owner payments (built bots collect from their own buyers). Additive/idempotent.
         owner_payments_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "106_owner_payments.sql"
@@ -16818,6 +16833,24 @@ class Database:
                 return None
             payload = row["payload"]
             return json.loads(payload) if isinstance(payload, str) else payload
+
+    async def has_accepted_leaderboard_terms(self, user_id, version: str) -> bool:
+        """True only if THIS user accepted exactly THIS Terms version (a newer version has no row, so they are asked again)."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "SELECT 1 FROM leaderboard_terms_acceptances WHERE user_id = $1 AND terms_version = $2",
+                str(user_id), str(version))
+            return row is not None
+
+    async def record_leaderboard_terms_acceptance(self, user_id, version: str) -> None:
+        """Idempotent: accepting the same version twice keeps the first timestamp."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO leaderboard_terms_acceptances (user_id, terms_version) VALUES ($1, $2) "
+                "ON CONFLICT (user_id, terms_version) DO NOTHING",
+                str(user_id), str(version))
 
     async def delete_login_session(self, session_id: str) -> bool:
         """Real sign-out: drops the session row so the session id this
