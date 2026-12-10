@@ -20,7 +20,8 @@ import config
 logger = logging.getLogger(__name__)
 
 INSTANCE_ID = secrets.token_hex(4)          # one per process; logged by on_ready so logs and the DM line up
-WINDOW_SECONDS = 12 * 60                    # the heartbeat runs every 5 minutes, so a live copy is always seen inside this
+WINDOW_SECONDS = 7 * 60                     # heartbeat is every 5 min: a live copy is always inside this, while the copy that a redeploy just
+                                            # replaced (its last beat is 5-10 min old by the new copy's first heartbeat) falls outside it
 ALERT_EVERY_SECONDS = 6 * 60 * 60
 
 
@@ -52,27 +53,36 @@ def _age(started) -> str:
 def build_message(key: int, instances: list) -> str:
     label = "The main bot" if key == 0 else f"Clone #{key}"
     lines = [f"⚠️ **{label} is running {len(instances)} times.**",
-             "These copies were all live in the last 12 minutes, logged in with the same token, so every event is handled twice:", ""]
+             "These copies were all live in the last 7 minutes, logged in with the same token, so every event is handled twice:", ""]
     for i in instances:
         where = " · ".join(x for x in (f"service `{i['service']}`" if i.get("service") else "", f"host `{i['host']}`" if i.get("host") else "",
                                        f"pid {i.get('pid')}", f"up {_age(i.get('started_at'))}", f"instance `{i['instance_id']}`") if x)
         lines.append(f"• {where}")
     lines.append("")
-    if key:
-        lines.append(f"Most likely it runs in the clone manager AND as its own service. Stop one, or add `{key}` to "
-                     "`CLONE_MANAGER_EXCLUDE_IDS` on the manager service.")
+    services = {i.get("service") or "" for i in instances}
+    hosts = {i.get("host") or "" for i in instances}
+    if len(services) == 1 and len(hosts) > 1:
+        name = next(iter(services))
+        lines.append(f"Both copies are in the SAME service{f' (`{name}`)' if name else ''} on different replicas, so Railway is running it with more than "
+                     "one replica. Open that service → Settings → Deploy → set Replicas to **1** (also check there isn't a second, still-active deployment).")
+    elif key:
+        lines.append(f"The copies are in different services. If one of them is the clone manager, add `{key}` to `CLONE_MANAGER_EXCLUDE_IDS` there; "
+                     "otherwise stop the extra service.")
     else:
         lines.append("Stop the extra copy, or scale the service to 1 replica.")
     lines.append("I'll remind you at most every 6 hours while it keeps happening.")
     return "\n".join(lines)[:1990]
 
 
-async def check(bot, db) -> bool:
-    """Record this process; DM the owners if another live copy of the same bot exists. True if an alert was sent."""
+async def check(bot, db, alert: bool = True) -> bool:
+    """Record this process; with alert=True, DM the owners if another live copy of the same bot exists. True if an alert was sent.
+    The login-time call only records (alert=False): right after a redeploy the copy being replaced is still within the window."""
     try:
         key = clone_key(bot)
         info = host_info()
         await db.upsert_bot_instance(key, INSTANCE_ID, info["service"], info["host"], info["pid"])
+        if not alert:
+            return False
         live = await db.live_bot_instances(key, WINDOW_SECONDS)
         if len({i["instance_id"] for i in live}) < 2:
             return False

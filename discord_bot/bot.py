@@ -672,7 +672,7 @@ class AnimeBotDiscord(commands.Bot):
         instance_id = duplicate_instance.INSTANCE_ID
         logger.info(f"Logged in as {self.user} (id={self.user.id}) — {label} — instance={instance_id} pid={os.getpid()}")
         logger.info(f"In {len(self.guilds)} guild(s)")
-        await duplicate_instance.check(self, db)     # tells the owner if this bot is already running somewhere else
+        await duplicate_instance.check(self, db, alert=False)     # just records this copy; the heartbeat does the alerting (no false alarm on a redeploy)
         # One bulk query warms the automod cache for every guild, instead of one slow pool connect per guild on its first
         # message. Background task: never delays startup.
         if getattr(self, "_automod_prewarm_task", None) is None:

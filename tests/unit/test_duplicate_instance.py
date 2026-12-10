@@ -67,7 +67,7 @@ def test_a_second_live_copy_dms_the_owner_with_where_each_runs():
     assert run(di.check(bot, db)) is True
     (msg,) = bot.user.sent
     assert "Clone #12 is running 2 times" in msg and "clone-service" in msg and "ffff0000" in msg and di.INSTANCE_ID in msg
-    assert "CLONE_MANAGER_EXCLUDE_IDS" in msg and "`12`" in msg and len(msg) <= 2000
+    assert "CLONE_MANAGER_EXCLUDE_IDS" in msg and "`12`" in msg and len(msg) <= 2000   # different services: manager advice
 
 
 def test_the_alert_is_rate_limited_across_copies():
@@ -103,7 +103,21 @@ def test_the_owner_is_the_dashboard_owner_set():
 
 def test_wired_into_login_and_the_heartbeat_and_schema():
     src = Path("discord_bot/bot.py").read_text(encoding="utf-8")
-    assert src.count("duplicate_instance.check(self, db)") == 2 and "instance_id = duplicate_instance.INSTANCE_ID" in src
+    assert src.count("duplicate_instance.check(self, db") == 2 and "check(self, db, alert=False)" in src and "instance_id = duplicate_instance.INSTANCE_ID" in src
     sql = Path("database/migrations/108_bot_instances.sql").read_text(encoding="utf-8")
     assert "CREATE TABLE IF NOT EXISTS bot_instances" in sql and "CREATE TABLE IF NOT EXISTS bot_instance_alerts" in sql
     assert "DROP" not in sql.upper() and "DELETE" not in sql.upper()
+
+
+def test_same_service_on_two_replicas_gets_replica_advice_not_manager_advice(monkeypatch):
+    a = dict(OTHER, instance_id="a1", service="honey pot bot", host="host-1")
+    db, bot = DB([a]), Bot(13)
+    monkeypatch.setattr(di, "host_info", lambda: {"service": "honey pot bot", "host": "host-2", "pid": 1})
+    run(di.check(bot, db))
+    msg = bot.user.sent[0]
+    assert "SAME service" in msg and "Replicas to **1**" in msg and "CLONE_MANAGER_EXCLUDE_IDS" not in msg
+
+
+def test_login_time_call_only_records_so_a_redeploy_never_alerts():
+    db, bot = DB([OTHER]), Bot(12)
+    assert run(di.check(bot, db, alert=False)) is False and bot.user.sent == [] and db.claims == 0 and db.upserts == [(12, di.INSTANCE_ID)]
