@@ -1,3 +1,4 @@
+from pathlib import Path
 """Join DM > More features > Bot profile wizard (change name / avatar / banner / bio, Premium)."""
 import asyncio
 import io
@@ -182,8 +183,9 @@ class _Inter:
 
 def test_free_mode_writes_straight_away_for_everyone(monkeypatch):
     bp._drafts.clear()
-    assert bp.PREMIUM_GATE is False                    # the editor is free for now
-    assert run(bp._save_or_pitch(_Inter(), 5, None, {"nick": "Aria"})) is True
+    assert bp.PREMIUM_GATE is False                    # the editor is free for now, except rename and banner (PREMIUM_FIELDS)
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"bio": "Hi"})) is True
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"avatar": "data:image/png;base64,AAA"})) is True
     assert bp.get_draft(5, 42) == {}
     ids = _ids(bp.build_profile_view(None, 5, None, owner=False, premium=False))
     assert not any(i.startswith("botprof_apply") for i in ids)
@@ -273,3 +275,41 @@ def test_view_shows_apply_button_only_with_a_draft_and_name_button_is_clear():
     waiting = _ids(bp.build_profile_view(None, 5, None, owner=False, draft={"nick": "x"}, premium=False))
     assert "botprof_apply:5:-" not in plain and "botprof_apply:5:-" in waiting
     assert bp._RenameButton.label == "Change name"
+
+
+def test_rename_and_banner_are_premium_even_while_the_editor_is_free(monkeypatch):
+    assert bp.PREMIUM_GATE is False and bp.PREMIUM_FIELDS == {"nick", "banner"}
+    assert bp.needs_premium({"nick": "A"}) and bp.needs_premium({"banner": "x"}) and bp.needs_premium({"bio": "x", "nick": None})
+    assert not bp.needs_premium({"bio": "x"}) and not bp.needs_premium({"avatar": "x"}) and not bp.needs_premium({"ai_name": "x"})
+    bp._drafts.clear()
+    pitched, written = [], []
+
+    async def no(guild_id, clone_id):
+        return False
+
+    async def fake_pitch(inter, guild_id, clone_id):
+        pitched.append(guild_id)
+
+    async def fake_refresh(*a, **kw):
+        pass
+    monkeypatch.setattr(bp, "is_premium", no)
+    monkeypatch.setattr(bp, "_pitch", fake_pitch)
+    monkeypatch.setattr(bp, "_refresh", fake_refresh)
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"nick": "Aria"})) is False
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"banner": "data:image/png;base64,AAA"})) is False
+    assert pitched == [5, 5] and bp.get_draft(5, 42) == {"nick": "Aria", "banner": "data:image/png;base64,AAA"}
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"bio": "Hi"})) is True          # about me stays free
+
+
+def test_premium_server_can_rename_and_set_a_banner(monkeypatch):
+    async def yes(guild_id, clone_id):
+        return True
+    monkeypatch.setattr(bp, "is_premium", yes)
+    bp._drafts.clear()
+    assert run(bp._save_or_pitch(_Inter(), 5, None, {"nick": "Aria"})) is True and run(bp._save_or_pitch(_Inter(), 5, None, {"banner": "x"})) is True
+    assert bp.get_draft(5, 42) == {}
+
+
+def test_apply_button_will_not_write_a_rename_without_premium():
+    src = Path("discord_bot/cogs/_views_bot_profile.py").read_text(encoding="utf-8")
+    assert "if needs_premium(fields) and not await is_premium(" in src                # a stale Apply button can't bypass the lock
