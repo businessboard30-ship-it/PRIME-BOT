@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Global XP Leaderboard — PRIME BOT × WELCOME BOT</title>
+<meta name="description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.">
+<meta name="robots" content="index,follow">
+<meta name="color-scheme" content="light"><meta name="theme-color" content="#ffffff">
+<link rel="canonical" href="https://prime-bot-site.pages.dev/leaderboard/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="PRIME BOT × WELCOME BOT">
+<meta property="og:title" content="Global XP Leaderboard — PRIME BOT × WELCOME BOT"><meta property="og:description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.">
+<meta property="og:url" content="https://prime-bot-site.pages.dev/leaderboard/"><meta property="og:image" content="https://prime-bot-site.pages.dev/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="PRIME BOT × WELCOME BOT: black and white HUD artwork with rotating hex rings">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Global XP Leaderboard — PRIME BOT × WELCOME BOT">
+<meta name="twitter:description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed."><meta name="twitter:image" content="https://prime-bot-site.pages.dev/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
+<link rel="stylesheet" href="/assets/site.css?v=20261205">
+<script src="/assets/boot.js?v=20261205"></script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://prime-bot-site.pages.dev/"},{"@type":"ListItem","position":2,"name":"Global XP Leaderboard","item":"https://prime-bot-site.pages.dev/leaderboard/"}]}</script>
+</head><body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><div class="wrap hdr-in">
+<a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9"/><polygon points="16,8 23,12 23,20 16,24 9,20 9,12" opacity=".6"/><circle cx="16" cy="16" r="2.6" fill="currentColor"/></svg><span class="full">PRIME BOT × WELCOME BOT</span><span class="short">PRIME · WELCOME</span></a>
+<button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav">MENU</button>
+<nav class="nav" id="nav" aria-label="Main"><a href="/">Home</a><a href="/features/">Features</a><a href="/games/">Games</a><a href="/music/">Music</a><a href="/leaderboard/" aria-current="page">Leaderboard</a><a href="/pricing/">Pricing</a><a href="/premium/">Premium</a><a href="/build-your-own-bot/">Build Bot</a><a href="/commands/">Commands</a><a href="/docs/">Docs</a><a href="https://prime-bot-dash.pages.dev/" data-dash rel="noopener">Dashboard</a><a href="/support/">Support</a></nav>
+<a class="btn sm primary hdr-cta" href="/#invite">Add to Discord</a>
+</div></header>
+<main id="main">
+<section class="page-hero lb-hero"><div class="wrap">
+<p class="eyebrow">PRIME BOT community</p>
+<h1 class="crack">Global XP Leaderboard</h1>
+<p class="lead">The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.</p>
+<p class="lb-total" id="lb-total" aria-live="polite"></p>
+<div class="lb-podium" id="lb-podium" role="list" aria-label="Top three players"></div>
+</div></section>
+<section id="rankings" class="lb-rankings"><div class="wrap">
+<div class="lb-head"><h2>Rankings</h2><p class="legal mb0" id="lb-page-note"></p></div>
+<div id="lb-state" class="lb-state" role="status" aria-live="polite"><p class="note">Loading the leaderboard…</p></div>
+<ol class="lb-list" id="lb-list" aria-label="Player rankings"></ol>
+<nav class="lb-pager" id="lb-pager" aria-label="Leaderboard pages" hidden>
+<button class="btn sm" type="button" id="lb-prev">← Previous</button>
+<span class="lb-page" id="lb-page" aria-live="polite"></span>
+<button class="btn sm" type="button" id="lb-next">Next →</button>
+</nav>
+<noscript><p class="note">The leaderboard needs JavaScript to load. In Discord, use <code>/leaderboard</code> instead.</p></noscript>
+<div class="note reveal mt"><strong>Privacy:</strong> a player appears by name and picture only if they have signed in to the web dashboard and have not hidden themselves. Everyone else is shown as “Hidden player”, with no picture. You can change your own setting any time in the dashboard.</div>
+<div class="btn-row reveal center mt"><a class="btn primary" href="https://prime-bot-dash.pages.dev/" data-dash data-dash-hash="#/me/leaderboard" rel="noopener">See my rank &amp; privacy</a><a class="btn" href="/#invite">Add to Discord</a></div>
+</div></section>
+</main>
+<footer class="site-footer"><div class="wrap">
+<div class="f-grid">
+<div><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="16,2 28,9 28,23 16,30 4,23 4,9"/><polygon points="16,8 23,12 23,20 16,24 9,20 9,12" opacity=".6"/><circle cx="16" cy="16" r="2.6" fill="currentColor"/></svg><span>PRIME BOT × WELCOME BOT</span></a>
+<p class="legal mt">A Discord bot for server setup, protection and community. Free to add and use; paid features are optional.</p>
+<p class="legal">Operated by <strong>Maxwell Dumenya</strong>, independent developer.<br>Contact: <a href="mailto:maxwelldumenya5@outlook.com">maxwelldumenya5@outlook.com</a></p></div>
+<div><p class="fh">Product</p><ul><li><a href="/features/">Features</a><a href="/games/">Games</a><a href="/music/">Music</a></li><li><a href="/leaderboard/">Leaderboard</a></li><li><a href="/dashboard/">Web dashboard</a></li><li><a href="/pricing/">Pricing</a></li><li><a href="/premium/">Premium</a></li><li><a href="/commands/">Commands</a></li><li><a href="/docs/">Docs &amp; FAQ</a></li><li><a href="https://prime-bot-dash.pages.dev/" data-dash rel="noopener">Dashboard</a></li><li><a href="/status/">Status</a></li></ul></div>
+<div><p class="fh">Company</p><ul><li><a href="/about/">About</a></li><li><a href="/support/">Support</a></li><li><a data-support href="https://discord.gg/DYfajXrP9B">Discord server</a></li><li><a href="/terms/">Terms of Service</a></li><li><a href="/privacy/">Privacy Policy</a></li><li><a href="/refund/">Refund Policy</a></li><li><a href="/data-deletion/">Data Deletion</a></li></ul></div>
+</div>
+<div class="f-bottom">
+<span>Payments for paid features are processed by Gumroad (global) and Paystack (local checkout).</span>
+<span>PRIME BOT × WELCOME BOT is not affiliated with or endorsed by Discord Inc. “Discord” is a trademark of Discord Inc.</span>
+<span>© 2026 Maxwell Dumenya. All rights reserved.</span>
+</div></div></footer>
+<script src="/assets/config.js?v=20261205"></script><script src="/assets/leaderboard.js?v=20261210" defer></script><script src="/assets/site.js?v=20261205" defer></script><script src="/assets/theme.js?v=20261205" defer></script>
+</body></html>

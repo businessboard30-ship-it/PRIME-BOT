@@ -163,6 +163,7 @@ ROUTES = {
     "/api/gumroad_webhook": "api.gumroad_webhook",
     "/api/topgg_webhook": "api.topgg_webhook",
     "/api/public_stats": "api.public_stats",
+    "/api/public_leaderboard": "api.public_leaderboard",
     "/api/public_bot_directory": "api.public_bot_directory",
     "/api/public_bot_reviews": "api.public_bot_reviews",
     "/api/editorial": "api.editorial",
