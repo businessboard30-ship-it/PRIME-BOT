@@ -34,8 +34,11 @@ def board(mem, monkeypatch):
     async def vis_set(uid, v):
         st["visible"] = v
         st["last_set"] = (uid, v)
+    async def accepted(uids, version):
+        return {str(u) for u in uids if str(u) in st["accepted"]}
+    st["accepted"] = {"111", "6"}                       # who accepted the current Terms (Ann and the viewer by default)
     for n, f in (("get_global_xp_leaderboard_page", page), ("board_profiles", profiles), ("get_global_xp_rank", my_rank),
-                 ("board_visible_get", vis_get), ("board_visible_set", vis_set)):
+                 ("board_visible_get", vis_get), ("board_visible_set", vis_set), ("accepted_leaderboard_terms_users", accepted)):
         monkeypatch.setattr(fake, n, f, raising=False)
     from modules import admin_controls
 
@@ -135,3 +138,17 @@ def test_actions_unique_and_front_end_safe():
     js = Path("dashboard/assets/dash.js").read_text()
     assert ".innerHTML" not in js and "innerHTML =" not in js and 'api("member_leaderboard"' in js
     assert "member_leaderboard" in Path(dash.__file__).read_text()
+
+
+def test_players_who_have_not_accepted_the_terms_show_as_hidden_here_too(board):
+    board["accepted"].discard("111")
+    _, p, _ = call("GET", {"action": "member_leaderboard"})
+    e = p["entries"][0]
+    assert e["hidden"] is True and e["name"] == "Hidden player" and e["avatar"] is None and "Ann" not in str(p)
+
+
+def test_the_viewer_always_sees_their_own_row_even_without_accepting(board):
+    board["accepted"].clear()
+    _, p, _ = call("GET", {"action": "member_leaderboard"})
+    me = [e for e in p["entries"] if e["you"]]
+    assert me and me[0]["name"] == "Me" and all(e["hidden"] for e in p["entries"] if not e["you"])

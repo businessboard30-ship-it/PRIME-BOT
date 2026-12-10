@@ -68,8 +68,15 @@ def test_checkout_uses_session_user_and_server_price_not_client_values(cdb, made
 
 
 def test_checkout_rejects_unknown_products(cdb):
-    for bad in ("premium", "", None, "../x", "dev_lifetime"):
+    for bad in ("", None, "../x", "nope", "dev_lifetime_x"):
         assert call("POST", {}, body={"action": "checkout_user", "product": bad})[0] == 422
+    assert not cdb.settings
+
+
+def test_server_purchases_need_a_server_the_member_is_associated_with(cdb):
+    # "premium" is a Discord-bot purchase now (#796): a valid product, but it needs one of the member's own servers.
+    assert call("POST", {}, body={"action": "checkout_user", "product": "premium"})[0] == 403
+    assert call("POST", {}, body={"action": "checkout_user", "product": "premium", "guild_id": "999"})[0] == 403
     assert not cdb.settings
 
 
