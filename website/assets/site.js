@@ -21,9 +21,12 @@ var vs=$("#vote");if(vs&&!C.DTHINGS_VOTE_URL&&!C.DTHINGS_URL&&!C.TOPGG_URL)vs.hi
 
 /* ---- mobile menu ---- */
 var mb=$(".menu-btn"),nav=$("#nav");
+var catalogue=nav&&$(".nav-catalogue",nav);
 if(mb&&nav){
   mb.addEventListener("click",function(){var o=nav.classList.toggle("open");mb.setAttribute("aria-expanded",o)});
   document.addEventListener("keydown",function(e){if(e.key==="Escape"&&nav.classList.contains("open")){nav.classList.remove("open");mb.setAttribute("aria-expanded","false");mb.focus()}});
+  nav.addEventListener("click",function(e){if(e.target.closest("a")){if(catalogue)catalogue.open=false;nav.classList.remove("open");mb.setAttribute("aria-expanded","false")}});
+  document.addEventListener("click",function(e){if(catalogue&&catalogue.open&&!catalogue.contains(e.target))catalogue.open=false});
 }
 
 /* ---- reveal observer ---- */
