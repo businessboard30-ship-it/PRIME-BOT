@@ -265,39 +265,92 @@ async def pay_view(db) -> list:
     return user_subs.pay_options(mode)
 
 
+
+
+# One-time products sold by the Discord bot. Prices and server scope are always
+# resolved on the server; the browser only sends a product key and selected server.
+def _discord_purchase_catalog():
+    import config as cfg
+    items = []
+    def add(key, label, price, description, scope=True):
+        try: price = float(price)
+        except (TypeError, ValueError): return
+        if price <= 0: return
+        items.append({"product": key, "label": label, "price_usd": price, "description": description, "server_required": scope})
+    add("welcome_card_pack", "Welcome Card Pack", getattr(cfg, "WELCOME_CARD_PACK_FEE_USD", None), "Unlock premium welcome-card themes.")
+    add("ultra_welcome_pack", "Ultra Welcome Pack", getattr(cfg, "ULTRA_PACK_FEE_USD", None), "Unlock custom welcome-card backgrounds.")
+    add("custom_role", "Custom Role", getattr(cfg, "CUSTOM_ROLE_FEE_USD", None), "Create a custom server role.")
+    add("music_pro", "Music Pro", getattr(cfg, "MUSIC_PRO_FEE_USD", None), "Unlock Music Pro for your server.")
+    add("premium", "Server Premium — Monthly", getattr(cfg, "PREMIUM_FEE_USD", None), "Premium features for one server.")
+    add("premium_yearly", "Server Premium — Yearly", getattr(cfg, "PREMIUM_YEARLY_FEE_USD", None), "One year of Server Premium.")
+    add("premium_lifetime", "Server Premium — Lifetime", getattr(cfg, "PREMIUM_LIFETIME_FEE_USD", None), "Lifetime Server Premium.")
+    add("premium_plus", "Server Premium Plus — Monthly", getattr(cfg, "PREMIUM_PLUS_FEE_USD", None), "Premium Plus for one server.")
+    add("premium_plus_yearly", "Server Premium Plus — Yearly", getattr(cfg, "PREMIUM_PLUS_YEARLY_FEE_USD", None), "One year of Server Premium Plus.")
+    add("xp_boost", "Personal XP Boost", getattr(cfg, "XP_BOOST_FEE_USD", None), "Boost your XP in the selected server.")
+    add("level_pass", "Level Pass", getattr(cfg, "LEVEL_PASS_FEE_USD", None), "Custom level-up card access plus an XP boost.")
+    for key, bundle in getattr(cfg, "XP_BOOST_BUNDLES", {}).items():
+        add(key, str(bundle.get("label") or key.replace("_", " ").title()), bundle.get("fee_usd"), "Stack multiple XP boost periods.")
+    for key, tier in getattr(cfg, "XP_SERVER_BOOST_TIERS", {}).items():
+        add(key, str(tier.get("label") or key.replace("_", " ").title()), tier.get("fee_usd"), "Boost XP for everyone in the selected server.")
+    return items
+
+
+async def _member_server_ids(uid, db):
+    # Only servers already associated with this signed-in member are selectable.
+    return {str(r["guild_id"]) for r in await db.member_servers(uid, all_bots=True)}
 async def member_plans(uid, q, db):
-    return {"plans": _plans_view(await db.entitlements_list(uid)), "pay": await pay_view(db)}
+    try:
+        servers = await db.member_servers(uid, all_bots=True)
+    except Exception:
+        logger.exception("member_plans: couldn't load selectable servers")
+        servers = []
+    return {"plans": _plans_view(await db.entitlements_list(uid)), "pay": await pay_view(db),
+            "purchases": _discord_purchase_catalog(),
+            "servers": [{"guild_id": str(r["guild_id"]), "name": str(r.get("guild_name") or "Server")[:100]} for r in servers]}
 
 
 async def checkout_user(uid, body, db):
-    """Start checkout for ONE plan for the SIGNED-IN user and return the gateway's OWN checkout URL
-    (Paystack or Gumroad); there is no /pay hop. The user id is the session's; the price is the server's.
-    Which gateways are allowed follows the bot's payment mode. Nothing is granted here: only the payment
-    webhook can grant."""
-    product = (body or {}).get("product")
-    if not user_subs.is_plan(product):
-        return {"_status": 422, "message": "Unknown plan."}
+    """Create a verified-gateway checkout for a personal plan or supported Discord-bot purchase.
+    The product, price, session user and server association are all resolved server-side."""
+    body = body or {}
+    product = body.get("product")
+    guild_id = body.get("guild_id")
+    plan = user_subs.PLANS.get(product)
+    catalog = {p["product"]: p for p in _discord_purchase_catalog()}
+    item = catalog.get(product)
+    if not plan and not item:
+        return {"_status": 422, "message": "That purchase isn't available in the dashboard."}
+    if item and item["server_required"]:
+        if not isinstance(guild_id, str) or guild_id not in await _member_server_ids(uid, db):
+            return {"_status": 403, "message": "Choose a server associated with your account first."}
+    else:
+        guild_id = None
     options = await pay_view(db)
     allowed = [o["provider"] for o in options]
-    provider = (body or {}).get("provider")
+    provider = body.get("provider")
     if provider in (None, ""):
         if len(allowed) != 1:
             return {"_status": 422, "message": "Choose Paystack or Gumroad to pay.", "extra": {"pay": options}}
         provider = allowed[0]
     elif provider not in allowed:
         return {"_status": 422, "message": "That payment method isn't available right now."}
-    from payments_manual import _create_user_plan_checkout
-    intent = {"payment_type": product, "user_id": uid, "guild_id": None, "clone_id": None,
-              "price_usd": user_subs.price_usd(product), "extra": {}}
+    price = user_subs.price_usd(product) if plan else item["price_usd"]
+    intent = {"payment_type": product, "user_id": uid, "guild_id": int(guild_id) if guild_id else None,
+              "clone_id": None, "price_usd": price, "extra": {}}
     try:
-        url = await _create_user_plan_checkout(intent, "GH" if provider == "paystack" else "XX")
+        if plan:
+            from payments_manual import _create_user_plan_checkout
+            url = await _create_user_plan_checkout(intent, "GH" if provider == "paystack" else "XX")
+        else:
+            from payments_manual import create_checkout_for_intent
+            url = await create_checkout_for_intent(intent, "GH" if provider == "paystack" else "XX")
     except Exception:
-        logger.exception("checkout_user: %s checkout crashed", provider)
+        logger.exception("checkout_user: %s checkout crashed for %s", provider, product)
         url = None
     if not url or not str(url).startswith("https://"):
         return {"_status": 502, "message": "Couldn't start checkout right now. Please try again shortly."}
     return {"checkout_url": url, "provider": provider, "pay": options, "product": product,
-            "price_usd": user_subs.price_usd(product), "period_days": user_subs.PLANS[product]["period_days"]}
+            "price_usd": price, "guild_id": guild_id}
 
 
 async def member_card(uid, q, db):
