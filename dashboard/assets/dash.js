@@ -113,9 +113,6 @@
     hdrRight.appendChild(h("a", { class: "btn sm ghost inboxbtn", href: "#/inbox", "aria-label": "Drop box, " + S.unread + " unread" }, "Drop box",
       S.unread ? h("span", { class: "badge-n", text: S.unread > 99 ? "99+" : String(S.unread) }) : null));
     hdrRight.appendChild(h("div", { class: "user" }, h("img", { src: S.user.avatar_url, alt: "" }), h("span", { text: S.user.username })));
-    hdrRight.appendChild(h("button", { class: "btn sm ghost", text: "Sign out", onclick: function () {
-      api("logout", {}, {}).catch(function () {}).then(function () { signedOut(); });
-    } }));
   }
   menuBtn.addEventListener("click", function () { document.body.classList.toggle("menu"); });
 
@@ -195,9 +192,13 @@
     app.textContent = ""; renderHeader();
     var nav = h("nav", { class: "nav", "aria-label": "Settings" });
     var search = h("input", { type: "text", class: "search", placeholder: "Search settings", "aria-label": "Search settings", autocomplete: "off" });
+    var signOut = h("button", { class: "btn sm ghost side-signout", text: "Sign out", onclick: function () {
+      signOut.disabled = true;
+      api("logout", {}, {}).catch(function () {}).then(function () { signedOut(); });
+    } });
     var side = h("aside", { class: "side", id: "side" },
       h("div", { class: "srvhead" }, avatar(S.guild.icon_url, S.guild.name), h("div", null, h("b", { text: S.guild.name }), S.clone && S.guild.bot_name ? h("small", { class: "muted", text: "via " + S.guild.bot_name }) : null, h("a", { href: "#/", text: "Switch server" }))),
-      search, nav);
+      search, nav, h("div", { class: "side-footer" }, h("div", { class: "side-account" }, avatar(S.user.avatar_url, S.user.username), h("span", { text: S.user.username })), signOut));
     function link(href, name, label, current, mod) {
       return h("a", { href: href, "aria-current": current ? "page" : null, "data-q": (label + " " + ((mod && mod.desc) || "")).toLowerCase() },
         icon(name), h("span", { text: label }), mod && statusOf(mod.id) ? h("i", { class: "dot " + statusOf(mod.id), title: statusOf(mod.id) === "on" ? "Enabled" : "Disabled" }) : null);
@@ -219,16 +220,22 @@
     S.schema.categories.forEach(function (cat) {
       var list = mods().filter(function (m) { return m.category === cat; });
       if (!list.length) return;
-      nav.appendChild(h("div", { class: "grp", text: cat }));
-      list.forEach(function (m) { nav.appendChild(link(gpath(gid, m.id), m.icon, m.title, m.id === modId, m)); });
+      var group = h("details", { class: "nav-group", open: list.some(function (m) { return m.id === modId; }) });
+      group.appendChild(h("summary", { class: "nav-category" }, h("span", { text: cat }), h("span", { class: "nav-chevron", "aria-hidden": "true" })));
+      var items = h("div", { class: "nav-group-items" });
+      list.forEach(function (m) { items.appendChild(link(gpath(gid, m.id), m.icon, m.title, m.id === modId, m)); });
+      group.appendChild(items);
+      nav.appendChild(group);
     });
     search.addEventListener("input", function () {
       var q = search.value.trim().toLowerCase();
       nav.querySelectorAll("a").forEach(function (a) { a.style.display = !q || a.getAttribute("data-q").indexOf(q) > -1 ? "" : "none"; });
-      nav.querySelectorAll(".grp").forEach(function (g) {
-        var n = g.nextElementSibling, any = false;
-        while (n && !n.classList.contains("grp")) { if (n.style.display !== "none") any = true; n = n.nextElementSibling; }
-        g.style.display = any ? "" : "none";
+      nav.querySelectorAll(".nav-group").forEach(function (group) {
+        var links = Array.prototype.slice.call(group.querySelectorAll("a"));
+        var any = links.some(function (a) { return a.style.display !== "none"; });
+        group.hidden = !any;
+        if (q && any) group.open = true;
+        if (!q && !links.some(function (a) { return a.getAttribute("aria-current") === "page"; })) group.open = false;
       });
     });
     var main = h("main", { id: "main", class: "main" });
