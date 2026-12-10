@@ -86,4 +86,17 @@ if(gameFilters.length&&gameCards.length){
     gameCards.forEach(function(card){var cats=(card.getAttribute("data-game-category")||"").split(/\s+/);card.hidden=filter!=="all"&&cats.indexOf(filter)===-1});
   })});
 }
+
+/* ---- visit counter: one count per browser tab session, shown in the footer. No cookies, no ids; hides itself if the API is down ---- */
+(function(){
+  var bottom=$(".f-bottom"),url=C.VISITS_API_URL;
+  if(!bottom||!url||!window.fetch)return;
+  var counted=false;try{counted=sessionStorage.getItem("primeVisitCounted")==="1"}catch(e){}
+  fetch(url,{method:counted?"GET":"POST",headers:{Accept:"application/json"},credentials:"omit"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+    if(!d||d.status!=="ok"||typeof d.count!=="number")return;
+    try{sessionStorage.setItem("primeVisitCounted","1")}catch(e){}
+    var el=document.createElement("span");el.className="visit-count";el.textContent=d.count.toLocaleString("en-US")+" site visits";
+    bottom.appendChild(el);
+  }).catch(function(){});
+})();
 })();
