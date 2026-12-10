@@ -570,7 +570,7 @@ class LevelingCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] Failed to render/send level-up card for {member.id}: {e}")
             try:
-                await channel.send(link(await self._levelup_text(member, new_level, clone_id)), allowed_mentions=am, **vk)
+                await channel.send(await self._levelup_text(member, new_level, clone_id), allowed_mentions=am, **vk)
             except discord.Forbidden:
                 pass
 
