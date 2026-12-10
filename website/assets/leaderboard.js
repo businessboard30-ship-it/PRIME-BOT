@@ -13,7 +13,7 @@ var pager=document.getElementById("lb-pager"),prev=document.getElementById("lb-p
 var pageEl=document.getElementById("lb-page"),noteEl=document.getElementById("lb-page-note");
 var gate=document.getElementById("lb-gate"),gateErr=document.getElementById("lb-gate-err"),signin=document.getElementById("lb-signin");
 var terms=document.getElementById("lb-terms"),agree=document.getElementById("tc-agree"),accept=document.getElementById("tc-accept"),decline=document.getElementById("tc-decline"),tcErr=document.getElementById("tc-err");
-var heading=document.querySelector(".lb-head"),KEY="primeSiteSession",termsVersion="";
+var shop=document.getElementById("lb-shop"),heading=document.querySelector(".lb-head"),KEY="primeSiteSession",termsVersion="";
 function sid(){try{return localStorage.getItem(KEY)||""}catch(e){return ""}}
 function setSid(v){try{if(v)localStorage.setItem(KEY,v);else localStorage.removeItem(KEY)}catch(e){}}
 function hdrs(extra){var h={Accept:"application/json"},t=sid();if(t)h.Authorization="Bearer "+t;for(var k in extra)h[k]=extra[k];return h}
@@ -153,7 +153,7 @@ window.addEventListener("popstate",function(){if(unlocked)load(pageFromUrl(),fal
 /* ---- gate: sign-in prompt, then the mandatory Terms popup, then the board ---- */
 var unlocked=false;
 function lock(on){
-  heading.hidden=on;
+  heading.hidden=on;if(shop)shop.hidden=on;
   if(on){podium.hidden=true;podium.textContent="";list.textContent="";totalEl.textContent="";pager.hidden=true;stateBox.hidden=true;stateBox.textContent="";top3=null}
 }
 function closeTerms(){terms.hidden=true;document.body.classList.remove("tc-open")}
