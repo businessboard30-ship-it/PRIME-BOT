@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "160"
+SCHEMA_VERSION = "161"
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -180,6 +180,7 @@ SCHEMA_VERSION = "160"
 # "136" -> "137" adds 088-092 card economy rework (card_catalog columns, card_offers, card_copies, card_purchases, card_stock_events, card_coin_ledger, user_boost_items, card_boost_log, card_trades, card_trade_items, card_coin_transfers, card_game_state, card_game_log, card_profiles, card_achievements). ADD COLUMN / CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "135" -> "136" adds 087_honeypot_safety.sql (discord_honeypot_config.dm_offender BOOLEAN DEFAULT TRUE + hide_from_members BOOLEAN DEFAULT FALSE). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "134" -> "135" adds 086_verification_dm.sql (discord_verification_config.dm_verify BOOLEAN DEFAULT FALSE: verify by DM). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
+# "160" -> "161" adds 108_bot_instances.sql (bot_instances + bot_instance_alerts: spot a bot running twice and DM the owner). CREATE TABLE IF NOT EXISTS only.
 # "159" -> "160" adds 107_leaderboard_terms.sql (leaderboard_terms_acceptances: which Terms version each signed-in user accepted before viewing the website leaderboard). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "158" -> "159" adds 106_owner_payments.sql (bot_payment_accounts, bot_function_prices, bot_sales: built-bot owners collect from their own buyers). CREATE TABLE / INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "157" -> "158" adds 105_build_bot_nudge.sql (build_bot_nudge: one Build Bot reminder per server). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -4450,6 +4451,26 @@ class Database:
         """)
 
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_instances (
+                clone_key INTEGER NOT NULL,
+                instance_id TEXT NOT NULL,
+                service TEXT NOT NULL DEFAULT '',
+                host TEXT NOT NULL DEFAULT '',
+                pid INTEGER NOT NULL DEFAULT 0,
+                started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                last_seen TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                PRIMARY KEY (clone_key, instance_id)
+            )
+        """)
+
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS bot_instance_alerts (
+                clone_key INTEGER PRIMARY KEY,
+                alerted_at TIMESTAMPTZ NOT NULL
+            )
+        """)
+
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS dash_dropbox_messages (
                 id BIGSERIAL PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -6105,6 +6126,9 @@ class Database:
             await conn.execute(anime_nudge_migration.read_text())
 
         # Website leaderboard Terms acceptance (user + Terms version). Additive/idempotent.
+        bot_instances_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "108_bot_instances.sql"
+        if bot_instances_migration.exists():
+            await conn.execute(bot_instances_migration.read_text())
         leaderboard_terms_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "107_leaderboard_terms.sql"
         if leaderboard_terms_migration.exists():
             await conn.execute(leaderboard_terms_migration.read_text())
@@ -8439,6 +8463,37 @@ class Database:
                 """,
                 service, int(bot_id), int(cooldown_hours),
             )
+            return row is not None
+
+    async def upsert_bot_instance(self, clone_key: int, instance_id: str, service: str, host: str, pid: int) -> None:
+        """This process says "I'm alive and logged in as this bot". Also prunes rows nobody has refreshed for a day."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO bot_instances (clone_key, instance_id, service, host, pid) VALUES ($1, $2, $3, $4, $5) "
+                "ON CONFLICT (clone_key, instance_id) DO UPDATE SET last_seen = NOW()",
+                int(clone_key), instance_id, service[:80], host[:80], int(pid))
+            await conn.execute("DELETE FROM bot_instances WHERE last_seen < NOW() - INTERVAL '1 day'")
+
+    async def live_bot_instances(self, clone_key: int, window_seconds: int) -> list:
+        """Processes seen as this bot within the window, oldest first."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT instance_id, service, host, pid, started_at FROM bot_instances "
+                "WHERE clone_key = $1 AND last_seen > NOW() - make_interval(secs => $2) ORDER BY started_at",
+                int(clone_key), float(window_seconds))
+            return [dict(r) for r in rows]
+
+    async def claim_duplicate_alert(self, clone_key: int, min_interval_seconds: int) -> bool:
+        """True for exactly one caller per interval across every process (atomic), so the owner gets one DM, not one per copy."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "INSERT INTO bot_instance_alerts (clone_key, alerted_at) VALUES ($1, NOW()) "
+                "ON CONFLICT (clone_key) DO UPDATE SET alerted_at = NOW() "
+                "WHERE bot_instance_alerts.alerted_at < NOW() - make_interval(secs => $2) RETURNING clone_key",
+                int(clone_key), float(min_interval_seconds))
             return row is not None
 
     async def touch_discord_clone_heartbeat(self, clone_id: int) -> None:
