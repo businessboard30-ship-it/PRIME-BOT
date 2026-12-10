@@ -14,6 +14,8 @@ window.SITE_CONFIG = {
   DTHINGS_VOTE_URL: "https://discordthings.com/bot/1539561247299604610",
   // Public JSON endpoint (api/public_stats.py): {"servers":123}. Feeds the stats strip and the status page.
   STATS_API_URL: "https://web-production-6ab6d926.up.railway.app/api/public_stats",
+  // Visit counter (api/site_visits.py): one POST per browser tab session, then shown in the footer. Same origin as STATS_API_URL.
+  VISITS_API_URL: "https://web-production-6ab6d926.up.railway.app/api/site_visits",
   // Public global XP leaderboard (api/public_leaderboard.py). Read-only; needs a Discord sign-in and accepted Terms (enforced by the API). Same origin as STATS_API_URL, so the CSP already allows it.
   LEADERBOARD_API_URL: "https://web-production-6ab6d926.up.railway.app/api/public_leaderboard"
 };

@@ -396,3 +396,5 @@ body.tc-open{overflow:hidden}
 .tc-actions .btn{min-height:46px}.tc-actions .btn.primary:disabled{opacity:.4;cursor:not-allowed}
 @media (max-width:560px){.tc-backdrop{align-items:end;padding:0}.tc-dialog{max-width:none;border-radius:16px 16px 0 0}.tc-actions{flex-direction:column-reverse}.tc-actions .btn{width:100%}}
 @media (prefers-reduced-motion:no-preference){.tc-dialog{animation:tc-in .22s ease-out}@keyframes tc-in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}}
+
+.visit-count{font-weight:600;font-variant-numeric:tabular-nums}
