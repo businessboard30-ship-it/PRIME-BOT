@@ -13811,8 +13811,10 @@ class Database:
         """Web dashboard view of the server's AI chat settings: the reply switch (discord_ai_reply_config, on by
         default) and the AI's name for this server (ai_guild_names; main bot and clones share it)."""
         from modules import ai_features, ai_name
+        from modules import ai_server_guide
         return {"reply_chat": bool(await ai_features.is_reply_chat_enabled(guild_id)),
-                "ai_name": await ai_name.get_name(guild_id)}
+                "ai_name": await ai_name.get_name(guild_id),
+                **ai_server_guide.form_fields(await ai_server_guide.get_guide(guild_id, fresh=True))}
 
     async def set_ai_chat_config(self, guild_id: int, clone_id: Optional[int] = None, **fields) -> Dict:
         from modules import ai_features, ai_name
@@ -13841,6 +13843,11 @@ class Database:
                 raise ValidationError("Couldn't save the AI's name right now. Try again in a moment.")
         if "reply_chat" in fields:
             await ai_features.set_reply_chat_enabled(guild_id, bool(fields["reply_chat"]))
+        from modules import ai_server_guide
+        guide_fields = {k: fields[k] for k in ai_server_guide.FORM_KEYS if k in fields}
+        if guide_fields and not await ai_server_guide.save_form(guild_id, guide_fields):
+            from utils.dash_schema import ValidationError
+            raise ValidationError("Couldn't save the server guide right now. Try again in a moment.")
         return await self.get_ai_chat_config(guild_id, clone_id)
     async def get_cat_config(self, guild_id: int, clone_id: Optional[int] = None) -> Dict:
         """Web dashboard view of the Cat game setup (the same cat_guild_config row /catsetup writes).
