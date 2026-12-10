@@ -199,7 +199,7 @@ WEBSITE_URL = os.getenv("WEBSITE_URL", "https://prime-bot-site.pages.dev").rstri
 GLOBAL_LEADERBOARD_URL = f"{WEBSITE_URL}/leaderboard/"
 # Version of the Terms a visitor must accept before the website leaderboard shows data. MUST equal the effective date on website/terms/ (YYYY-MM-DD);
 # bump it when the Terms change and everyone is asked to accept again (tests/unit/test_leaderboard_gate.py checks it matches the page).
-LEADERBOARD_TERMS_VERSION = "2026-12-07"
+LEADERBOARD_TERMS_VERSION = "2026-12-10"
 SETUP_VIDEO_URL = os.getenv("SETUP_VIDEO_URL", "https://youtu.be/aleJjsJdJxI")
 
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://prime-bot-sigma.vercel.app").rstrip("/")

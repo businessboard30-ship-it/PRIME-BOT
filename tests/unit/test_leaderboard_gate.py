@@ -268,3 +268,13 @@ def test_script_gates_the_ui_but_the_api_is_the_real_check():
 def test_nothing_ranked_is_in_the_static_page():
     assert re.search(r'<ol class="lb-list" id="lb-list"[^>]*></ol>', PAGE) and 'aria-label="Top three players"></div>' in PAGE
     assert "Open to everyone" not in PAGE and "no sign-in needed" not in PAGE
+
+
+def test_terms_and_privacy_describe_what_the_leaderboard_shows():
+    terms = Path("website/terms/index.html").read_text(encoding="utf-8")
+    priv = Path("website/privacy/index.html").read_text(encoding="utf-8")
+    for needle in ("Global leaderboard", "rank, level and total XP", "Hidden player", "No Discord user ID", "accept the new version"):
+        assert needle in terms, needle
+    for needle in ("Global XP leaderboard", "rank, level and total XP", "which version of the Terms you accepted", "never shown"):
+        assert needle in priv, needle
+    assert "10 December 2026" in priv

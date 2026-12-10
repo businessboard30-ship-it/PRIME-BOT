@@ -28,5 +28,5 @@ def test_website_pages_keep_the_site_theme_and_cover_clones_without_the_word_tok
     for name in ("terms", "privacy"):
         html = (root / name / "index.html").read_text()
         assert "bot token" not in html.lower() and "Welcome Bot" in html
-        assert '/assets/site.css' in html and 'content="light"' in html and "7 December 2026" in html
+        assert '/assets/site.css' in html and 'content="light"' in html and "10 December 2026" in html
     assert "Server Members" in (root / "privacy/index.html").read_text()
