@@ -1443,7 +1443,7 @@
           api("member_board_pref", null, { show: show.checked }).then(function () { toast("Saved"); load(); })
             .catch(function (e) { show.checked = !show.checked; toast(e.message, "err"); });
         });
-        box.appendChild(h("label", { class: "muted" }, show, " Show my name here (otherwise I appear as \u201cHidden player\u201d)"));
+        box.appendChild(h("label", { class: "muted" }, show, " Show my name and picture on the leaderboard, including the public website (otherwise I appear as \u201cHidden player\u201d)"));
         if (j.me) box.appendChild(h("div", { class: "card rv" }, h("b", { text: "You: #" + j.me.rank.toLocaleString() + " of " + j.me.players.toLocaleString() }),
           h("p", { class: "muted", text: j.me.xp.toLocaleString() + " XP \u00b7 Level " + j.me.level })));
         if (!j.entries.length) { box.appendChild(h("div", { class: "card empty" }, h("p", { class: "muted", text: "Nobody has earned XP yet." }))); return; }

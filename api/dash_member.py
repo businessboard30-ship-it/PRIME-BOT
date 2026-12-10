@@ -62,17 +62,20 @@ def _board_clear():
         dash._cache.pop(k, None)
 
 
-async def member_leaderboard(uid, q, db):
-    """Global XP leaderboard. Parity with the bot: same query, same page size, rank = offset + position, level = compute_level(total).
-    The cached page keeps ids server-side only; the response never contains a user id."""
-    from api import dash
-    from modules.leveling import compute_level, xp_progress
+def board_page_number(raw):
+    """Parse and bound a ?page= value (shared by the signed-in and the public leaderboard). None when invalid."""
     try:
-        page = int(q("page") or "0")
+        page = int(raw or "0")
     except (TypeError, ValueError):
-        return {"_status": 400, "message": "That page isn't valid."}
-    if not 0 <= page < BOARD_MAX_PAGES:
-        return {"_status": 400, "message": "That page isn't available."}
+        return None
+    return page if 0 <= page < BOARD_MAX_PAGES else None
+
+
+async def board_page(page, db):
+    """The viewer-independent ranking page, cached for BOARD_TTL. Same query, page size and visibility rules for the signed-in
+    and the public leaderboard. Ids stay in `_uid` (server-side only); callers must strip them before replying."""
+    from api import dash
+    from modules.leveling import compute_level
     key = ("lb", page)
     hit = dash._cached(key, BOARD_TTL)
     if hit is None:
@@ -86,6 +89,21 @@ async def member_leaderboard(uid, q, db):
                             "name": p["name"] if p else "Hidden player", "avatar": p["avatar"] if p else None, "hidden": p is None})
         hit = {"entries": entries, "total": int(total or 0)}
         dash._store(key, BOARD_TTL, hit)
+    return hit
+
+
+def board_pages(total):
+    return min(BOARD_MAX_PAGES, max(1, -(-total // BOARD_PAGE)))
+
+
+async def member_leaderboard(uid, q, db):
+    """Global XP leaderboard. Parity with the bot: same query, same page size, rank = offset + position, level = compute_level(total).
+    The cached page keeps ids server-side only; the response never contains a user id."""
+    from modules.leveling import xp_progress
+    page = board_page_number(q("page"))
+    if page is None:
+        return {"_status": 400, "message": "That page isn't available."}
+    hit = await board_page(page, db)
     out = [{**{k: v for k, v in e.items() if k != "_uid"}, "you": e["_uid"] == str(uid)} for e in hit["entries"]]
     me = await db.get_global_xp_rank(int(uid))
     mine = None
@@ -94,7 +112,7 @@ async def member_leaderboard(uid, q, db):
         mine = {"rank": int(me.get("rank") or 0), "xp": xp, "level": xp_progress(xp)["level"], "players": int(me.get("total_players") or 0)}
     total = hit["total"]
     return {"entries": out, "page": page, "page_size": BOARD_PAGE, "total": total,
-            "pages": min(BOARD_MAX_PAGES, max(1, -(-total // BOARD_PAGE))), "me": mine, "show_me": await db.board_visible_get(uid)}
+            "pages": board_pages(total), "me": mine, "show_me": await db.board_visible_get(uid)}
 
 
 async def member_board_pref(uid, body, db):

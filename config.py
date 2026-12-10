@@ -195,6 +195,8 @@ DEV_STORAGE_CHANNEL_ID = int(os.getenv("DEV_STORAGE_CHANNEL_ID", "15411410799136
 # Public marketing website (website/ dir, Cloudflare Pages) and the YouTube setup walkthrough.
 # Shown as masked links in the join DM and on the /manual page. Change WEBSITE_URL once a custom domain is live.
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://prime-bot-site.pages.dev").rstrip("/")
+# Canonical public global XP leaderboard page (website/leaderboard/). Level-up announcements link here; no network call is made to build it.
+GLOBAL_LEADERBOARD_URL = f"{WEBSITE_URL}/leaderboard/"
 SETUP_VIDEO_URL = os.getenv("SETUP_VIDEO_URL", "https://youtu.be/aleJjsJdJxI")
 
 DASHBOARD_BASE_URL = os.getenv("DASHBOARD_BASE_URL", "https://prime-bot-sigma.vercel.app").rstrip("/")
