@@ -1297,7 +1297,7 @@
     Array.prototype.forEach.call(document.querySelectorAll("button[data-paybusy]"), function (b) { b.disabled = false; b.removeAttribute("data-paybusy"); });
   }
   window.addEventListener("pageshow", function (ev) { if (ev.persisted || payBox) endCheckoutUi(); });
-  function startCheckout(product, provider, btn, msg) {
+  function startCheckout(product, provider, btn, msg, guildId) {
     if (payBox) return;
     btn.disabled = true; btn.setAttribute("data-paybusy", "1"); msg.textContent = "";
     var note = h("p", { class: "muted", role: "status", text: "Opening secure checkout\u2026" });
@@ -1307,7 +1307,7 @@
     document.body.classList.add("paying");
     document.body.appendChild(payBox);
     payTimer = setTimeout(function () { note.textContent = "Taking longer than usual\u2026"; cancel.hidden = false; }, 8000);
-    api("checkout_user", null, { product: product, provider: provider || undefined }).then(function (r) {
+    api("checkout_user", null, { product: product, provider: provider || undefined, guild_id: guildId || undefined }).then(function (r) {
       if (!/^https:\/\//.test(String(r.checkout_url || ""))) throw new Error("Couldn't start checkout.");
       window.location.href = r.checkout_url;
     }).catch(function (e) { endCheckoutUi(); msg.textContent = (e && e.message) || "Couldn't start checkout."; });
@@ -1393,17 +1393,37 @@
   }
 
   function mePlans(main) {
-    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
-    add(main, [pageHead("Plans & billing", "Plans"), active, h("h2", { text: "Subscribe" }),
-      h("p", { class: "muted", text: "Plans renew automatically until you cancel. Access starts after the payment is confirmed." }), shop, msg]);
+    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, h("p", { class: "muted", text: "Loading…" }));
+    add(main, [pageHead("Plans & billing", "Plans & purchases"), active, h("h2", { text: "Subscriptions" }),
+      h("p", { class: "muted", text: "Subscriptions renew automatically until cancelled. Access starts after payment is confirmed." }), shop,
+      h("h2", { text: "One-time purchases" }), h("p", { class: "muted", text: "These are the same add-ons and server upgrades sold inside the Discord bot. Select the server they should unlock on." }),
+      h("div", { id: "member-purchase-grid", class: "quick" }), msg]);
     Promise.all([api("member_status"), api("member_plans")]).then(function (res) {
       var items = res[0].entitlements || [];
       if (!items.length) active.appendChild(h("p", { class: "muted", text: "You have no active plans." }));
-      items.forEach(function (e) {
-        active.appendChild(h("p", null, h("b", { text: PRODUCT_LABEL[e.product] || e.product }), " \u00b7 " + (STATE_LABEL[e.state] || e.state)
-          + (e.expires_at ? " \u00b7 until " + when2(e.expires_at) : "")));
-      });
+      items.forEach(function (e) { active.appendChild(h("p", null, h("b", { text: PRODUCT_LABEL[e.product] || e.product }), " · " + (STATE_LABEL[e.state] || e.state) + (e.expires_at ? " · until " + when2(e.expires_at) : ""))); });
       shop.textContent = ""; shop.appendChild(planGrid(res[1].plans, res[1].pay, msg));
+      var grid = document.getElementById("member-purchase-grid"), servers = res[1].servers || [], options = res[1].pay || [];
+      grid.textContent = "";
+      (res[1].purchases || []).forEach(function (p) {
+        var selector = h("select", { class: "input", "aria-label": "Server for " + p.label });
+        selector.appendChild(h("option", { value: "", text: "Choose a server…" }));
+        servers.forEach(function (sv) { selector.appendChild(h("option", { value: sv.guild_id, text: sv.name })); });
+        var actions = h("div", { class: "row", style: "display:flex;gap:.5rem;flex-wrap:wrap" });
+        options.forEach(function (o) {
+          var btn = h("button", { class: "btn sm", type: "button", text: o.label });
+          btn.addEventListener("click", function () {
+            if (p.server_required && !selector.value) { msg.textContent = "Choose the server this purchase should unlock on."; selector.focus(); return; }
+            startCheckout(p.product, o.provider, btn, msg, p.server_required ? selector.value : null);
+          });
+          actions.appendChild(btn);
+        });
+        var card = h("div", { class: "card rv" }, h("h3", { text: p.label }), h("p", { class: "muted", text: p.description }),
+          h("div", { class: "stat" }, h("b", { text: "$" + p.price_usd }), h("span", { text: "one-time" })));
+        if (p.server_required) card.appendChild(selector);
+        card.appendChild(actions); grid.appendChild(card);
+      });
+      if (!(res[1].purchases || []).length) grid.appendChild(h("p", { class: "muted", text: "No one-time products are currently configured." }));
     }).catch(function (e) { shop.textContent = ""; fail(shop, e); });
   }
 
