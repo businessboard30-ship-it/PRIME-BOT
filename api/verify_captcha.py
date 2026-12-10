@@ -22,7 +22,6 @@ from utils.verify_captcha import parse_challenge, verify_turnstile
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 8 * 1024
-_initialized = False
 
 
 class handler(BaseHTTPRequestHandler):
@@ -73,11 +72,9 @@ class handler(BaseHTTPRequestHandler):
         fwd = (self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
 
         async def _run():
-            global _initialized
-            if not _initialized:
-                from init_system import initialize_system
-                await initialize_system()
-                _initialized = True
+            # This endpoint must stay lightweight: initialize_system() performs
+            # unrelated filesystem and database setup and made the first human
+            # verification wait on work that is not part of Turnstile validation.
             ok = await verify_turnstile(config.TURNSTILE_SECRET_KEY, str(body.get("cf_token") or ""), fwd or None)
             if not ok:
                 return 403, {"ok": False, "message": "Captcha check failed. Please try again."}
