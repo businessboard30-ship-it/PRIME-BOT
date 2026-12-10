@@ -362,7 +362,7 @@ body.paying{overflow:hidden}
 @media (max-width:900px){.side{display:flex}.side-footer{padding-bottom:env(safe-area-inset-bottom)}}
 
 /* Global XP leaderboard — aligned with the public website leaderboard */
-.lbx-hero{--gold:#b7852a;--silver:#8a8d93;--bronze:#a2603a;text-align:center;margin:-20px -24px 28px;padding:30px 24px 26px;background:radial-gradient(ellipse 70% 70% at 50% 100%,rgb(232 117 36 / 8%),transparent 72%);border-bottom:1px solid var(--border)}
+.lbx-hero{text-align:center;margin:-20px -24px 28px;padding:30px 24px 26px;background:radial-gradient(ellipse 70% 70% at 50% 100%,color-mix(in srgb,var(--orange) 8%,transparent),transparent 72%);border-bottom:1px solid var(--border)}
 .lbx-eyebrow{margin:0 0 8px;font-size:11px;font-weight:750;letter-spacing:.13em;color:var(--orange);text-transform:uppercase}
 .lbx-hero h1{margin:0;font-size:clamp(28px,4vw,42px);letter-spacing:-.045em;line-height:1.08}
 .lbx-intro{max-width:580px;margin:12px auto 0;color:var(--muted);font-size:15px;line-height:1.6}
@@ -374,7 +374,7 @@ body.paying{overflow:hidden}
 .lbx-medal{display:grid;place-items:center;width:28px;height:28px;margin-bottom:8px;border-radius:50%;border:1.5px solid var(--tone);color:var(--tone);font-size:13px;font-weight:700;background:var(--surface)}
 .lbx-pod.pod-1 .lbx-medal{width:34px;height:34px;font-size:16px;border-width:2px}
 .lbx-av{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%;overflow:hidden;background:var(--accent-soft);color:var(--accent);font-weight:700;border:1px solid var(--border-strong)}
-.lbx-av.xl{width:clamp(64px,13vw,104px);height:clamp(64px,13vw,104px);font-size:clamp(24px,5vw,38px);border:3px solid var(--tone,var(--border-strong));box-shadow:0 6px 18px rgb(0 0 0 / 10%)}
+.lbx-av.xl{width:clamp(64px,13vw,104px);height:clamp(64px,13vw,104px);font-size:clamp(24px,5vw,38px);border:3px solid var(--tone,var(--border-strong));box-shadow:0 6px 18px color-mix(in srgb,var(--text) 12%,transparent)}
 .lbx-pod.pod-1 .lbx-av.xl{width:clamp(76px,16vw,128px);height:clamp(76px,16vw,128px)}
 .lbx-av.sm{width:40px;height:40px;font-size:16px}
 .lbx-av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s ease}
