@@ -278,3 +278,10 @@ def test_terms_and_privacy_describe_what_the_leaderboard_shows():
     for needle in ("Global XP leaderboard", "rank, level and total XP", "which version of the Terms you accepted", "never shown"):
         assert needle in priv, needle
     assert "10 December 2026" in priv
+
+
+def test_boost_and_upgrade_buttons_are_on_the_page_and_only_shown_when_unlocked():
+    assert 'id="lb-shop"' in PAGE and "hidden>" in PAGE.split('id="lb-shop"')[1].split(">")[0] + ">"
+    for needle in ("Buy an XP boost", "Plans &amp; billing", "Go Premium", "All prices &amp; unlocks", 'data-dash-hash="#/me/plans"', 'href="/premium/"', 'href="/pricing/"'):
+        assert needle in PAGE, needle
+    assert "shop.hidden=on" in JS                                   # hidden while locked, shown once both checks pass
