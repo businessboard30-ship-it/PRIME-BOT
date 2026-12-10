@@ -108,7 +108,7 @@ def test_sent_once_then_skipped_until_the_list_changes(send_env, monkeypatch):
     bot, db, sent, _ = send_env
     assert run(ch.send_hosting_guide(bot, delay=0)) is True
     assert sent and all(uid == 42 and tok == "own-token" for uid, tok, _ in sent)
-    assert "clone_hosting_dm:7" in db.store
+    assert any(k.startswith("clone_hosting_dm:7:") for k in db.store)
     n = len(sent)
     assert run(ch.send_hosting_guide(bot, delay=0)) is False and len(sent) == n      # same list: not sent again
     monkeypatch.setenv("GROQ_API_KEY", "k")                                         # list changed -> sent again
@@ -149,3 +149,32 @@ def test_never_raises(send_env, monkeypatch):
     async def boom(k): raise RuntimeError("db down")
     monkeypatch.setattr(db, "get_global_setting", boom)
     assert run(ch.send_hosting_guide(bot, delay=0)) is False
+
+
+def test_an_unreachable_owner_does_not_make_the_others_get_it_again_every_restart(send_env, monkeypatch):
+    import config
+    import discord_bot.dm_send as dm
+    bot, db, sent, _ = send_env
+    monkeypatch.setattr(config, "DISCORD_OWNER_BROADCAST_IDS", {42, 43}, raising=False)
+
+    async def fake_dm(user_id, content, token):
+        if user_id == 43:
+            return False                                   # closed DMs / no shared server
+        sent.append((user_id, token, content))
+        return True
+    monkeypatch.setattr(dm, "dm_user", fake_dm)
+    assert run(ch.send_hosting_guide(bot, delay=0)) is False        # not everyone was reached...
+    n = len(sent)
+    assert n and all(uid == 42 for uid, *_ in sent)
+    for _ in range(3):                                              # ...but 42 is never messaged again on later starts
+        run(ch.send_hosting_guide(bot, delay=0))
+    assert len(sent) == n
+
+
+def test_a_clone_seen_under_two_services_sends_once_per_service_not_forever(send_env, monkeypatch):
+    bot, db, sent, _ = send_env
+    for svc in ("bot", "honey pot bot", "bot", "honey pot bot", "bot"):
+        monkeypatch.setenv("RAILWAY_SERVICE_NAME", svc)
+        run(ch.send_hosting_guide(bot, delay=0))
+    assert len({c for _, _, c in sent if c.startswith("**Hosting")}) == 2        # one DM per service, no ping-pong
+    assert sum(1 for _, _, c in sent if c.startswith("**Hosting")) == 2
