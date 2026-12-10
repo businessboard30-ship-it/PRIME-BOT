@@ -753,6 +753,13 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
             server_ai_name = await ai_name.get_name(guild_id)
             if server_ai_name:
                 system_content += ai_name.prompt_line(server_ai_name)
+            try:                          # the server's own rules, purpose and who to point members to (set by its admins)
+                from modules import ai_server_guide
+                _guide_block = ai_server_guide.prompt_block(await ai_server_guide.get_guide(guild_id))
+                if _guide_block:
+                    system_content += "\n\n" + _guide_block
+            except Exception:
+                logger.debug("ai server guide block failed", exc_info=True)
         if voice == "forced":
             system_content += ai_voice.VOICE_RULES_FORCED
         elif voice == "auto":
