@@ -1434,7 +1434,10 @@
 
   function meBoard(main) {
     var box = h("div", { class: "lbx" }, h("p", { class: "muted", text: "Loading\u2026" })), page = 0, top3 = null, seq = 0;
-    add(main, [pageHead("Leaderboard", "Global XP Leaderboard"), box]);
+    add(main, [h("section", { class: "lbx-hero rv" },
+      h("p", { class: "lbx-eyebrow", text: "PRIME BOT COMMUNITY" }),
+      h("h1", { text: "Global XP Leaderboard" }),
+      h("p", { class: "lbx-intro", text: "The top players across every PRIME BOT community, ranked by total XP." })), box]);
     function fmt(n) { return (+n || 0).toLocaleString("en-US"); }
     function okAvatar(u) { return typeof u === "string" && /^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(u); }
     function av(e, size) {
