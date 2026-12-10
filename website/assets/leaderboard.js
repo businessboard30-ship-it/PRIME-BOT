@@ -1,7 +1,9 @@
 (function(){
 "use strict";
-/* Public global XP leaderboard. Reads /api/public_leaderboard (api/public_leaderboard.py): read-only, no sign-in, no cookies,
-   nothing per-viewer. Names are inserted with textContent only; avatars only if they are Discord CDN https URLs. */
+/* Global XP leaderboard, gated by Discord sign-in AND Terms acceptance. Reads /api/public_leaderboard (api/public_leaderboard.py),
+   which enforces both checks itself; this script only shows the sign-in prompt and the Terms popup. The browser keeps just an
+   opaque session id (Bearer header, no cookies). Whether the Terms were accepted is stored on the server, never here.
+   Names are inserted with textContent only; avatars only if they are Discord CDN https URLs. */
 var list=document.getElementById("lb-list");
 if(!list)return;
 var cfg=window.SITE_CONFIG||{};
@@ -9,6 +11,13 @@ var API=cfg.LEADERBOARD_API_URL||(cfg.STATS_API_URL?String(cfg.STATS_API_URL).re
 var podium=document.getElementById("lb-podium"),stateBox=document.getElementById("lb-state"),totalEl=document.getElementById("lb-total");
 var pager=document.getElementById("lb-pager"),prev=document.getElementById("lb-prev"),next=document.getElementById("lb-next");
 var pageEl=document.getElementById("lb-page"),noteEl=document.getElementById("lb-page-note");
+var gate=document.getElementById("lb-gate"),gateErr=document.getElementById("lb-gate-err"),signin=document.getElementById("lb-signin");
+var terms=document.getElementById("lb-terms"),agree=document.getElementById("tc-agree"),accept=document.getElementById("tc-accept"),decline=document.getElementById("tc-decline"),tcErr=document.getElementById("tc-err");
+var heading=document.querySelector(".lb-head"),KEY="primeSiteSession",termsVersion="";
+function sid(){try{return localStorage.getItem(KEY)||""}catch(e){return ""}}
+function setSid(v){try{if(v)localStorage.setItem(KEY,v);else localStorage.removeItem(KEY)}catch(e){}}
+function hdrs(extra){var h={Accept:"application/json"},t=sid();if(t)h.Authorization="Bearer "+t;for(var k in extra)h[k]=extra[k];return h}
+var LOGIN=API?API.replace(/public_leaderboard.*$/,"dash")+"?action=login&return=site":"";
 var top3=null,current=0,pages=1,ticket=0;
 
 function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
@@ -79,8 +88,10 @@ function skeleton(){
   list.setAttribute("aria-busy","true");
 }
 function get(p,signal){
-  return fetch(API+"?page="+p,{headers:{Accept:"application/json"},credentials:"omit",signal:signal}).then(function(r){
+  return fetch(API+"?page="+p,{headers:hdrs(),credentials:"omit",signal:signal}).then(function(r){
     return r.json().catch(function(){return {}}).then(function(j){
+      if(r.status===401)throw {kind:"signin"};
+      if(r.status===403&&j&&j.code==="terms_required"){termsVersion=j.terms_version||termsVersion;throw {kind:"terms"}}
       if(r.status===400)throw {kind:"range"};
       if(r.status===429)throw {kind:"busy"};
       if(!r.ok||!j||j.ok!==true||!Array.isArray(j.entries))throw {kind:"error"};
@@ -118,6 +129,8 @@ function load(p,push){
   }).catch(function(err){
     if(my!==ticket)return;clearTimeout(to);
     list.textContent="";list.removeAttribute("aria-busy");
+    if(err&&err.kind==="signin"){setSid("");showSignin();return}
+    if(err&&err.kind==="terms"){showTerms();return}
     if(err&&err.kind==="range"){
       pages=Math.max(pages,1);
       setState("error","That page doesn't exist.",{label:"Go to the first page",fn:function(){load(0,true)}});
@@ -135,6 +148,69 @@ function go(p){
 }
 prev.addEventListener("click",function(){if(current>0)go(current-1)});
 next.addEventListener("click",function(){if(current<pages-1)go(current+1)});
-window.addEventListener("popstate",function(){load(pageFromUrl(),false)});
-load(pageFromUrl(),false);
+window.addEventListener("popstate",function(){if(unlocked)load(pageFromUrl(),false)});
+
+/* ---- gate: sign-in prompt, then the mandatory Terms popup, then the board ---- */
+var unlocked=false;
+function lock(on){
+  heading.hidden=on;
+  if(on){podium.hidden=true;podium.textContent="";list.textContent="";totalEl.textContent="";pager.hidden=true;stateBox.hidden=true;stateBox.textContent="";top3=null}
+}
+function closeTerms(){terms.hidden=true;document.body.classList.remove("tc-open")}
+function showSignin(msg){
+  unlocked=false;lock(true);closeTerms();
+  gate.hidden=false;
+  if(msg){gateErr.textContent=msg;gateErr.hidden=false}else{gateErr.hidden=true}
+  if(LOGIN)signin.href=LOGIN;else{signin.removeAttribute("href");gateErr.textContent="Sign-in isn't configured yet.";gateErr.hidden=false}
+}
+function showTerms(){
+  unlocked=false;lock(true);gate.hidden=true;
+  agree.checked=false;accept.disabled=true;tcErr.hidden=true;
+  terms.hidden=false;document.body.classList.add("tc-open");
+  setTimeout(function(){agree.focus()},0);
+}
+function unlock(){
+  unlocked=true;gate.hidden=true;closeTerms();lock(false);
+  load(pageFromUrl(),false);
+}
+agree.addEventListener("change",function(){accept.disabled=!agree.checked;tcErr.hidden=true});
+accept.addEventListener("click",function(){
+  if(!agree.checked){accept.disabled=true;return}
+  accept.disabled=true;tcErr.hidden=true;
+  fetch(API,{method:"POST",headers:hdrs({"Content-Type":"application/json"}),credentials:"omit",
+    body:JSON.stringify({action:"accept",version:termsVersion,agree:true})}).then(function(r){
+    return r.json().catch(function(){return {}}).then(function(j){
+      if(r.status===401){setSid("");showSignin("Your session expired. Sign in again.");return}
+      if(r.status===409){termsVersion=j.terms_version||termsVersion;agree.checked=false;tcErr.textContent="The Terms were updated. Please review them and accept again.";tcErr.hidden=false;return}
+      if(!r.ok||!j||j.accepted!==true){accept.disabled=!agree.checked;tcErr.textContent="Couldn't save your choice. Try again.";tcErr.hidden=false;return}
+      unlock();
+    });
+  }).catch(function(){accept.disabled=!agree.checked;tcErr.textContent="Couldn't save your choice. Try again.";tcErr.hidden=false});
+});
+decline.addEventListener("click",function(){location.replace("/")});
+terms.addEventListener("keydown",function(ev){   /* keep keyboard focus inside the popup */
+  if(ev.key!=="Tab")return;
+  var f=[agree,decline,accept].filter(function(n){return !n.disabled});
+  var first=f[0],last=f[f.length-1];
+  if(ev.shiftKey&&document.activeElement===first){ev.preventDefault();last.focus()}
+  else if(!ev.shiftKey&&document.activeElement===last){ev.preventDefault();first.focus()}
+});
+
+function start(){
+  if(!API){lock(true);setState("error","The leaderboard isn't configured yet.");stateBox.hidden=false;return}
+  var m=/[#&]session=([A-Za-z0-9_-]{8,200})/.exec(location.hash),err=/[#&]error=([a-z]+)/.exec(location.hash),note="";
+  if(m){setSid(m[1])}
+  if(m||err){history.replaceState(null,"",location.pathname+location.search)}
+  if(err)note=err[1]==="cancelled"?"Sign-in was cancelled.":"Something went wrong signing you in. Try again.";
+  if(!sid()){showSignin(note);return}
+  lock(true);
+  fetch(API+"?action=status",{headers:hdrs(),credentials:"omit"}).then(function(r){return r.json().catch(function(){return {}})}).then(function(j){
+    if(!j||j.ok!==true){showSignin("Couldn't check your sign-in. Try again.");return}
+    termsVersion=j.terms_version||"";
+    if(!j.signed_in){setSid("");showSignin(note);return}
+    if(!j.accepted){showTerms();return}
+    unlock();
+  }).catch(function(){showSignin("Couldn't reach the leaderboard. Try again.")});
+}
+start();
 })();

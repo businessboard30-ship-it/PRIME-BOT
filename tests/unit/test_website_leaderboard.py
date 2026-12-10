@@ -47,10 +47,10 @@ def test_page_is_csp_clean_and_uses_the_site_scripts():
     assert "/assets/leaderboard.js" in PAGE and "/assets/config.js" in PAGE and "/assets/site.js" in PAGE
 
 
-def test_script_is_xss_safe_read_only_and_credential_free():
+def test_script_is_xss_safe_and_cookie_free():
     assert "innerHTML" not in JS and "outerHTML" not in JS and "insertAdjacentHTML" not in JS and "document.write" not in JS
-    assert 'credentials:"omit"' in JS and "Authorization" not in JS and "localStorage" not in JS and "document.cookie" not in JS
-    assert "method:" not in JS                                             # GET only
+    assert 'credentials:"omit"' in JS and "document.cookie" not in JS      # Bearer session id only; no cookies
+    assert JS.count("setItem(") == 1                                       # the browser keeps only the session id, never the acceptance
     assert "textContent" in JS and "okAvatar" in JS and "discordapp" in JS
     assert "user_id" not in JS and "_uid" not in JS
 

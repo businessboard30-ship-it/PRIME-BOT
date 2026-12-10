@@ -1,4 +1,4 @@
-"""Public global XP leaderboard API: no sign-in, same data/rules as the member leaderboard, no ids, no viewer data, bounded, cached, rate limited."""
+"""Website global XP leaderboard API (signed-in + Terms accepted): same data/rules as the member leaderboard, no ids, no viewer data, bounded, cached, rate limited."""
 import asyncio
 import io
 import json
@@ -6,6 +6,7 @@ import json
 import pytest
 
 import api_server
+import config
 from api import dash, dash_member, public_leaderboard as pl
 from tests.unit.test_dash_api import env  # noqa: F401
 from tests.unit.test_dash_leaderboard import ROWS, board  # noqa: F401
@@ -18,16 +19,37 @@ PUBLIC_KEYS = {"rank", "xp", "level", "hidden", "name", "avatar"}
 def _public(monkeypatch):
     monkeypatch.setattr(pl, "_initialized", True)
     pl._hits.clear()
+    ACCEPTED.clear()
     yield
     pl._hits.clear()
+    ACCEPTED.clear()
 
 
-def get(page=None):
+ACCEPTED = set()
+
+
+def _wire():
+    db = dash.db
+
+    async def has(uid, version):
+        return (str(uid), version) in ACCEPTED
+
+    async def rec(uid, version):
+        ACCEPTED.add((str(uid), version))
+    db.has_accepted_leaderboard_terms, db.record_leaderboard_terms_acceptance = has, rec
+
+
+def get(page=None, token="sid", accepted=True):
+    """A request from the fixture's signed-in user 6, who has accepted the current Terms unless told otherwise."""
+    _wire()
+    ACCEPTED.clear()
+    if accepted:
+        ACCEPTED.add(("6", config.LEADERBOARD_TERMS_VERSION))
     q = {} if page is None else {"page": [str(page)]}
-    return asyncio.run(pl.build(q))
+    return asyncio.run(pl.build("GET", q, {"Authorization": f"Bearer {token}"} if token else {}))
 
 
-def test_works_without_any_session_and_matches_the_member_ranking(board):
+def test_signed_in_accepted_viewer_gets_the_member_ranking(board):
     from modules.leveling import compute_level
     st, p = get()
     assert st == 200 and p["ok"] is True
@@ -131,17 +153,21 @@ def _req(path, ip="3.3.3.3"):
     return h
 
 
-def test_http_get_is_cors_open_cacheable_and_429s_when_flooded(board):
+def test_http_get_is_site_only_cors_never_shared_cached_and_429s_when_flooded(board):
+    _wire()
+    ACCEPTED.add(("6", config.LEADERBOARD_TERMS_VERSION))
     h = _req("/api/public_leaderboard?page=0")
+    h.headers["Authorization"] = "Bearer sid"
     h.do_GET()
     sent = dict(h.sent)
-    assert sent["status"] == 200 and sent["Access-Control-Allow-Origin"] == "*" and sent["Cache-Control"] == "public, max-age=30"
+    assert sent["status"] == 200 and sent["Access-Control-Allow-Origin"] == config.WEBSITE_URL and sent["Cache-Control"] == "private, no-store"
+    assert "Authorization" in sent["Access-Control-Allow-Headers"] and "Authorization" in sent["Vary"]
     assert json.loads(h.wfile.getvalue())["entries"][0]["rank"] == 1
     assert "Access-Control-Allow-Credentials" not in sent and "Set-Cookie" not in sent
     for _ in range(pl.RATE_LIMIT):
         flood = _req("/api/public_leaderboard")
         flood.do_GET()
-    assert dict(flood.sent)["status"] == 429 and dict(flood.sent)["Cache-Control"] == "no-store"
+    assert dict(flood.sent)["status"] == 429 and dict(flood.sent)["Cache-Control"] == "private, no-store"
 
 
 def test_http_errors_are_generic_and_uncached(board, monkeypatch):
@@ -151,11 +177,11 @@ def test_http_errors_are_generic_and_uncached(board, monkeypatch):
     h = _req("/api/public_leaderboard")
     h.do_GET()
     body = h.wfile.getvalue().decode()
-    assert dict(h.sent)["status"] == 500 and "postgres" not in body and "secret" not in body and dict(h.sent)["Cache-Control"] == "no-store"
+    assert dict(h.sent)["status"] == 500 and "postgres" not in body and "secret" not in body and dict(h.sent)["Cache-Control"] == "private, no-store"
 
 
-def test_read_only_and_routed():
-    assert not hasattr(pl.handler, "do_POST") and not hasattr(pl.handler, "do_PUT") and not hasattr(pl.handler, "do_DELETE")
+def test_only_get_and_post_and_routed():
+    assert hasattr(pl.handler, "do_GET") and hasattr(pl.handler, "do_POST") and not hasattr(pl.handler, "do_PUT") and not hasattr(pl.handler, "do_DELETE")
     assert api_server.ROUTES["/api/public_leaderboard"] == "api.public_leaderboard"
     assert "member_leaderboard" not in dash._owner_routes()            # the signed-in route is unchanged and still requires a session
     from tests.unit.test_dash_api import call
@@ -165,6 +191,8 @@ def test_read_only_and_routed():
 def test_endpoint_takes_no_user_id(board):
     import inspect
     assert "user_id" not in inspect.getsource(pl.build) and "uid" not in inspect.getsource(pl.build)
-    _, a = asyncio.run(pl.build({"page": ["0"], "user_id": ["333"], "uid": ["6"]}))
+    _wire()
+    ACCEPTED.add(("6", config.LEADERBOARD_TERMS_VERSION))
+    _, a = asyncio.run(pl.build("GET", {"page": ["0"], "user_id": ["333"], "uid": ["6"]}, {"Authorization": "Bearer sid"}))
     _, b = get()
     assert a == b
