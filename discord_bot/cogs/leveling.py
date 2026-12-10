@@ -61,7 +61,7 @@ from modules.level_card import (
     render_level_card_tiered, get_tier_image_for_level,
 )
 from discord_bot.cogs._views_shared import ActionButton, NavCardView
-from discord_bot.cogs._views_leveling_leaderboard import build_leaderboard_view, level_up_ping_view, level_up_view, with_leaderboard_link
+from discord_bot.cogs._views_leveling_leaderboard import build_leaderboard_view, level_up_ping_view, level_up_view
 from config import DISCORD_CLONE_ADMIN_IDS, TOPGG_VOTE_MULTIPLIER
 from discord_bot.cogs._views_leveling_wizard import (
     build_wizard_view as build_leveling_wizard_view,
@@ -496,18 +496,17 @@ class LevelingCog(GuildOnlyCog):
         it — one less write per level-up)."""
         am = await self._mentions_for(member.guild.id, member.id, pinged=pinged)
         ping_view = await self._ping_button_view(member)
-        # Every announcement (card, text-only, voice) links to the public global leaderboard: a link button on the same view as
-        # the ping button, plus a link line in the caption. Built from config only; if it ever fails the announcement still goes out.
+        # Every announcement uses a Discord link button for the global leaderboard.
+        # Keep the URL out of message content so Discord cannot render a large link preview.
         try:
             view = level_up_view(ping_view)
-            link = with_leaderboard_link
         except Exception:
-            logger.warning("[leveling] couldn't build the global leaderboard link", exc_info=True)
-            view, link = ping_view, (lambda t: t)
+            logger.warning("[leveling] couldn't build the global leaderboard button", exc_info=True)
+            view = ping_view
         vk = {"view": view} if view is not None else {}
         if card_style == "text":
             try:
-                await channel.send(link(await self._levelup_text(member, new_level, clone_id)), allowed_mentions=am, **vk)
+                await channel.send(await self._levelup_text(member, new_level, clone_id), allowed_mentions=am, **vk)
             except discord.Forbidden:
                 pass
             return
@@ -565,7 +564,7 @@ class LevelingCog(GuildOnlyCog):
                     p["current_xp_in_level"], p["xp_needed_for_next_level"],
                 )
             file = discord.File(fp=io.BytesIO(card_bytes), filename="levelup." + ("jpg" if card_bytes[:3] == b"\xff\xd8\xff" else "png"))
-            await channel.send(content=link(await self._levelup_text(member, new_level, clone_id, card=True)), file=file, allowed_mentions=am, **vk)
+            await channel.send(content=await self._levelup_text(member, new_level, clone_id, card=True), file=file, allowed_mentions=am, **vk)
         except discord.Forbidden:
             pass
         except Exception as e:
