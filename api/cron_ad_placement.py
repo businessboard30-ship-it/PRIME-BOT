@@ -308,6 +308,20 @@ async def run_ad_placements() -> dict:
 
 class handler(BaseHTTPRequestHandler):
 
+    def _write_json(self, status: int, payload: dict) -> None:
+        """Write a JSON response without treating a disconnected caller as a cron failure."""
+        body = json.dumps(payload).encode()
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # The scheduler/proxy may time out or close after the work completed.
+            # Do not raise into _handle's processing-error path or trigger a retry.
+            logger.info("[cron_ad_placement] client disconnected before response delivery (HTTP %s)", status)
+
     def _authorized(self) -> bool:
         if not CRON_SECRET:
             return False
@@ -325,22 +339,18 @@ class handler(BaseHTTPRequestHandler):
 
     def _handle(self):
         if not self._authorized():
-            self.send_response(401)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "error", "message": "Unauthorized"}).encode())
+            self._write_json(401, {"status": "error", "message": "Unauthorized"})
             return
 
         try:
             result = asyncio.run(run_ad_placements())
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "ok", **result}).encode())
         except Exception as e:
             logger.error(f"[v0] cron_ad_placement error: {e}")
             report_sync("cron_ad_placement", e, "ad placement cron endpoint crashed", "cron_ad_placement")
-            self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps({"status": "error", "message": str(e)}).encode())
+            self._write_json(500, {"status": "error", "message": str(e)})
+            return
+
+        # Response delivery is separate from placement execution. If the caller
+        # has gone away, placements have already completed; never report/re-run
+        # them as a cron failure merely because this write broke.
+        self._write_json(200, {"status": "ok", **result})
