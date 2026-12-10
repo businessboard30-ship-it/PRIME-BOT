@@ -16843,6 +16843,18 @@ class Database:
                 str(user_id), str(version))
             return row is not None
 
+    async def accepted_leaderboard_terms_users(self, user_ids, version: str) -> set:
+        """Which of these users accepted exactly this Terms version (ids as strings)."""
+        ids = [str(u) for u in user_ids]
+        if not ids:
+            return set()
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT user_id FROM leaderboard_terms_acceptances WHERE terms_version = $2 AND user_id = ANY($1::text[])",
+                ids, str(version))
+            return {r["user_id"] for r in rows}
+
     async def record_leaderboard_terms_acceptance(self, user_id, version: str) -> None:
         """Idempotent: accepting the same version twice keeps the first timestamp."""
         pool = await get_pool()

@@ -15,7 +15,7 @@ GET  /api/public_leaderboard?page=0                 -> 401 code=signin_required 
   entries: [{"rank", "xp", "level", "name", "avatar", "hidden"}]
 
 Privacy: only players who are signed-in members and have NOT opted out show a name and avatar; everyone else is "Hidden player" with
-no avatar. No user id or database id is ever returned and nothing in a board page is viewer-specific. Because a page is only for
+no avatar. A player who has not accepted the current Terms is shown as "Hidden player" too. No user id or database id is ever returned and nothing in a board page is viewer-specific. Because a page is only for
 signed-in people, responses are "private, no-store": no CDN or shared cache may keep one for anyone else. Per-IP rate limit; errors are generic.
 """
 import asyncio
@@ -70,12 +70,14 @@ def safe_avatar(url):
     return url if p.scheme == "https" and p.hostname in AVATAR_HOSTS and len(url) <= 300 else None
 
 
-def public_view(hit: dict, page: int) -> dict:
-    """The public shape of a cached page. Builds new dicts from an allow-list, so a new private field can't slip through."""
+def public_view(hit: dict, page: int, accepted=frozenset()) -> dict:
+    """The public shape of a cached page. Builds new dicts from an allow-list, so a new private field can't slip through.
+    A player shows a name and picture only if the existing rules allow it (signed-in member, not opted out) AND they have accepted
+    the current Terms (`accepted` = their ids). Accepting never makes anyone visible who the privacy setting hides."""
     from api import dash_member as m
     entries = []
     for e in hit["entries"]:
-        hidden = bool(e["hidden"])
+        hidden = bool(e["hidden"]) or str(e.get("_uid")) not in accepted
         entries.append({"rank": int(e["rank"]), "xp": int(e["xp"]), "level": int(e["level"]), "hidden": hidden,
                         "name": "Hidden player" if hidden else str(e["name"])[:80],
                         "avatar": None if hidden else safe_avatar(e["avatar"])})
@@ -123,6 +125,11 @@ def _terms_required():
                  "message": "You must accept the Terms and Conditions to view the leaderboard."}
 
 
+async def _accepted_ids(db, hit) -> set:
+    ok = await db.accepted_leaderboard_terms_users([e["_uid"] for e in hit["entries"]], config.LEADERBOARD_TERMS_VERSION)
+    return {str(i) for i in ok}
+
+
 async def build(method: str, query: dict, headers, body: dict | None = None) -> tuple[int, dict]:
     body = body or {}
     db = await _db()
@@ -167,7 +174,8 @@ async def build(method: str, query: dict, headers, body: dict | None = None) -> 
     page = m.board_page_number((query.get("page") or [None])[0])
     if page is None:
         return 400, {"ok": False, "message": "That page isn't available."}
-    return 200, public_view(await m.board_page(page, db), page)
+    hit = await m.board_page(page, db)
+    return 200, public_view(hit, page, await _accepted_ids(db, hit))
 
 
 class handler(BaseHTTPRequestHandler):
