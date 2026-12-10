@@ -1433,33 +1433,68 @@
   }
 
   function meBoard(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" })), page = 0;
-    add(main, [pageHead("Leaderboard", "Global leaderboard"), box]);
+    var box = h("div", { class: "lbx" }, h("p", { class: "muted", text: "Loading\u2026" })), page = 0, top3 = null, seq = 0;
+    add(main, [pageHead("Leaderboard", "Global XP Leaderboard"), box]);
+    function fmt(n) { return (+n || 0).toLocaleString("en-US"); }
+    function okAvatar(u) { return typeof u === "string" && /^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(u); }
+    function av(e, size) {
+      var a = h("span", { class: "lbx-av " + size + (e.hidden ? " is-hidden" : ""), "aria-hidden": "true" },
+        h("span", { class: "lbx-av-i", text: e.hidden ? "?" : (String(e.name || "?").trim().charAt(0) || "?").toUpperCase() }));
+      if (!e.hidden && okAvatar(e.avatar)) {
+        var img = h("img", { alt: "", width: 96, height: 96, loading: "lazy", referrerpolicy: "no-referrer" });
+        img.addEventListener("error", function () { img.remove(); });
+        img.addEventListener("load", function () { a.classList.add("has-img"); });
+        img.src = e.avatar; a.appendChild(img);
+      }
+      return a;
+    }
+    function nm(e, cls) { return h("span", { class: cls + (e.hidden ? " is-hidden" : ""), text: (e.hidden ? "Hidden player" : e.name) + (e.you ? " (you)" : "") }); }
+    function podium(list) {
+      var wrap = h("div", { class: "lbx-podium", role: "list", "aria-label": "Top three players" });
+      list.slice(0, 3).forEach(function (e) {
+        wrap.appendChild(h("article", { class: "lbx-pod pod-" + e.rank + (e.you ? " is-you" : ""), role: "listitem",
+          "aria-label": "Rank " + e.rank + ": " + (e.hidden ? "Hidden player" : e.name) + ", level " + e.level + ", " + fmt(e.xp) + " XP" },
+          h("span", { class: "lbx-medal", text: String(e.rank) }), av(e, "xl"), nm(e, "lbx-pod-name"),
+          h("span", { class: "lbx-pod-level", text: "Level " + e.level }), h("span", { class: "lbx-pod-xp", text: fmt(e.xp) + " XP" }),
+          h("span", { class: "lbx-step", "aria-hidden": "true" }, h("b", { text: String(e.rank) }))));
+      });
+      return wrap;
+    }
     function load() {
-      api("member_leaderboard", { page: page }).then(function (j) {
+      var my = ++seq;
+      var main = api("member_leaderboard", { page: page });
+      var extra = (page > 0 && !top3) ? api("member_leaderboard", { page: 0 }).catch(function () { return null; }) : null;
+      Promise.all([main, extra]).then(function (res) {
+        if (my !== seq) return;
+        var j = res[0];
+        if (page === 0) top3 = j.entries.slice(0, 3); else if (res[1]) top3 = res[1].entries.slice(0, 3);
         box.textContent = "";
         var show = h("input", { type: "checkbox", "aria-label": "Show my name on the web leaderboard" }); show.checked = !!j.show_me;
         show.addEventListener("change", function () {
-          api("member_board_pref", null, { show: show.checked }).then(function () { toast("Saved"); load(); })
+          api("member_board_pref", null, { show: show.checked }).then(function () { toast("Saved"); top3 = null; load(); })
             .catch(function (e) { show.checked = !show.checked; toast(e.message, "err"); });
         });
-        box.appendChild(h("label", { class: "muted" }, show, " Show my name and picture on the leaderboard, including the public website (otherwise I appear as \u201cHidden player\u201d)"));
-        if (j.me) box.appendChild(h("div", { class: "card rv" }, h("b", { text: "You: #" + j.me.rank.toLocaleString() + " of " + j.me.players.toLocaleString() }),
-          h("p", { class: "muted", text: j.me.xp.toLocaleString() + " XP \u00b7 Level " + j.me.level })));
-        if (!j.entries.length) { box.appendChild(h("div", { class: "card empty" }, h("p", { class: "muted", text: "Nobody has earned XP yet." }))); return; }
-        var list = h("div", { class: "card rv" }); box.appendChild(list);
-        j.entries.forEach(function (e) {
-          list.appendChild(h("div", { class: "row", style: "gap:10px;align-items:center;padding:6px 0" + (e.you ? ";font-weight:600" : "") },
-            h("span", { text: "#" + e.rank, style: "min-width:44px" }),
-            e.avatar ? h("img", { src: e.avatar, alt: "", referrerpolicy: "no-referrer", width: 28, height: 28, style: "border-radius:50%" }) : h("span", { style: "width:28px;height:28px;border-radius:50%;background:var(--tint);display:inline-block" }),
-            h("span", { class: "grow", text: e.name + (e.you ? " (you)" : ""), style: e.hidden ? "opacity:.7" : "" }),
-            h("span", { class: "muted", text: "Lv " + e.level + " \u00b7 " + e.xp.toLocaleString() + " XP" })));
-        });
-        var prev = h("button", { class: "btn sm ghost", text: "Previous", type: "button" }), next = h("button", { class: "btn sm ghost", text: "Next", type: "button" });
-        prev.disabled = page <= 0; next.disabled = page >= j.pages - 1;
-        prev.addEventListener("click", function () { page--; load(); }); next.addEventListener("click", function () { page++; load(); });
-        box.appendChild(h("div", { class: "row", style: "gap:8px;align-items:center" }, prev, h("span", { class: "muted", text: "Page " + (page + 1) + " of " + j.pages }), next));
-      }).catch(function (e) { box.textContent = ""; fail(box, e); });
+        if (j.total > 0) box.appendChild(h("p", { class: "lbx-total", text: fmt(j.total) + (j.total === 1 ? " ranked player" : " ranked players") }));
+        if (j.me) box.appendChild(h("div", { class: "lbx-me" }, h("b", { text: "You: #" + fmt(j.me.rank) + " of " + fmt(j.me.players) }),
+          h("span", { class: "muted", text: fmt(j.me.xp) + " XP \u00b7 Level " + j.me.level })));
+        if (!j.entries.length) { box.appendChild(h("div", { class: "card empty" }, h("p", { class: "muted", text: "Nobody has earned XP yet." }))); }
+        else {
+          if (top3 && top3.length) box.appendChild(podium(top3));
+          var rows = page === 0 ? j.entries.slice(3) : j.entries;
+          if (rows.length) {
+            var ol = h("ol", { class: "lbx-list", "aria-label": "Player rankings" }); box.appendChild(ol);
+            rows.forEach(function (e) {
+              ol.appendChild(h("li", { class: "lbx-row" + (e.you ? " is-you" : "") }, h("span", { class: "lbx-rank", text: "#" + e.rank }), av(e, "sm"), nm(e, "lbx-name"),
+                h("span", { class: "lbx-stats" }, h("span", { class: "lbx-level", text: "Level " + e.level }), h("span", { class: "lbx-xp", text: fmt(e.xp) + " XP" }))));
+            });
+          }
+          var prev = h("button", { class: "btn sm", text: "\u2190 Previous", type: "button" }), next = h("button", { class: "btn sm", text: "Next \u2192", type: "button" });
+          prev.disabled = page <= 0; next.disabled = page >= j.pages - 1;
+          prev.addEventListener("click", function () { page--; load(); }); next.addEventListener("click", function () { page++; load(); });
+          if (j.pages > 1) box.appendChild(h("nav", { class: "lbx-pager", "aria-label": "Leaderboard pages" }, prev, h("span", { class: "lbx-page", "aria-live": "polite", text: "Page " + (page + 1) + " of " + j.pages }), next));
+        }
+        box.appendChild(h("label", { class: "lbx-pref muted" }, show, h("span", { text: " Show my name and picture on the leaderboard, including the public website (otherwise I appear as \u201cHidden player\u201d)" })));
+      }).catch(function (e) { if (my !== seq) return; box.textContent = ""; fail(box, e); });
     }
     load();
   }
