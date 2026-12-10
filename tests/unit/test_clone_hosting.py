@@ -111,7 +111,10 @@ def test_sent_once_then_skipped_until_the_list_changes(send_env, monkeypatch):
     assert any(k.startswith("clone_hosting_dm:7:") for k in db.store)
     n = len(sent)
     assert run(ch.send_hosting_guide(bot, delay=0)) is False and len(sent) == n      # same list: not sent again
-    monkeypatch.setenv("GROQ_API_KEY", "k")                                         # list changed -> sent again
+    monkeypatch.setenv("GROQ_API_KEY", "k")                                         # list changed, but only a day later: still held back
+    assert run(ch.send_hosting_guide(bot, delay=0)) is False and len(sent) == n
+    real = ch.time.time
+    monkeypatch.setattr(ch.time, "time", lambda: real() + ch.MIN_RESEND_SECONDS + 5)   # a week later the changed list is sent
     assert run(ch.send_hosting_guide(bot, delay=0)) is True and len(sent) > n
 
 
@@ -178,3 +181,24 @@ def test_a_clone_seen_under_two_services_sends_once_per_service_not_forever(send
         run(ch.send_hosting_guide(bot, delay=0))
     assert len({c for _, _, c in sent if c.startswith("**Hosting")}) == 2        # one DM per service, no ping-pong
     assert sum(1 for _, _, c in sent if c.startswith("**Hosting")) == 2
+
+
+def test_a_list_that_flips_between_starts_cannot_resend_every_restart(send_env, monkeypatch):
+    from modules import owner_env
+    bot, db, sent, _ = send_env
+    states = iter([{"PAYSTACK_SECRET_KEY": "v"}, {}, {"PAYSTACK_SECRET_KEY": "v"}, {}, {}, {"PAYSTACK_SECRET_KEY": "v"}])
+
+    async def flaky():                                      # the saved-names lookup sometimes comes back short -> different list
+        return next(states)
+    monkeypatch.setattr(owner_env, "load_all", flaky)
+    monkeypatch.setenv("PAYSTACK_SECRET_KEY", "secret")
+    for _ in range(6):
+        run(ch.send_hosting_guide(bot, delay=0))
+    assert sum(1 for _, _, c in sent if c.startswith("**Hosting")) == 1
+
+
+def test_a_signature_saved_before_timestamps_existed_never_causes_a_resend_on_deploy():
+    assert ch._is_due("abc123", "abc123", 1000.0) is False
+    assert ch._is_due("abc123", "different", 1000.0) is False            # treated as just sent
+    assert ch._is_due("abc123@500", "different", 500 + ch.MIN_RESEND_SECONDS) is True
+    assert ch._is_due(None, "x", 1.0) is True
