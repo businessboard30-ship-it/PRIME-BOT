@@ -97,7 +97,7 @@ def test_checkout_loader_is_shared_recoverable_and_safe():
     js = Path("dashboard/assets/dash.js").read_text()
     css = Path("dashboard/assets/dash.css").read_text()
     fn = js[js.index("function startCheckout"):js.index("function renderMe")]
-    assert js.count('api("checkout_user"') == 1 and js.count("startCheckout(p.product, o.provider") == 1 and js.count("planGrid(") >= 3   # /me and /dev share one grid
+    assert js.count('api("checkout_user"') == 1 and js.count("startCheckout(p.product, o.provider") == 2 and js.count("planGrid(") >= 3   # /me and /dev share one grid
     assert "ringsArt()" in fn and "innerHTML" not in fn
     assert "pageshow" in js and "endCheckoutUi" in js and "Cancel" in fn                        # not stuck after Back / slow start
     assert r'/^https:\/\//' in fn                                                              # only follows an https checkout link
