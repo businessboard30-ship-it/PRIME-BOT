@@ -98,8 +98,8 @@ def test_theme_script_loads_first_and_is_csp_safe():
 
 def test_theme_script_stores_only_the_display_preference():
     keys = set(re.findall(r'localStorage\.(?:get|set|remove)Item\(([^,)]+)', THEME_JS))
-    assert keys == {"KEY"}
-    assert 'var KEY = "primebot.dash.theme"' in THEME_JS
+    assert keys == {"KEY", "LOOK_KEY"}                       # light/dark/auto and the colour style: display preferences only
+    assert 'var KEY = "primebot.dash.theme"' in THEME_JS and 'var LOOK_KEY = "primebot.dash.look"' in THEME_JS
     assert "innerHTML" not in THEME_JS and "eval(" not in THEME_JS
 
 
