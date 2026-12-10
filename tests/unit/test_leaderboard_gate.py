@@ -26,7 +26,9 @@ def gate(board, monkeypatch):
 
     async def rec(uid, version):
         accepted.add((str(uid), version))
-    db.has_accepted_leaderboard_terms, db.record_leaderboard_terms_acceptance = has, rec
+    async def many(uids, version):
+        return {str(i) for i in uids if (str(i), version) in accepted}
+    db.has_accepted_leaderboard_terms, db.record_leaderboard_terms_acceptance, db.accepted_leaderboard_terms_users = has, rec, many
     db.sessions["site9"] = {"kind": "site", "iat": 1, "user": {"id": "9", "username": "Nine", "avatar_url": "https://cdn.discordapp.com/n.png"}}
     monkeypatch.setattr(pl, "_initialized", True)
     pl._hits.clear()
@@ -128,6 +130,33 @@ def test_configured_version_matches_the_published_terms_page():
     y, m, d = (int(x) for x in V.split("-"))
     month = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][m - 1]
     assert f"Effective date: {d} {month} {y}" in html, "Terms changed (or LEADERBOARD_TERMS_VERSION did): keep them in step so everyone is asked again"
+
+
+# ---- visibility needs acceptance too ----
+def test_visible_players_who_have_not_accepted_show_as_hidden(gate):
+    accepted, _ = gate
+    accepted.add(("6", V))                                   # the viewer; Ann (111) is visible by privacy setting but has NOT accepted
+    _, p = run(query={"page": "0"}, headers=AUTH)
+    assert p["entries"][0]["hidden"] is True and p["entries"][0]["name"] == "Hidden player" and p["entries"][0]["avatar"] is None
+    assert "Ann" not in str(p)
+    accepted.add(("111", V))                                 # once Ann accepts she shows again
+    assert run(query={"page": "0"}, headers=AUTH)[1]["entries"][0]["name"] == "Ann"
+
+
+def test_accepting_never_unhides_an_opted_out_player(gate):
+    accepted, board = gate
+    board["profiles"].pop("6")                               # user 6 opted out (board_profiles no longer returns them)
+    accepted.update({("6", V), ("111", V), ("333", V)})
+    es = run(query={"page": "0"}, headers=AUTH)[1]["entries"]
+    assert es[1]["hidden"] is True and es[1]["name"] == "Hidden player" and es[0]["name"] == "Ann"
+
+
+def test_old_terms_acceptance_does_not_make_a_player_visible(gate, monkeypatch):
+    accepted, _ = gate
+    accepted.update({("6", V), ("111", V)})
+    monkeypatch.setattr(config, "LEADERBOARD_TERMS_VERSION", "2099-01-01")
+    accepted.add(("6", "2099-01-01"))
+    assert run(query={"page": "0"}, headers=AUTH)[1]["entries"][0]["hidden"] is True
 
 
 # ---- other actions, privacy, protocol ----

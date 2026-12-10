@@ -36,7 +36,9 @@ def _wire():
 
     async def rec(uid, version):
         ACCEPTED.add((str(uid), version))
-    db.has_accepted_leaderboard_terms, db.record_leaderboard_terms_acceptance = has, rec
+    async def many(uids, version):
+        return {str(i) for i in uids if (str(i), version) in ACCEPTED}
+    db.has_accepted_leaderboard_terms, db.record_leaderboard_terms_acceptance, db.accepted_leaderboard_terms_users = has, rec, many
 
 
 def get(page=None, token="sid", accepted=True):
@@ -44,7 +46,7 @@ def get(page=None, token="sid", accepted=True):
     _wire()
     ACCEPTED.clear()
     if accepted:
-        ACCEPTED.add(("6", config.LEADERBOARD_TERMS_VERSION))
+        ACCEPTED.update({("6", config.LEADERBOARD_TERMS_VERSION), ("111", config.LEADERBOARD_TERMS_VERSION)})
     q = {} if page is None else {"page": [str(page)]}
     return asyncio.run(pl.build("GET", q, {"Authorization": f"Bearer {token}"} if token else {}))
 
@@ -81,7 +83,7 @@ def test_hidden_players_have_no_name_avatar_or_id(board):
 def test_a_hidden_profile_never_reaches_the_response_even_if_the_cache_holds_a_name(board):
     # Defence in depth: a "hidden" entry is blanked by the serializer itself, whatever the cached row says.
     hit = {"entries": [{"_uid": "5", "rank": 1, "xp": 10, "level": 1, "name": "Secret", "avatar": "https://cdn.discordapp.com/x.png", "hidden": True}], "total": 1}
-    out = pl.public_view(hit, 0)["entries"][0]
+    out = pl.public_view(hit, 0, {"5"})["entries"][0]
     assert out["name"] == "Hidden player" and out["avatar"] is None and "_uid" not in out
 
 
