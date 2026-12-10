@@ -1069,21 +1069,27 @@ def _check_oauth_configured():
         _fail(503, "The dashboard isn't configured yet.")
 
 
-def _authorize_url(state: str, prompt: str) -> str:
+def _authorize_url(state: str, prompt: str, scope: str = "identify guilds") -> str:
     q = {"client_id": config.DISCORD_OAUTH_CLIENT_ID, "redirect_uri": config.DASH_OAUTH_REDIRECT_URI,
-         "response_type": "code", "scope": "identify guilds", "state": state, "prompt": prompt}
+         "response_type": "code", "scope": scope, "state": state, "prompt": prompt}
     return f"{AUTHORIZE_URL}?{urlencode(q)}"
 
 
-async def _oauth_login():
+async def _oauth_login(site: bool = False):
     _check_oauth_configured()
     state = _secrets.token_urlsafe(24)
-    await db.create_login_oauth_state(state, return_to="dash")
-    raise _Reply(302, location=_authorize_url(state, "none"))
+    # "site" = sign-in started from the public website's leaderboard gate: the browser comes back to the website, with a
+    # session of kind "site" that the dashboard API refuses (it only accepts kind "dash").
+    await db.create_login_oauth_state(state, return_to="site" if site else "dash")
+    raise _Reply(302, location=_authorize_url(state, "none", "identify" if site else "identify guilds"))
 
 
 def _back(fragment: str):
     raise _Reply(302, location=f"{config.DASH_PAGES_URL}/#{fragment}")
+
+
+def _back_site(fragment: str):
+    raise _Reply(302, location=f"{config.GLOBAL_LEADERBOARD_URL}#{fragment}")
 
 
 def _github_callback(query: dict):
@@ -1095,14 +1101,45 @@ def _github_callback(query: dict):
     _back(urlencode({"gh_code": query["code"][0], "gh_state": query["state"][0]}))
 
 
+async def _site_callback(query: dict, code):
+    """Sign-in for the website leaderboard gate. Reads only who the person is (identify), never their servers, and stores a
+    minimal session of kind "site". Always ends in a redirect back to the website."""
+    if query.get("error") or not code:
+        _back_site("error=cancelled")
+    try:
+        timeout = aiohttp.ClientTimeout(total=12)
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            async with s.post(TOKEN_URL, data={
+                "client_id": config.DISCORD_OAUTH_CLIENT_ID, "client_secret": config.DISCORD_OAUTH_CLIENT_SECRET,
+                "grant_type": "authorization_code", "code": code, "redirect_uri": config.DASH_OAUTH_REDIRECT_URI,
+            }) as r:
+                r.raise_for_status()
+                token = (await r.json())["access_token"]
+            async with s.get(f"{DISCORD_API}/users/@me", headers={"Authorization": f"Bearer {token}"}) as r:
+                r.raise_for_status()
+                me = await r.json()
+    except Exception:
+        logger.exception("website leaderboard OAuth exchange failed")
+        _back_site("error=failed")
+    uid = me["id"]
+    avatar = (f"https://cdn.discordapp.com/avatars/{uid}/{me['avatar']}.png?size=64" if me.get("avatar")
+              else f"https://cdn.discordapp.com/embed/avatars/{(int(uid) >> 22) % 6}.png")
+    sid = await db.create_login_session({
+        "kind": "site", "iat": int(time.time()),
+        "user": {"id": uid, "username": me.get("global_name") or me.get("username") or "Discord user", "avatar_url": avatar}})
+    _back_site("session=" + sid)
+
+
 async def _oauth_callback(query: dict):
     if (query.get("state", [""])[0] or "").startswith("gh."):
         _github_callback(query)
-    if query.get("error"):
-        _back("error=" + urlencode({"": "Sign-in was cancelled."})[1:])
     state, code = query.get("state", [None])[0], query.get("code", [None])[0]
     popped = await db.pop_login_oauth_state(state) if state else None
     rt = (popped or {}).get("return_to") or ""
+    if rt == "site":
+        await _site_callback(query, code)
+    if query.get("error"):
+        _back("error=" + urlencode({"": "Sign-in was cancelled."})[1:])
     stepup_dev = rt.startswith("dash_stepup_dev:") or rt.startswith("dash_stepup_me:")
     stepup_me = rt.startswith("dash_stepup_me:")
     stepup_sid = (rt[rt.index(":") + 1:] if stepup_dev else rt[len("dash_stepup:"):]) if (stepup_dev or rt.startswith("dash_stepup:")) else None
@@ -1270,7 +1307,7 @@ async def _route(method: str, query: dict, headers, body: dict):
     if method == "GET" and (q("code") or q("error")):
         await _oauth_callback(query)
     if method == "GET" and action == "login":
-        await _oauth_login()
+        await _oauth_login(site=q("return") == "site")
     if method == "GET" and action == "schema":
         raise _Reply(200, {"ok": True, **S.public_schema()})
 

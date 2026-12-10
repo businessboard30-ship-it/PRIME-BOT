@@ -2,17 +2,17 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Global XP Leaderboard — PRIME BOT × WELCOME BOT</title>
-<meta name="description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.">
+<meta name="description" content="The top players across every PRIME BOT community, ranked by total XP. Sign in with Discord and accept the Terms to view it.">
 <meta name="robots" content="index,follow">
 <meta name="color-scheme" content="light"><meta name="theme-color" content="#ffffff">
 <link rel="canonical" href="https://prime-bot-site.pages.dev/leaderboard/">
 <meta property="og:type" content="website"><meta property="og:site_name" content="PRIME BOT × WELCOME BOT">
-<meta property="og:title" content="Global XP Leaderboard — PRIME BOT × WELCOME BOT"><meta property="og:description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.">
+<meta property="og:title" content="Global XP Leaderboard — PRIME BOT × WELCOME BOT"><meta property="og:description" content="The top players across every PRIME BOT community, ranked by total XP. Sign in with Discord and accept the Terms to view it.">
 <meta property="og:url" content="https://prime-bot-site.pages.dev/leaderboard/"><meta property="og:image" content="https://prime-bot-site.pages.dev/og.png">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="PRIME BOT × WELCOME BOT: black and white HUD artwork with rotating hex rings">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Global XP Leaderboard — PRIME BOT × WELCOME BOT">
-<meta name="twitter:description" content="The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed."><meta name="twitter:image" content="https://prime-bot-site.pages.dev/og.png">
+<meta name="twitter:description" content="The top players across every PRIME BOT community, ranked by total XP. Sign in with Discord and accept the Terms to view it."><meta name="twitter:image" content="https://prime-bot-site.pages.dev/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/site.webmanifest">
 <link rel="stylesheet" href="/assets/site.css?v=20261205">
@@ -30,11 +30,18 @@
 <section class="page-hero lb-hero"><div class="wrap">
 <p class="eyebrow">PRIME BOT community</p>
 <h1 class="crack">Global XP Leaderboard</h1>
-<p class="lead">The top players across every PRIME BOT community, ranked by total XP. Open to everyone, no sign-in needed.</p>
+<p class="lead">The top players across every PRIME BOT community, ranked by total XP. Sign in with Discord and accept the Terms to view it.</p>
 <p class="lb-total" id="lb-total" aria-live="polite"></p>
 <div class="lb-podium" id="lb-podium" role="list" aria-label="Top three players"></div>
 </div></section>
 <section id="rankings" class="lb-rankings"><div class="wrap">
+<div class="lb-gate" id="lb-gate" hidden>
+<div class="lb-gate-card" role="region" aria-labelledby="lb-gate-title">
+<h2 id="lb-gate-title">Sign in to view the leaderboard</h2>
+<p>The global leaderboard is for signed-in PRIME BOT members. Sign in with your Discord account to continue. We only read your Discord name and picture.</p>
+<p class="lb-gate-err" id="lb-gate-err" role="alert" hidden></p>
+<a class="btn primary" id="lb-signin" href="#">Sign in with Discord</a>
+</div></div>
 <div class="lb-head"><h2>Rankings</h2><p class="legal mb0" id="lb-page-note"></p></div>
 <div id="lb-state" class="lb-state" role="status" aria-live="polite"><p class="note">Loading the leaderboard…</p></div>
 <ol class="lb-list" id="lb-list" aria-label="Player rankings"></ol>
@@ -43,8 +50,18 @@
 <span class="lb-page" id="lb-page" aria-live="polite"></span>
 <button class="btn sm" type="button" id="lb-next">Next →</button>
 </nav>
-<noscript><p class="note">The leaderboard needs JavaScript to load. In Discord, use <code>/leaderboard</code> instead.</p></noscript>
-<div class="note reveal mt"><strong>Privacy:</strong> a player appears by name and picture only if they have signed in to the web dashboard and have not hidden themselves. Everyone else is shown as “Hidden player”, with no picture. You can change your own setting any time in the dashboard.</div>
+<div class="tc-backdrop" id="lb-terms" hidden>
+<div class="tc-dialog" role="dialog" aria-modal="true" aria-labelledby="tc-title" aria-describedby="tc-must">
+<p class="tc-kicker">One more step</p>
+<h2 id="tc-title">Terms and Conditions</h2>
+<p class="tc-must" id="tc-must"><strong>YOU MUST ACCEPT THE TERMS AND CONDITIONS TO VIEW THE LEADERBOARD.</strong></p>
+<p class="tc-links">Read the full <a href="/terms/" target="_blank" rel="noopener">Terms and Conditions</a> and the <a href="/privacy/" target="_blank" rel="noopener">Privacy Policy</a> (both open in a new tab).</p>
+<label class="tc-check" for="tc-agree"><input type="checkbox" id="tc-agree"><span>I have read and agree to the Terms and Conditions and Privacy Policy.</span></label>
+<p class="tc-err" id="tc-err" role="alert" hidden></p>
+<div class="tc-actions"><button class="btn" type="button" id="tc-decline">Decline</button><button class="btn primary" type="button" id="tc-accept" disabled>Accept &amp; Continue</button></div>
+</div></div>
+<noscript><p class="note">Signing in and viewing the leaderboard needs JavaScript. In Discord, use <code>/leaderboard</code> instead.</p></noscript>
+<div class="note reveal mt" id="lb-privacy"><strong>Privacy:</strong> a player appears by name and picture only if they have signed in to the web dashboard and have not hidden themselves. Everyone else is shown as “Hidden player”, with no picture. You can change your own setting any time in the dashboard.</div>
 <div class="btn-row reveal center mt"><a class="btn primary" href="https://prime-bot-dash.pages.dev/" data-dash data-dash-hash="#/me/leaderboard" rel="noopener">See my rank &amp; privacy</a><a class="btn" href="/#invite">Add to Discord</a></div>
 </div></section>
 </main>
@@ -61,5 +78,5 @@
 <span>PRIME BOT × WELCOME BOT is not affiliated with or endorsed by Discord Inc. “Discord” is a trademark of Discord Inc.</span>
 <span>© 2026 Maxwell Dumenya. All rights reserved.</span>
 </div></div></footer>
-<script src="/assets/config.js?v=20261205"></script><script src="/assets/leaderboard.js?v=20261210" defer></script><script src="/assets/site.js?v=20261205" defer></script><script src="/assets/theme.js?v=20261205" defer></script>
+<script src="/assets/config.js?v=20261205"></script><script src="/assets/leaderboard.js?v=20261211" defer></script><script src="/assets/site.js?v=20261205" defer></script><script src="/assets/theme.js?v=20261205" defer></script>
 </body></html>
