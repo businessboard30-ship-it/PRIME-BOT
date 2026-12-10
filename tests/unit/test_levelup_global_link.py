@@ -1,5 +1,5 @@
-"""Every level-up announcement (image card, custom/tier/evolved card, text-only, voice) links to the public global leaderboard,
-alongside the existing "Pings off" button, and never depends on the website being reachable."""
+"""Every level-up announcement (image card, custom/tier/evolved card, text-only, voice) has a link BUTTON to the public global leaderboard
+(the URL is kept out of the message text so Discord shows no big link preview), alongside the existing "Pings off" button, and never depends on the website being reachable."""
 import asyncio
 import inspect
 
@@ -98,10 +98,10 @@ def parts(view):
 
 def assert_has_link(args, kw):
     content = kw.get("content") if "content" in kw else args[0]
-    assert f"[Global Leaderboard]({URL})" in content
+    assert URL not in content and "pages.dev" not in content           # no URL in the text: no link preview
     assert ("link", URL) in parts(kw["view"])
     btn = [c for c in kw["view"].children if getattr(c, "url", None) == URL][0]
-    assert btn.style is discord.ButtonStyle.link and btn.label == "Global Leaderboard"
+    assert btn.style is discord.ButtonStyle.link and btn.label == "Global XP Leaderboard"
 
 
 def test_url_comes_from_the_configured_website_not_a_hardcoded_host():
@@ -111,7 +111,7 @@ def test_url_comes_from_the_configured_website_not_a_hardcoded_host():
     assert lb.global_leaderboard_url() == URL
 
 
-def test_image_card_has_link_button_caption_link_and_keeps_the_ping_button_and_card(cog):
+def test_image_card_has_link_button_and_keeps_the_ping_button_and_card(cog):
     args, kw = send(cog, "card")
     assert_has_link(args, kw)
     assert "lvlup_ping:5:9" in parts(kw["view"])                        # existing XP-ping button still there, same view
@@ -120,7 +120,7 @@ def test_image_card_has_link_button_caption_link_and_keeps_the_ping_button_and_c
     assert isinstance(kw["allowed_mentions"], discord.AllowedMentions)
 
 
-def test_text_only_announcement_gets_the_link_without_rendering(cog, monkeypatch):
+def test_text_only_announcement_gets_the_button_without_rendering(cog, monkeypatch):
     def boom(*a, **k):
         raise AssertionError("text mode must not render a card")
     monkeypatch.setattr(lv, "render_level_card", boom)
@@ -131,7 +131,7 @@ def test_text_only_announcement_gets_the_link_without_rendering(cog, monkeypatch
     assert args[0].startswith("🎉 <@9> leveled up to **level 3**!")
 
 
-def test_evolved_tier_and_custom_cards_keep_their_renderers_and_get_the_link(cog, monkeypatch):
+def test_evolved_tier_and_custom_cards_keep_their_renderers_and_get_the_button(cog, monkeypatch):
     seen = []
     monkeypatch.setattr(lv, "render_level_card_evolved", lambda *a, **k: seen.append("evolved") or PNG)
     args, kw = send(cog, "card", level=12)
@@ -167,7 +167,7 @@ def test_link_alone_when_there_is_no_ping_button(cog):
     assert parts(kw["view"]) == [("link", URL)]
 
 
-def test_render_failure_fallback_still_announces_with_the_link(cog, monkeypatch):
+def test_render_failure_fallback_still_announces_with_the_button(cog, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("pillow exploded")
     monkeypatch.setattr(lv, "render_level_card", boom)
@@ -195,12 +195,6 @@ def test_no_network_call_to_the_website_while_announcing(cog, monkeypatch):
     monkeypatch.setattr(lv.aiohttp, "ClientSession", lambda *a, **k: Spy())
     send(cog, "card")
     assert urls and all("leaderboard" not in u and "pages.dev" not in u for u in urls)    # only the member's avatar is fetched
-
-
-def test_caption_link_is_left_off_rather_than_overflowing_discords_limit():
-    long = "x" * 1990
-    assert lb.with_leaderboard_link(long) == long
-    assert lb.with_leaderboard_link("hi").endswith(f"[Global Leaderboard]({URL})")
 
 
 def test_voice_xp_uses_the_same_shared_sender():
