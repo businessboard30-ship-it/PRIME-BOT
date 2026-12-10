@@ -299,7 +299,14 @@ async def _member_server_ids(uid, db):
     # Only servers already associated with this signed-in member are selectable.
     return {str(r["guild_id"]) for r in await db.member_servers(uid, all_bots=True)}
 async def member_plans(uid, q, db):
-    return {"plans": _plans_view(await db.entitlements_list(uid)), "pay": await pay_view(db), "purchases": _discord_purchase_catalog(), "servers": [{"guild_id": str(r["guild_id"]), "name": str(r.get("guild_name") or "Server")[:100]} for r in await db.member_servers(uid, all_bots=True)]}
+    try:
+        servers = await db.member_servers(uid, all_bots=True)
+    except Exception:
+        logger.exception("member_plans: couldn't load selectable servers")
+        servers = []
+    return {"plans": _plans_view(await db.entitlements_list(uid)), "pay": await pay_view(db),
+            "purchases": _discord_purchase_catalog(),
+            "servers": [{"guild_id": str(r["guild_id"]), "name": str(r.get("guild_name") or "Server")[:100]} for r in servers]}
 
 
 async def checkout_user(uid, body, db):
@@ -331,8 +338,12 @@ async def checkout_user(uid, body, db):
     intent = {"payment_type": product, "user_id": uid, "guild_id": int(guild_id) if guild_id else None,
               "clone_id": None, "price_usd": price, "extra": {}}
     try:
-        from payments_manual import create_checkout_for_intent
-        url = await create_checkout_for_intent(intent, "GH" if provider == "paystack" else "XX")
+        if plan:
+            from payments_manual import _create_user_plan_checkout
+            url = await _create_user_plan_checkout(intent, "GH" if provider == "paystack" else "XX")
+        else:
+            from payments_manual import create_checkout_for_intent
+            url = await create_checkout_for_intent(intent, "GH" if provider == "paystack" else "XX")
     except Exception:
         logger.exception("checkout_user: %s checkout crashed for %s", provider, product)
         url = None
