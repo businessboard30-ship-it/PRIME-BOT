@@ -340,8 +340,10 @@ body.paying{overflow:hidden}
 }
 
 /* Sidebar category dropdowns and bottom account actions */
-.side{display:flex;flex-direction:column;min-height:0}
-.side .nav{flex:1 1 auto;min-height:0}
+.side{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.side .srvhead,.side .search{flex:none}
+/* Only the menu scrolls; the account + Sign out block stays pinned at the bottom instead of floating over the list */
+.side .nav{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-bottom:8px}
 .nav-group{margin:14px 0 0;border-top:1px solid var(--border);padding-top:10px}
 .nav-category{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;list-style:none;cursor:pointer;border-radius:5px;color:var(--group);font-size:11px;font-weight:750;letter-spacing:.075em;text-transform:uppercase;user-select:none}
 .nav-category::-webkit-details-marker{display:none}
