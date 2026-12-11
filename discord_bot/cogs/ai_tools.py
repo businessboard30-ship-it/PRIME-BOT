@@ -42,7 +42,7 @@ import asyncio
 import time
 import logging
 import io
-from modules import ai_bulk, ai_plan
+from modules import ai_bulk, ai_plan, ai_private
 from modules import ai_followup
 from modules.ai_tool_schema import nullable
 from modules.ai_tool_select import select_tools, select_tools_multi
@@ -1965,15 +1965,16 @@ class AIToolsCog(commands.Cog):
         specs = await get_qualifying_commands(source, ignore_cap=True) if guild is not None else []
         return CapabilitiesView(specs, asker_id=user.id, in_server=guild is not None)
 
-    async def _run_reply_turn(self, message: discord.Message, content: str, history: list, peer_turn: bool = False):
+    async def _run_reply_turn(self, message: discord.Message, content: str, history: list, peer_turn: bool = False,
+                              private: bool = False):
         """Returns (text, view_or_None). peer_turn=True (another test bot wrote it): plain chat only, never tools or writes."""
         if mentions_other_bot(content):
             return OTHER_BOT_REFUSAL, None  # refused before any AI call, costs no cap
         quick = None if peer_turn else self._quick_answer(content, message.guild is not None, message.guild)
         if quick:
             return quick  # fixed answer (premium button / invite link), no AI call, costs no cap
-        pref = None if peer_turn else await self._prefs_quick_answer(content, message.author.id)
-        if not pref and not peer_turn:
+        pref = None if (peer_turn or private) else await self._prefs_quick_answer(content, message.author.id)
+        if not pref and not peer_turn and not private:
             pref = await self._memory_quick_answer(
                 content, message.author.id, message.guild.id if message.guild else None,
                 bool(message.guild and message.author.guild_permissions.manage_guild))
@@ -1992,7 +1993,7 @@ class AIToolsCog(commands.Cog):
         perms = message.channel.permissions_for(message.author) if guild else None
 
         proxy = ProxyInteraction(message, self.bot) if guild else None
-        trusted = ai_trust.tools_allowed(history, message.author.id) and not peer_turn   # Phase 7: other people's text never drives commands; a bot's never does
+        trusted = ai_trust.tools_allowed(history, message.author.id) and not peer_turn and not private   # Phase 7: other people's text never drives commands; a bot's never does
         if not trusted:
             logger.info("[ai_trust] command tools withheld for %s: the context holds other people's messages", message.author.id)
         tools = await self._build_command_tools(proxy) if (proxy is not None and trusted) else []
@@ -2013,7 +2014,7 @@ class AIToolsCog(commands.Cog):
             command_context=command_context, history_override=history,
             guild_id=guild_id, kind="reply", tools=None if atts else (tools or None),
             voice=await self._voice_setting(user_id, content, spoke=spoke),
-            file_block=file_block, image_urls=image_urls or None,
+            file_block=file_block, image_urls=image_urls or None, private=private,
         )
         if isinstance(response, dict):
             first_calls = response["tool_calls"]
@@ -2144,6 +2145,11 @@ class AIToolsCog(commands.Cog):
                         "\U0001f399\ufe0f I couldn't make out that voice note. Try again a bit closer to the mic, or type it out.",
                         mention_author=False, allowed_mentions=discord.AllowedMentions.none())
                     return
+            private, content = ai_private.detect(content)        # "private mode": answer only the asker sees, nothing stored
+            if private and not content and not message.attachments:
+                await message.reply(ai_private.PRIVATE_EMPTY, mention_author=False,
+                                    allowed_mentions=discord.AllowedMentions.none())
+                return
             if not content:
                 content = "Look at what I attached and tell me what it is, or summarise it."
             if is_capabilities_question(content) and not mentions_other_bot(content) and not peer_turn:
@@ -2155,7 +2161,7 @@ class AIToolsCog(commands.Cog):
 
             voice_file = None
             async with message.channel.typing():
-                text, view = await self._run_reply_turn(message, content, history, **({"peer_turn": True} if peer_turn else {}))
+                text, view = await self._run_reply_turn(message, content, history, **({"peer_turn": True} if peer_turn else {}), private=private)
                 if text and getattr(text, "voice", False):
                     voice_file = await self._voice_file(
                         message.author.id, str(text), explicit=heard_voice or ai_voice.wants_voice(content))
@@ -2174,7 +2180,12 @@ class AIToolsCog(commands.Cog):
                     view.add_item(dash_btn)
             none = discord.AllowedMentions.none()
             if message.guild is not None:
-                text, view = hide_long_reply(text, message.author.id, view)
+                if private and text:
+                    pview = discord.ui.View(timeout=3600)
+                    pview.add_item(_ReadFullButton(str(text), message.author.id))   # ephemeral: only the asker can open it
+                    text, view = ai_private.PRIVATE_NOTE, pview
+                else:
+                    text, view = hide_long_reply(text, message.author.id, view)
 
             async def _send(**kw):
                 async def _go(embed=None):
