@@ -25,9 +25,10 @@ function scEmbed(id){
 function card(t){
   var sc=/^\d{5,15}$/.test(String(t.soundcloud_id||""));
   var live=sc||okUrl(t.url),dl=(!sc&&okUrl(t.download))?t.download:((!sc&&live)?t.url:"");
-  var c=el("article","card track"+(live?"":" soon"));
+  var c=el("article","card track"+(live?"":" soon")+(t.featured===true?" featured":""));
   var art=el("div","track-art");art.setAttribute("aria-hidden","true");art.appendChild(el("span","",(t.title||"?").charAt(0).toUpperCase()));
   var body=el("div","track-body");
+  if(t.featured===true)body.appendChild(el("span","track-badge","New banger"));
   body.appendChild(el("h3","",t.title||"Untitled"));
   var id=tid(t),st=stats.tracks[id]||{},taps=(st.plays||0)+(st.soundcloud||0);
   var meta=[t.artist,t.genre,t.mood,mmss(t.duration),taps>0?taps+(taps===1?" play":" plays"):""].filter(Boolean).join(" · ");
@@ -48,6 +49,7 @@ function card(t){
 function render(){
   var s=(q&&q.value||"").trim().toLowerCase();
   var rows=all.filter(function(t){return !s||[t.title,t.artist,t.genre,t.mood].join(" ").toLowerCase().indexOf(s)>-1});
+  rows.sort(function(a,b){return (b.featured===true)-(a.featured===true)});   /* featured tracks first, the rest keep the file order */
   list.textContent="";rows.forEach(function(t){list.appendChild(card(t))});
   if(empty)empty.hidden=rows.length>0;
 }

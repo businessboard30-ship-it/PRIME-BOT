@@ -1790,7 +1790,7 @@ async def _route(method: str, query: dict, headers, body: dict):
         from modules import site_music
         tracks = await site_music.get_tracks()
         raise _Reply(200, {"ok": True, "page": f"{config.WEBSITE_URL}/music/",
-                           "tracks": [{k: t[k] for k in ("id", "title", "artist", "genre", "link")} for t in tracks]})
+                           "tracks": [{k: t[k] for k in ("id", "title", "artist", "genre", "link", "featured")} for t in tracks]})
 
     if method == "GET" and action == "billing":
         gid = await _authorised_guild(sess, q("guild_id"))
