@@ -24,6 +24,11 @@ WINDOW_SECONDS = 7 * 60                     # heartbeat is every 5 min: a live c
                                             # replaced (its last beat is 5-10 min old by the new copy's first heartbeat) falls outside it
 ALERT_EVERY_SECONDS = 6 * 60 * 60
 
+# What this process saw of the OTHER copies on its previous check: {instance_id: last_seen}. A redeploy overlaps the old and new copy for a
+# moment, but the old one stops beating. A real duplicate keeps beating, so it is only reported once its last_seen has ADVANCED since we first
+# saw it (about 5 minutes later), never on a single sighting.
+_seen: dict = {}
+
 
 def clone_key(bot) -> int:
     cid = getattr(bot, "clone_id", None)
@@ -74,6 +79,14 @@ def build_message(key: int, instances: list) -> str:
     return "\n".join(lines)[:1990]
 
 
+async def release(bot, db) -> None:
+    """Shutting down: drop this copy's row so its replacement never mistakes it for a second copy. Best effort."""
+    try:
+        await db.remove_bot_instance(clone_key(bot), INSTANCE_ID)
+    except Exception:
+        logger.debug("[duplicate-instance] release failed", exc_info=True)
+
+
 async def check(bot, db, alert: bool = True) -> bool:
     """Record this process; with alert=True, DM the owners if another live copy of the same bot exists. True if an alert was sent.
     The login-time call only records (alert=False): right after a redeploy the copy being replaced is still within the window."""
@@ -84,7 +97,11 @@ async def check(bot, db, alert: bool = True) -> bool:
         if not alert:
             return False
         live = await db.live_bot_instances(key, WINDOW_SECONDS)
-        if len({i["instance_id"] for i in live}) < 2:
+        others = [i for i in live if i["instance_id"] != INSTANCE_ID]
+        confirmed = any(i["instance_id"] in _seen and i["last_seen"] > _seen[i["instance_id"]] for i in others)
+        _seen.clear()
+        _seen.update({i["instance_id"]: i["last_seen"] for i in others})
+        if not others or not confirmed:
             return False
         if not await db.claim_duplicate_alert(key, ALERT_EVERY_SECONDS):
             return False
