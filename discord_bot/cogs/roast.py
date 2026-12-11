@@ -65,6 +65,23 @@ from discord_bot.cogs._adaptive_skip import AdaptiveSkip
 
 logger = logging.getLogger(__name__)
 
+
+async def resolve_member(guild: discord.Guild, user_id: int):
+    """A guild member by id, even when they aren't in the bot's member cache (large servers, no members intent, or a fresh restart):
+    cache first, then one API lookup. None only when they truly aren't in the server."""
+    if not user_id:
+        return None
+    member = guild.get_member(int(user_id))
+    if member is not None:
+        return member
+    try:
+        return await guild.fetch_member(int(user_id))
+    except (discord.NotFound, discord.Forbidden):
+        return None
+    except discord.HTTPException:
+        logger.warning("[roast] fetch_member failed for %s in guild %s", user_id, guild.id, exc_info=True)
+        return None
+
 from modules.ai_features import GROQ_API_KEYS, _groq_post
 
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")  # kept for the presence check in admin.py
@@ -767,7 +784,7 @@ class _RoastPickChannelSelect(discord.ui.DynamicItem[discord.ui.Select], templat
         if channel is None:
             await interaction.response.send_message("Couldn't find that channel — try again.", ephemeral=True)
             return
-        target = guild.get_member(self.target_id) if self.target_id else None
+        target = await resolve_member(guild, self.target_id)
         view = build_target_picker_view(guild, self.admin_id, self.target_id, channel.id)
         await interaction.response.edit_message(embed=_picker_status_embed(guild, target, channel), view=view)
 
@@ -800,7 +817,7 @@ class _RoastPickConfirmButton(discord.ui.DynamicItem[discord.ui.Button], templat
         if cog is None or guild is None:
             await interaction.response.send_message("Roast arena is offline right now, try again shortly.", ephemeral=True)
             return
-        target = guild.get_member(self.target_id)
+        target = await resolve_member(guild, self.target_id)
         channel = guild.get_channel(self.channel_id)
         if not target or not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
@@ -866,7 +883,7 @@ class _RoastPickHardcoreButton(discord.ui.DynamicItem[discord.ui.Button], templa
         if guild is None:
             await interaction.response.send_message("Can't reach that server anymore.", ephemeral=True)
             return
-        target = guild.get_member(self.target_id)
+        target = await resolve_member(guild, self.target_id)
         channel = guild.get_channel(self.channel_id)
         if not target or not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
@@ -1061,7 +1078,7 @@ class RoastMemberRequestView(discord.ui.View):
     async def _on_target(self, interaction: discord.Interaction):
         try:
             picked = self.target_select.values[0]
-            member = self.guild.get_member(picked.id)
+            member = picked if isinstance(picked, discord.Member) else await resolve_member(self.guild, picked.id)
             if member is None or member.bot:
                 await interaction.response.send_message("Pick a real member of this server (not a bot).", ephemeral=True)
                 return
@@ -1752,7 +1769,7 @@ class RoastCog(GuildOnlyCog):
         if channel is None:
             logger.warning(f"[roast] accept_battle: channel {battle['channel_id']} not found/cached, battle_id={battle_id}")
             return True
-        target = channel.guild.get_member(battle["target_id"])
+        target = await resolve_member(channel.guild, battle["target_id"])
         if target is None:
             logger.warning(f"[roast] accept_battle: target {battle['target_id']} not found in guild, battle_id={battle_id}")
             return True
@@ -2205,7 +2222,7 @@ class RoastCog(GuildOnlyCog):
             logger.exception(f"[roast] failed to insert member-request row guild={guild.id}")
             return
         battle_id = row["id"]
-        requester = guild.get_member(requester_id)
+        requester = await resolve_member(guild, requester_id)
         requester_name = requester.display_name if requester else str(requester_id)
         admins = [m for m in guild.members if not m.bot and _is_admin_member(m)]
         if not admins:
@@ -2260,7 +2277,7 @@ class RoastCog(GuildOnlyCog):
             return False
 
         channel = self.bot.get_channel(battle["channel_id"])
-        target = guild.get_member(battle["target_id"])
+        target = await resolve_member(guild, battle["target_id"])
         if channel is None or target is None:
             logger.warning(f"[roast] approve_member_request: missing channel/target for battle_id={battle_id}")
             await db.execute(
