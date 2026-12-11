@@ -665,8 +665,12 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
                    tools: Optional[List[Dict]] = None,
                    voice: Optional[str] = None,
                    file_block: Optional[str] = None,
-                   image_urls: Optional[List[str]] = None) -> Optional[object]:
+                   image_urls: Optional[List[str]] = None,
+                   private: bool = False) -> Optional[object]:
     """
+    `private=True` (modules/ai_private.py): the turn still counts toward the daily cap, but neither the prompt
+    nor the reply text is stored.
+
     Send message to Groq API and get response.
     Returns response text (str) on success. On failure, returns None (caller
     shows a generic "AI service error" to the user) but ALSO stashes the
@@ -943,8 +947,12 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
                 # Log usage — store both sides of the turn plus the
                 # session so this exchange can be replayed as real
                 # history next time, not just remembered as a prompt.
-                await log_ai_usage(user_id, "messages", message, response_text=response_text,
-                                   session_id=session_id, guild_id=guild_id, kind=kind)
+                if private:
+                    await log_ai_usage(user_id, "messages", "", response_text=None,
+                                       session_id=None, guild_id=guild_id, kind=kind)
+                else:
+                    await log_ai_usage(user_id, "messages", message, response_text=response_text,
+                                       session_id=session_id, guild_id=guild_id, kind=kind)
                 return ai_voice.VoiceReply(response_text) if want_voice else response_text
             ai_chat.last_error = "Groq returned HTTP 200 but empty content and no usable tool call (likely reasoning consumed the token budget)."
             logger.error(f"[v0] {ai_chat.last_error}")
