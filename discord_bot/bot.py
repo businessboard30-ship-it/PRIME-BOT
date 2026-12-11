@@ -196,6 +196,15 @@ class AnimeBotDiscord(commands.Bot):
         # into the main bot's premium groups, and vice versa.
         self.clone_id = clone_id
 
+    async def close(self):
+        """Shutting down (a redeploy sends SIGTERM): remove this copy from the instance list first, so the replacement isn't seen as a duplicate."""
+        try:
+            from modules import duplicate_instance
+            await asyncio.wait_for(duplicate_instance.release(self, db), timeout=3)
+        except Exception:
+            pass
+        await super().close()
+
     async def setup_hook(self):
         # Database pool: database.py's get_pool() lazily creates the pool on
         # first use. But table creation (db.init()'s 94 CREATE TABLE IF NOT

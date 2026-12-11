@@ -8480,10 +8480,16 @@ class Database:
         pool = await get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT instance_id, service, host, pid, started_at FROM bot_instances "
+                "SELECT instance_id, service, host, pid, started_at, last_seen FROM bot_instances "
                 "WHERE clone_key = $1 AND last_seen > NOW() - make_interval(secs => $2) ORDER BY started_at",
                 int(clone_key), float(window_seconds))
             return [dict(r) for r in rows]
+
+    async def remove_bot_instance(self, clone_key: int, instance_id: str) -> None:
+        """A copy that is shutting down (a redeploy) removes itself so the replacement never sees it as a second copy."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await conn.execute("DELETE FROM bot_instances WHERE clone_key = $1 AND instance_id = $2", int(clone_key), instance_id)
 
     async def claim_duplicate_alert(self, clone_key: int, min_interval_seconds: int) -> bool:
         """True for exactly one caller per interval across every process (atomic), so the owner gets one DM, not one per copy."""
