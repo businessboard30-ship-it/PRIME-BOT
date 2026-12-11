@@ -400,3 +400,5 @@ body.paying{overflow:hidden}
 .lbx-pref{display:flex;gap:8px;align-items:flex-start;margin-top:18px;padding:14px 16px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface-2)}
 @media(max-width:700px){.lbx-hero{margin:-16px -16px 22px;padding:26px 16px 22px}}
 @media(max-width:560px){.lbx-row{grid-template-columns:40px 36px minmax(0,1fr) auto;gap:10px;padding:10px 12px}.lbx-av.sm{width:36px;height:36px;font-size:14px}.lbx-podium{gap:6px}.lbx-pod-xp{font-size:12px}.lbx-pod.pod-1 .lbx-step{height:72px}.lbx-pod.pod-2 .lbx-step{height:50px}.lbx-pod.pod-3 .lbx-step{height:34px}}
+.music-featured{border-color:var(--orange);border-width:2px;background:linear-gradient(135deg,color-mix(in srgb,var(--orange) 10%,var(--surface)),var(--surface))}
+.music-badge{background:var(--orange);color:#fff;font-weight:800;text-transform:uppercase;letter-spacing:.05em}
