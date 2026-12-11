@@ -40,7 +40,9 @@ def clean_tracks(data) -> List[Dict]:
             "artist": str(t.get("artist") or "")[:80],
             "genre": str(t.get("genre") or "")[:40],
             "link": link,
+            "featured": t.get("featured") is True,
         })
+    out.sort(key=lambda t: not t["featured"])      # featured first (stable: the rest keep the file's order)
     return out
 
 
