@@ -578,6 +578,10 @@ async def log_ai_usage(user_id: int, usage_type: str = "messages", prompt_text: 
                 # Postgres text columns reject NUL (0x00) bytes.
                 prompt_text = (prompt_text or "").replace("\x00", "")
                 response_text = response_text.replace("\x00", "") if response_text else response_text
+                if usage_type == "messages" and not session_id:
+                    # Only /aichat sessions replay stored turns as context. Mentions/replies read the Discord reply
+                    # chain instead, so their text is never needed: count the turn, keep no message content.
+                    prompt_text, response_text = "", None
                 if usage_type == "messages":
                     await conn.execute(
                         "INSERT INTO ai_chat_usage (user_id, prompt, response, session_id, guild_id, kind, created_at) "
@@ -595,6 +599,26 @@ async def log_ai_usage(user_id: int, usage_type: str = "messages", prompt_text: 
     except Exception as e:
         logger.error(f"[v0] Error logging AI usage: {e}")
         return False
+
+
+AI_TEXT_RETENTION_HOURS = 24
+
+
+async def purge_old_ai_text(hours: int = AI_TEXT_RETENTION_HOURS) -> int:
+    """Blank the stored prompt/reply text of AI chats older than `hours` (the row stays for usage counts and caps).
+    Returns how many rows were cleared."""
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            res = await conn.execute(
+                "UPDATE ai_chat_usage SET prompt = '', response = NULL "
+                "WHERE created_at < NOW() - ($1 * INTERVAL '1 hour') AND (prompt <> '' OR response IS NOT NULL)",
+                int(hours),
+            )
+        return int(res.split()[-1]) if res else 0
+    except Exception as e:
+        logger.error(f"[ai] purge_old_ai_text failed: {e}")
+        return 0
 
 
 async def get_ai_conversation_history(session_id: int, limit_turns: int = 3) -> List[Dict]:
