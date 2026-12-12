@@ -151,20 +151,48 @@ if(!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(drawGrap
   let cfg;
   try{ cfg=await (await fetch("config.json",{cache:"no-store"})).json(); }
   catch{ proto.textContent="PAGE NOT CONFIGURED"; set("OFFLINE"); return; }
-  await new Promise(res=>{const t=setInterval(()=>{if(window.turnstile){clearInterval(t);res()}},50)});
+  // Never leave the page stuck forever if Turnstile's script is blocked or slow.
+  const turnstileReady = await new Promise(resolve=>{
+    const started=Date.now();
+    const timer=setInterval(()=>{
+      if(window.turnstile){clearInterval(timer);resolve(true);}
+      else if(Date.now()-started>=10000){clearInterval(timer);resolve(false);}
+    },100);
+  });
+  if(!turnstileReady){
+    proto.textContent="VERIFICATION SERVICE UNAVAILABLE";
+    set("TURNSTILE LOAD TIMEOUT");
+    err("Cloudflare couldn't load. Check your connection and refresh the page.");
+    return;
+  }
+  let submitting=false;
   turnstile.render("#widget",{
     sitekey:cfg.turnstile_site_key, theme:"dark",
     callback: async(cf_token)=>{
+      if(submitting) return;
+      submitting=true;
       err(""); set("VERIFYING..."); amp=1.7;
+      const controller=new AbortController();
+      const timeout=setTimeout(()=>controller.abort(),12000);
       try{
         const res=await fetch(cfg.api_base.replace(/\/$/,"")+"/api/verify_captcha",{
-          method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({token,cf_token})});
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({token,cf_token}),signal:controller.signal});
         const data=await res.json().catch(()=>({}));
         if(res.ok&&data.ok){
           document.body.classList.add("ok"); stage.classList.add("ok"); hud.classList.add("ok");
           proto.textContent="HUMAN VERIFIED. RETURN TO DISCORD."; set("COMPLETE"); amp=.25;
-        } else { amp=1; set("FAILED"); err(data.message||"That didn't work. Try again."); turnstile.reset(); }
-      }catch{ amp=1; set("NO SIGNAL"); err("Couldn't reach the server. Try again."); turnstile.reset(); }
+        } else {
+          amp=1; set("FAILED"); err(data.message||"That didn't work. Try again.");
+          submitting=false; turnstile.reset();
+        }
+      }catch(error){
+        amp=1; set("NO SIGNAL");
+        err(error.name==="AbortError"
+          ?"Verification is taking too long. Please retry."
+          :"Couldn't reach the server. Please retry.");
+        submitting=false; turnstile.reset();
+      }finally{clearTimeout(timeout);}
     },
     "error-callback":()=>{ set("FAILED"); err("The check didn't load. Refresh the page."); },
   });
