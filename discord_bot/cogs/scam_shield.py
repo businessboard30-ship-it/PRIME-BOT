@@ -13,7 +13,7 @@ Flow per message:
   3. only if no text match AND image rules exist: hash small image attachments and compare;
   3b. still nothing: ask Gemini (modules/scam_vision.py) about image attachments. Needs GEMINI_API_KEY (or OPENAI_API_KEY as the backup); skipped
       when over its budget; any error means "not a scam";
-  4. on a match: save a copy (text + attachments) to the Scam Shield evidence channel (/admin scamchannel; falls back to\n     the image-hosting channel) if one is set, delete it, record\n     the hit, and post a flag in the server's log channel if it has one.
+  4. on a match: save a copy (text + attachments) to the Scam Shield evidence channel (/admin scamchannel only; never the\n     image-hosting channel) if one is set, delete it, record\n     the hit, and post a flag in the server's log channel if it has one.
 Webhook messages are checked too (raid bots love them); there is no "trusted" shortcut for them.
 """
 
@@ -784,7 +784,8 @@ class ScamShieldCog(commands.Cog):
         return None
 
     async def _evidence_channel(self) -> Optional[discord.TextChannel]:
-        """Scam Shield's own evidence channel (/admin scamchannel); falls back to the image-hosting channel."""
+        """Scam Shield's own evidence channel (/admin scamchannel). None when none is set or reachable: caught scams are
+        deliberately NOT copied into the shared image-hosting channel any more."""
         cid = ss.evidence_channel_id()
         if cid:
             ch = self.bot.get_channel(cid)
@@ -795,14 +796,13 @@ class ScamShieldCog(commands.Cog):
                     ch = None
             if isinstance(ch, discord.TextChannel):
                 return ch
-        from discord_bot.ad_images import _host_channel
-        return await _host_channel(self.bot)
+        return None
 
     # ── what we do when something matches ────────────────────────────────
     async def _evidence(self, message: discord.Message) -> Tuple[Optional[discord.TextChannel], List[Tuple[str, bytes]]]:
-        """The evidence channel (/admin scamchannel, else the image-hosting channel from /admin hostingchannel) plus the
+        """The evidence channel (/admin scamchannel only, never the image-hosting channel) plus the
         message's attachments as bytes. Must run BEFORE the delete: Discord CDN links die with the message.
-        (None, []) when no hosting channel is set or the bot can't reach it: nothing is downloaded then."""
+        (None, []) when no evidence channel is set or the bot can't reach it: nothing is downloaded or copied then."""
         try:
             host = await self._evidence_channel()
         except Exception:
@@ -824,7 +824,7 @@ class ScamShieldCog(commands.Cog):
         return host, got
 
     async def _archive(self, host, files, message, kind, matched, rule_id, deleted) -> Optional[tuple]:
-        """Drop the caught scam into the hosting channel (text + the files) so you keep a copy of everything
+        """Drop the caught scam into the evidence channel (text + the files) so you keep a copy of everything
         Scam Shield removed, e.g. to add new rules from. Best effort: never blocks or breaks the delete."""
         try:
             body = (message.content or "")[:1200] or "(image / embed only)"

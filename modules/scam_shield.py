@@ -167,7 +167,7 @@ class _Cache:
     domains: List[Tuple[int, str]] = []
     images: List[Tuple[int, int]] = []      # (rule id, dhash)
     vision = True                           # AI image scan (modules/scam_vision.py); owner can switch it off
-    evidence_channel_id = 0                 # where caught scams are copied; 0 = fall back to the hosting channel
+    evidence_channel_id = 0                 # where caught scams are copied; 0 = no copy is kept (never the image-hosting channel)
     strict: Set[Tuple[int, Optional[int]]] = set()   # (guild id, clone id) with Strict mode switched on
 
 
