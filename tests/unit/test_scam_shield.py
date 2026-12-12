@@ -470,7 +470,14 @@ def test_seed_image_hashes_are_valid_and_new():
             assert len(pat) == 16 and all(ss.hamming(h, o) > ss.IMAGE_MAX_DISTANCE for o in old)
 
 
-# ── caught scams are copied to the image-hosting channel ─────────────────
+# ── caught scams are copied to the Scam Shield evidence channel (never the image-hosting channel) ──
+
+def _evidence_ch(cog, monkeypatch, cid=321):
+    ch = MagicMock(spec=discord.TextChannel); ch.send = AsyncMock()
+    monkeypatch.setattr(ss._c, "evidence_channel_id", cid)
+    cog.bot.get_channel = lambda c: ch if c == cid else None
+    return ch
+
 
 def _att(name="pic.png", data=b"IMG", size=3):
     a = MagicMock()
@@ -479,10 +486,9 @@ def _att(name="pic.png", data=b"IMG", size=3):
     return a
 
 
-def test_caught_scam_is_archived_to_the_hosting_channel_before_the_delete(cog, monkeypatch):
+def test_caught_scam_is_archived_to_the_evidence_channel_before_the_delete(cog, monkeypatch):
     from discord_bot.cogs import scam_shield as cog_mod
-    host = MagicMock(); host.send = AsyncMock()
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=host))
+    host = _evidence_ch(cog, monkeypatch)
     order = []
     att = _att()
     att.read = AsyncMock(side_effect=lambda: order.append("read") or b"IMG")
@@ -496,8 +502,8 @@ def test_caught_scam_is_archived_to_the_hosting_channel_before_the_delete(cog, m
     assert len(kw["files"]) == 1
 
 
-def test_no_hosting_channel_means_no_download_and_the_delete_still_happens(cog, monkeypatch):
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=None))
+def test_no_evidence_channel_means_no_download_and_the_delete_still_happens(cog, monkeypatch):
+    monkeypatch.setattr(ss._c, "evidence_channel_id", 0)
     att = _att()
     m = _msg("free $3500 at fatowin.com use GIFT", attachments=[att])
     run(cog._inspect(m))
@@ -506,8 +512,8 @@ def test_no_hosting_channel_means_no_download_and_the_delete_still_happens(cog, 
 
 
 def test_a_failing_archive_never_blocks_the_delete_or_the_log(cog, monkeypatch):
-    host = MagicMock(); host.send = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=500), "boom"))
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=host))
+    host = _evidence_ch(cog, monkeypatch)
+    host.send = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=500), "boom"))
     m = _msg("free $3500 at fatowin.com use GIFT")
     run(cog._inspect(m))
     m.delete.assert_awaited_once()
@@ -516,8 +522,7 @@ def test_a_failing_archive_never_blocks_the_delete_or_the_log(cog, monkeypatch):
 
 def test_oversized_attachments_are_skipped(cog, monkeypatch):
     from discord_bot.cogs import scam_shield as cog_mod
-    host = MagicMock(); host.send = AsyncMock()
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=host))
+    host = _evidence_ch(cog, monkeypatch)
     big = _att(size=cog_mod.EVIDENCE_MAX_BYTES + 1)
     run(cog._inspect(_msg("free $3500 at fatowin.com use GIFT", attachments=[big])))
     big.read.assert_not_awaited()
@@ -646,10 +651,9 @@ def test_each_clone_uses_its_own_marker(cog, monkeypatch):
     ss.mark_backfill_done.assert_awaited_once_with(12)
 
 
-def test_sweep_summary_is_posted_to_the_hosting_channel(cog, monkeypatch):
-    host = MagicMock(); host.send = AsyncMock()
+def test_sweep_summary_is_posted_to_the_evidence_channel(cog, monkeypatch):
     _sweep_cog(cog, monkeypatch, [_channel([_msg("free $3500 at fatowin.com use GIFT")])])
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=host))
+    host = _evidence_ch(cog, monkeypatch)
     run(cog._sweep_history())
     summary = [c.args[0] for c in host.send.await_args_list if c.args]
     assert any("history sweep finished" in t and "1 scam message" in t for t in summary)
@@ -799,12 +803,18 @@ def test_scam_evidence_goes_to_the_scam_channel_not_the_hosting_channel(cog, mon
     ss._c.evidence_channel_id = 0
 
 
-def test_evidence_falls_back_to_hosting_channel_when_scam_channel_unset(cog, monkeypatch):
-    ss._c.evidence_channel_id = 0
+def test_evidence_never_falls_back_to_the_hosting_channel(cog, monkeypatch):
+    monkeypatch.setattr(ss._c, "evidence_channel_id", 0)
     hostch = MagicMock(); hostch.send = AsyncMock()
-    monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=hostch))
-    run(cog._inspect(_msg("free $3500 at fatowin.com use GIFT", attachments=[_att()])))
-    hostch.send.assert_awaited_once()
+    host = AsyncMock(return_value=hostch)
+    monkeypatch.setattr("discord_bot.ad_images._host_channel", host)
+    att = _att()
+    m = _msg("free $3500 at fatowin.com use GIFT", attachments=[att])
+    run(cog._inspect(m))
+    hostch.send.assert_not_awaited()
+    host.assert_not_awaited()
+    att.read.assert_not_awaited()
+    m.delete.assert_awaited_once()
 
 
 def test_scam_vision_prefers_its_own_key(monkeypatch):
