@@ -795,7 +795,7 @@ class AutomodCog(GuildOnlyCog):
         config = await db.get_automod_config(member.guild.id, clone_id=clone_id)
         if not config.get("log_channel_id"):
             return
-        embed = discord.Embed(description=f"📤 {member.mention} left or was removed.", color=discord.Color.dark_grey())
+        embed = discord.Embed(description=f"📤 **{member}** (`{member.id}`) left or was removed.", color=discord.Color.dark_grey())
         await self._send_log(member.guild, config, embed)
 
     # ── slash commands ──────────────────────────────────────────────────
