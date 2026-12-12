@@ -22,7 +22,6 @@ from utils.verify_captcha import parse_challenge, verify_turnstile
 logger = logging.getLogger(__name__)
 
 MAX_BODY_BYTES = 8 * 1024
-_initialized = False
 
 
 class handler(BaseHTTPRequestHandler):
@@ -73,11 +72,9 @@ class handler(BaseHTTPRequestHandler):
         fwd = (self.headers.get("CF-Connecting-IP") or self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
 
         async def _run():
-            global _initialized
-            if not _initialized:
-                from init_system import initialize_system
-                await initialize_system()
-                _initialized = True
+            # This endpoint must stay lightweight: initialize_system() performs
+            # unrelated filesystem and database setup and made the first human
+            # verification wait on work that is not part of Turnstile validation.
             ok = await verify_turnstile(config.TURNSTILE_SECRET_KEY, str(body.get("cf_token") or ""), fwd or None)
             if not ok:
                 return 403, {"ok": False, "message": "Captcha check failed. Please try again."}
@@ -89,7 +86,12 @@ class handler(BaseHTTPRequestHandler):
             return 200, {"ok": True, "message": "Verified! You can head back to Discord."}
 
         try:
-            status, payload = asyncio.run(_run())
+            # Hard ceiling below the page's 12s abort, so a stuck DB connection answers with a clean retry message
+            # instead of leaving the page on "VERIFYING..." (Siteverify itself is capped at 8s).
+            status, payload = asyncio.run(asyncio.wait_for(_run(), timeout=10))
+        except asyncio.TimeoutError:
+            logger.warning("verify_captcha timed out")
+            status, payload = 504, {"ok": False, "message": "Verification is taking too long. Please retry."}
         except Exception:
             logger.exception("verify_captcha failed")
             status, payload = 500, {"ok": False, "message": "Something went wrong. Please try again."}
