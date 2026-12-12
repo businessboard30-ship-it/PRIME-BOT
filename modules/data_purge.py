@@ -136,6 +136,15 @@ async def purge_guild(guild_id: int, clone_id: Optional[int] = None) -> dict:
                 continue
             if n:
                 removed[table] = n
+    if clone_id is None:   # server-wide AI memory notes are keyed by owner_id, which the table sweep above doesn't match
+        try:
+            from modules import ai_memory
+            n = await ai_memory.clear_memories(ai_memory.SERVER, guild_id)
+            if n:
+                removed["ai_memories"] = n
+        except Exception:
+            logger.warning("[purge] guild %s: could not clear AI memory notes", guild_id, exc_info=True)
+            failed.append("ai_memories")
     try:  # the DELETE above bypasses set_automod_config, so drop any cached copy of the config we just removed
         from database import db
         db.invalidate_automod_config(guild_id, clone_id)
