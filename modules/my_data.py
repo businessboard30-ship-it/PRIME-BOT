@@ -43,7 +43,40 @@ async def summary(user_id: int) -> dict:
                 n = None
             if n:
                 out[label] = int(n)
+    try:   # notes the person asked the AI to remember about them (modules/ai_memory.py), keyed by owner_id
+        async with pool.acquire() as conn:
+            n = await conn.fetchval("SELECT COUNT(*) FROM ai_memories WHERE scope = 'user' AND owner_id = $1", int(user_id))
+        if n:
+            out["AI memory notes"] = int(n)
+    except Exception:
+        logger.debug("[mydata] no AI memory notes table yet or count failed", exc_info=True)
     return out
+
+
+async def _clear_ai_notes(user_id: int) -> tuple:
+    """(rows removed by label, failed). AI memory notes and AI persona/voice settings are keyed by owner_id/user_id,
+    so the generic user sweep does not see the notes."""
+    removed, failed = {}, []
+    try:
+        from modules import ai_memory
+        n = await ai_memory.clear_memories(ai_memory.USER, int(user_id))
+        if n:
+            removed["AI memory notes"] = n
+    except Exception:
+        logger.warning("[mydata] could not clear AI memory notes for %s", user_id, exc_info=True)
+        failed.append("ai_memories")
+    try:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            res = await conn.execute("DELETE FROM ai_user_prefs WHERE user_id = $1", int(user_id))
+        n = int(res.split()[-1]) if res else 0
+        if n:
+            removed["AI persona and voice settings"] = n
+    except Exception as e:
+        if "does not exist" not in str(e):
+            logger.warning("[mydata] could not clear AI settings for %s", user_id, exc_info=True)
+            failed.append("ai_user_prefs")
+    return removed, failed
 
 
 async def delete_all(user_id: int, db) -> dict:
@@ -56,6 +89,10 @@ async def delete_all(user_id: int, db) -> dict:
     purge = await data_purge.purge_user_everywhere(user_id)
     for label, n in purge["removed"].items():
         removed[label] = removed.get(label, 0) + n
+    ai_removed, ai_failed = await _clear_ai_notes(user_id)
+    for label, n in ai_removed.items():
+        removed[label] = removed.get(label, 0) + n
+    purge["failed"] = list(purge["failed"]) + ai_failed
     if purge["failed"]:
         logger.warning("[mydata] user %s: could not clear %s", user_id, purge["failed"])
         return {"ok": False, "message": "Some of your records couldn't be removed just now. Nothing is lost by trying "
