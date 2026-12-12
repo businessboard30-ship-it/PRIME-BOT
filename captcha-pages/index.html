@@ -194,7 +194,9 @@ if(!matchMedia("(prefers-reduced-motion: reduce)").matches) setInterval(drawGrap
         submitting=false; turnstile.reset();
       }finally{clearTimeout(timeout);}
     },
-    "error-callback":()=>{ set("FAILED"); err("The check didn't load. Refresh the page."); },
+    "error-callback":()=>{ submitting=false; set("FAILED"); err("The check didn't load. Refresh the page."); },
+    "expired-callback":()=>{ submitting=false; set("EXPIRED"); err("The check expired. Please tick it again."); turnstile.reset(); },
+    "timeout-callback":()=>{ submitting=false; set("EXPIRED"); err("The check timed out. Please tick it again."); turnstile.reset(); },
   });
 })();
 </script></body></html>

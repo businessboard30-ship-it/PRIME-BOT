@@ -86,7 +86,12 @@ class handler(BaseHTTPRequestHandler):
             return 200, {"ok": True, "message": "Verified! You can head back to Discord."}
 
         try:
-            status, payload = asyncio.run(_run())
+            # Hard ceiling below the page's 12s abort, so a stuck DB connection answers with a clean retry message
+            # instead of leaving the page on "VERIFYING..." (Siteverify itself is capped at 8s).
+            status, payload = asyncio.run(asyncio.wait_for(_run(), timeout=10))
+        except asyncio.TimeoutError:
+            logger.warning("verify_captcha timed out")
+            status, payload = 504, {"ok": False, "message": "Verification is taking too long. Please retry."}
         except Exception:
             logger.exception("verify_captcha failed")
             status, payload = 500, {"ok": False, "message": "Something went wrong. Please try again."}
