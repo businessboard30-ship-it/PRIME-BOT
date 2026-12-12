@@ -26,6 +26,7 @@ from database import db
 from discord_bot.cogs import _views_admin_panel as main
 from discord_bot.cogs._views_admin_panel import PANEL_TIMEOUT, PanelView, _btn, allowed_sections, audit
 from modules import admin_controls as ac
+from modules import names as names_mod
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,7 @@ class AuditView(PanelView):
     async def load(self) -> None:
         try:
             self.rows = await ac.recent_audit(self.limit)
+            await names_mod.warm([r.get('admin_id') for r in self.rows])
             self.error = False
         except Exception:
             logger.exception("[admin-panel] couldn't load the audit log")
@@ -101,7 +103,7 @@ class AuditView(PanelView):
         for r in self.rows:
             where = f" · server `{r['guild_id']}`" if r.get("guild_id") else ""
             detail = f" — {_clip(r.get('details'), 70)}" if r.get("details") else ""
-            lines.append(f"{_ts(r['created_at'])} <@{r['admin_id']}> `{r['action']}`{detail}{where}")
+            lines.append(f"{_ts(r['created_at'])} {names_mod.tag(r['admin_id'])} `{r['action']}`{detail}{where}")
         return [f"Last **{len(self.rows)}** panel actions, newest first.", *_fit(lines)]
 
     def controls(self):

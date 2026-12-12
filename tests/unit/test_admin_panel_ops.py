@@ -496,7 +496,7 @@ def test_access_view_lists_owners_and_helpers(vp):
     v.helpers = [helper_row(sections=("audit", "logs"))]
     v._build()
     t = text_of(v)
-    assert f"<@{OWNER}>" in t and f"<@{HELPER}>" in t and "Audit log, Log tail" in t
+    assert f"<@{OWNER}>" in t and f"`{HELPER}`" in t and "Audit log, Log tail" in t
     assert len(selects(v)) == 1
 
 

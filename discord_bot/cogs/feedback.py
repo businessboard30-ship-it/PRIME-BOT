@@ -27,6 +27,7 @@ from config import DISCORD_OWNER_BROADCAST_IDS
 from database import db
 from discord_bot.cogs._admin_mount import mount_admin_command
 
+from modules import names as names_mod
 logger = logging.getLogger(__name__)
 
 MAX_FEEDBACK_LENGTH = 1000
@@ -125,13 +126,14 @@ class Feedback(commands.Cog):
             return
 
         lines = []
+        fb_names = await names_mod.resolve(self.bot, [r["user_id"] for r in rows])
         for row in rows:
             where = f"guild {row['guild_id']}" if row.get("guild_id") else "DM"
             created = row["created_at"].strftime("%Y-%m-%d %H:%M UTC") if row.get("created_at") else "unknown time"
             msg = row["message"]
             if len(msg) > 200:
                 msg = msg[:197] + "..."
-            lines.append(f"**<@{row['user_id']}>** ({where}, {created})\n{msg}")
+            lines.append(f"**{names_mod.label(row['user_id'], fb_names)}** ({where}, {created})\n{msg}")
 
         embed = discord.Embed(
             title=f"📋 Recent feedback ({len(rows)})",
