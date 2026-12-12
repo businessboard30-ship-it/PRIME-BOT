@@ -31,6 +31,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from database import db
+from modules import names as names_mod
 from discord_bot.cogs._admin_mount import mount_admin_command
 from config import DISCORD_CLONE_ADMIN_IDS
 
@@ -41,12 +42,12 @@ def _is_clone_admin(user_id: int) -> bool:
     return user_id in DISCORD_CLONE_ADMIN_IDS
 
 
-def _format_payments(rows, show_user: bool = False) -> str:
+def _format_payments(rows, show_user: bool = False, names=None) -> str:
     """One compact line per payment_logs row for /admin find embeds."""
     lines = []
     for r in rows or []:
         when = r["created_date"].strftime("%Y-%m-%d") if r.get("created_date") else "?"
-        who = f" by <@{r['user_id']}>" if show_user and r.get("user_id") else ""
+        who = f" by {names_mod.label(r['user_id'], names)}" if show_user and r.get("user_id") else ""
         where = f" in {r['chat_id']}" if not show_user and r.get("chat_id") else ""
         lines.append(f"`{r['status']}` {r.get('payment_type') or '?'} — {r['amount']:g} ({r.get('provider') or 'paystack'}){who}{where} — {when}")
     return "\n".join(lines)[:1024]
@@ -180,8 +181,9 @@ class LookupCog(commands.Cog):
             logger.exception("/admin find: couldn't read unlock state for guild %s", guild_id)
         try:
             pays = await db.get_payments_for_guild(guild_id, limit=6)
+            payer_names = await names_mod.resolve(self.bot, [r.get("user_id") for r in pays or [] if r.get("user_id")])
             embed.add_field(name="Payments for this server",
-                            value=_format_payments(pays, show_user=True) or "None on record", inline=False)
+                            value=_format_payments(pays, show_user=True, names=payer_names) or "None on record", inline=False)
         except Exception:
             logger.exception("/admin find: couldn't read payments for guild %s", guild_id)
 

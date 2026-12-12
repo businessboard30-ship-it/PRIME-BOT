@@ -59,6 +59,7 @@ from payments_manual import (
     _resolve_approvers, resolve_manual_payment_approval, resolve_manual_payment_rejection,
 )
 
+from modules import names as names_mod
 logger = logging.getLogger(__name__)
 
 _PENDING_MAX_AGE_HOURS = 72  # payments older than this are auto-expired (status → 'expired')
@@ -181,11 +182,12 @@ async def build_pending_payments_view(bot: discord.Client, invoker_id: int, page
     ))
     container.add_item(discord.ui.Separator())
 
+    buyer_names = await names_mod.resolve(bot, [r["user_id"] for r in page_rows])
     for row in page_rows:
         buyer_id = row["user_id"]
         location = await _location_line(row, bot)
         text = (
-            f"<@{buyer_id}> (`{buyer_id}`)\n"
+            f"{names_mod.label(buyer_id, buyer_names)}\n"
             f"{location} · `{row['payment_type']}`\n"
             f"`{row['paystack_reference']}`"
         )

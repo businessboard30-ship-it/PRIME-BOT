@@ -2161,7 +2161,7 @@ class AIToolsCog(commands.Cog):
 
             voice_file = None
             async with message.channel.typing():
-                text, view = await self._run_reply_turn(message, content, history, **({"peer_turn": True} if peer_turn else {}), private=private)
+                text, view = await self._run_reply_turn(message, content, history, **({"peer_turn": True} if peer_turn else {}), **({"private": True} if private else {}))
                 if text and getattr(text, "voice", False):
                     voice_file = await self._voice_file(
                         message.author.id, str(text), explicit=heard_voice or ai_voice.wants_voice(content))
