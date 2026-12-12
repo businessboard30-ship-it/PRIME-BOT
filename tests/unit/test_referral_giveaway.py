@@ -285,7 +285,7 @@ def test_screen_flow_end_is_two_step_and_shows_winners(vp, db):
     redeem(db, 5, 3)
     v = vp.ReferralGiveawayView(cog(), OWNER)
     run(v.load())
-    assert "<@5>" in text_of(v) and "3 referral" in text_of(v)
+    assert "`5`" in text_of(v) and "3 referral" in text_of(v)
     press(v, "End & pick winners")                      # arms only
     assert db.giveaways[1]["status"] == "active" and "Confirm" in text_of(v)
     press(v, "Confirm end")

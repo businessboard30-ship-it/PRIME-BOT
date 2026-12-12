@@ -459,9 +459,20 @@ class CatCog(commands.Cog):
             self._league_sweep.cancel()
             self._voice_sweep.cancel()
 
+    @staticmethod
+    async def _cats_switched_off() -> bool:
+        try:
+            from modules import admin_controls
+            return "cats" in await admin_controls.current_switches()
+        except Exception:
+            logger.debug("[cat] kill-switch check failed; treating cats as on", exc_info=True)
+            return False
+
     @tasks.loop(seconds=cat_care.HUNGER_TICK_SECONDS)
     async def _care(self):
         try:
+            if await self._cats_switched_off():     # owner kill switch: cats don't starve or wander off while it is off
+                return
             await self.care_tick()
         except Exception:
             logger.exception("[cat] care tick failed")
@@ -628,6 +639,8 @@ class CatCog(commands.Cog):
         if not self._spawn_gate.should_run():
             return
         try:
+            if await self._cats_switched_off():     # owner kill switch: no new cats while it is off
+                return
             self._spawn_gate.record(found_something=bool(await self.spawn_due()))
         except Exception:
             logger.exception("[cat] spawner tick failed")

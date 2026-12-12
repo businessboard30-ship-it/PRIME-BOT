@@ -957,6 +957,10 @@ class DownloadUploadButton(discord.ui.DynamicItem[discord.ui.Button], template=_
         )
 
 
+SITE_TRACKS_IN_PICKER = 12   # of the 25 options a select allows; the rest are this server's uploads
+SITE_PREFIX = "site:"          # option value prefix, so a website track can never be mistaken for an upload id
+
+
 class LibraryBrowseButton(discord.ui.DynamicItem[discord.ui.Button], template=_simple_panel_id_pattern("browse")):
     def __init__(self, guild_id: int, clone_id):
         self.guild_id = guild_id
@@ -991,12 +995,18 @@ class LibraryBrowseButton(discord.ui.DynamicItem[discord.ui.Button], template=_s
         # Discord's 3s interaction window under load, which previously
         # caused a 10062 Unknown interaction on send_message below.
         await interaction.response.defer(ephemeral=True)
-        entries = await db.list_library_entries(self.guild_id, clone_id=self.clone_id, limit=25)
-        if not entries:
+        # The website's Music page tracks come first (they're what people most often want), then this server's own uploads.
+        from modules import site_music
+        try:
+            site_tracks = (await site_music.get_tracks())[:SITE_TRACKS_IN_PICKER]
+        except Exception:
+            site_tracks = []                       # the website being unreachable must never break Browse & Play
+        entries = await db.list_library_entries(self.guild_id, clone_id=self.clone_id, limit=25 - len(site_tracks))
+        if not entries and not site_tracks:
             await interaction.followup.send("The library's empty — upload something first with **📤 Upload a File**.", ephemeral=True)
             return
         view = discord.ui.View(timeout=120)
-        view.add_item(LibraryPlaySelect(self.guild_id, self.clone_id, entries))
+        view.add_item(LibraryPlaySelect(self.guild_id, self.clone_id, entries, site_tracks))
         await interaction.followup.send("Pick something to play in your voice channel:", view=view, ephemeral=True)
 
 
@@ -1005,10 +1015,18 @@ class LibraryPlaySelect(discord.ui.Select):
     ephemeral reply each time the browse button is pressed — no need for
     a DynamicItem custom_id that survives a bot restart here."""
 
-    def __init__(self, guild_id: int, clone_id, entries: list):
+    def __init__(self, guild_id: int, clone_id, entries: list, site_tracks: list | None = None):
         self.guild_id = guild_id
         self.clone_id = clone_id
-        options = [
+        site_options = [
+            discord.SelectOption(
+                label=(("⭐ " if t.get("featured") else "🎵 ") + (t["title"] or "Untitled"))[:100],
+                description=(f"{t['artist']} • " if t.get("artist") else "")[:60] + "from our website",
+                value=(SITE_PREFIX + str(t["id"]))[:100],
+            )
+            for t in (site_tracks or [])
+        ]
+        options = site_options + [
             discord.SelectOption(
                 label=(e["title"] or "Untitled")[:100],
                 description=f"{MEDIA_TYPES.get(e['media_type'], {}).get('label', e['media_type'])} • uploaded by <@{e['uploader_id']}>"[:100],
@@ -1016,7 +1034,7 @@ class LibraryPlaySelect(discord.ui.Select):
             )
             for e in entries
         ]
-        super().__init__(placeholder="Choose an upload to play...", options=options, min_values=1, max_values=1)
+        super().__init__(placeholder="Choose a song to play...", options=options, min_values=1, max_values=1)
 
     async def callback(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True, thinking=True)
@@ -1044,7 +1062,38 @@ class LibraryPlaySelect(discord.ui.Select):
             except discord.HTTPException:
                 pass
 
+    async def _post_channel(self, interaction: discord.Interaction):
+        """Where the Now Playing panel goes: the server's downloadhub channel, else wherever this was pressed. Returns (channel, fell_back)."""
+        config = await db.get_download_config(self.guild_id, clone_id=self.clone_id)
+        channel_id = config.get("channel_id")
+        post_channel = interaction.guild.get_channel(int(channel_id)) if channel_id else None
+        return (post_channel or interaction.channel), post_channel is None
+
+    async def _handle_site_pick(self, interaction: discord.Interaction, track_id: str):
+        """A track from the website's Music page: queue its SoundCloud page / https audio link into the voice player."""
+        from modules import site_music
+        track = next((t for t in await site_music.get_tracks() if str(t["id"]) == track_id), None)
+        if track is None:
+            await interaction.followup.send("That track is no longer on the website.", ephemeral=True)
+            return
+        music_cog = interaction.client.get_cog("MusicCog")
+        if music_cog is None:
+            await interaction.followup.send("Playback isn't available right now — the music module isn't loaded.", ephemeral=True)
+            return
+        post_channel, _ = await self._post_channel(interaction)
+        reason = await music_cog.queue_track_for_submission(interaction.guild, interaction.user, track["link"], self.clone_id, post_channel)
+        if reason:
+            if "voice channel" in reason.lower() or "voice connection" in reason.lower():
+                await interaction.followup.send(f"🔊 Not queued: {reason} — join one, then pick it from the dropdown above again.", ephemeral=True)
+            else:
+                await interaction.followup.send(f"🎵 Not queued: {reason}.", ephemeral=True)
+            return
+        await interaction.followup.send(f"✅ Queued **{track['title']}** — see the Now Playing panel.", ephemeral=True)
+
     async def _handle_pick(self, interaction: discord.Interaction):
+        if str(self.values[0]).startswith(SITE_PREFIX):
+            await self._handle_site_pick(interaction, str(self.values[0])[len(SITE_PREFIX):])
+            return
         entry = await db.get_library_entry(int(self.values[0]))
         if entry is None:
             await interaction.followup.send("That upload's no longer available.", ephemeral=True)

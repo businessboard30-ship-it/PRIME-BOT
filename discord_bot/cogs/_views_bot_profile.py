@@ -251,6 +251,9 @@ async def _ensure_unlocked(interaction: discord.Interaction, guild_id: int, clon
 # The editor is FREE for everyone right now. Flip this to True to bring back "set it up, pay when you tap Save"
 # (everything below, the 30-minute draft, the Apply button and the pitch, is kept and tested for that).
 PREMIUM_GATE = False
+# Always Premium, whatever PREMIUM_GATE says: renaming the bot and its banner. Free servers can still set these up, the draft waits
+# 30 minutes, and the pay buttons appear when they tap Save. Avatar, about me and AI name follow PREMIUM_GATE.
+PREMIUM_FIELDS = frozenset({"nick", "banner"})
 DRAFT_TTL = 30 * 60
 _drafts: dict = {}            # (guild_id, user_id) -> {"fields": {...}, "exp": monotonic seconds}
 
@@ -303,6 +306,11 @@ async def is_premium(guild_id: int, clone_id) -> bool:
         return False
 
 
+def needs_premium(fields) -> bool:
+    """True if saving these fields needs Premium: everything when PREMIUM_GATE is on, else only the always-Premium fields."""
+    return PREMIUM_GATE or any(k in PREMIUM_FIELDS for k in fields)
+
+
 async def _pitch(interaction: discord.Interaction, guild_id: int, clone_id) -> None:
     try:
         from discord_bot.cogs._views_premium import send_premium_pitch
@@ -316,7 +324,7 @@ async def _pitch(interaction: discord.Interaction, guild_id: int, clone_id) -> N
 async def _save_or_pitch(interaction: discord.Interaction, guild_id: int, clone_id, fields: dict) -> bool:
     """Call after interaction.response.defer(). True = Premium, go ahead and write. False = not Premium: the draft is
     kept for 30 minutes, the wizard shows it, and the Premium pitch with the pay buttons is sent."""
-    if not PREMIUM_GATE or await is_premium(guild_id, clone_id):
+    if not needs_premium(fields) or await is_premium(guild_id, clone_id):
         return True
     draft = save_draft(guild_id, interaction.user.id, fields)
     await _refresh(interaction, guild_id, clone_id,
@@ -347,10 +355,15 @@ def build_profile_view(guild: "discord.Guild | None", guild_id: int, clone_id, o
     if note:
         container.add_item(discord.ui.TextDisplay(note))
     container.add_item(discord.ui.Separator())
+    rename_b, banner_b = _RenameButton(guild_id, clone_id), _BannerButton(guild_id, clone_id)
+    if not premium:                                   # show which two are Premium
+        rename_b.item.label, banner_b.item.label = "Change name 💎", "Banner 💎"
     container.add_item(discord.ui.ActionRow(
-        _RenameButton(guild_id, clone_id), _AvatarButton(guild_id, clone_id),
-        _BannerButton(guild_id, clone_id), _BioButton(guild_id, clone_id), _AiNameButton(guild_id, clone_id),
+        rename_b, _AvatarButton(guild_id, clone_id),
+        banner_b, _BioButton(guild_id, clone_id), _AiNameButton(guild_id, clone_id),
     ))
+    if not premium and not PREMIUM_GATE:
+        container.add_item(discord.ui.TextDisplay("💎 **Changing my name and banner is Premium.** Set them up free and you only pay when you tap Save."))
     row2 = [_BrandButton(guild_id, clone_id), _ResetButton(guild_id, clone_id)]
     if draft:
         container.add_item(discord.ui.TextDisplay(f"📝 Waiting to apply: {_draft_summary(draft)}"))
@@ -689,7 +702,7 @@ class _ApplyButton(_Btn, discord.ui.DynamicItem[discord.ui.Button], template=_pa
             await interaction.followup.send("Nothing is waiting any more (drafts last 30 minutes). Make your changes again.",
                                             ephemeral=True)
             return
-        if PREMIUM_GATE and not await is_premium(self.guild_id, self.clone_id):   # re-checked: a stale button can't write
+        if needs_premium(fields) and not await is_premium(self.guild_id, self.clone_id):   # re-checked: a stale button can't write
             await _refresh(interaction, self.guild_id, self.clone_id,
                            "💎 Still waiting for Premium. Your draft is kept for 30 minutes.")
             await _pitch(interaction, self.guild_id, self.clone_id)

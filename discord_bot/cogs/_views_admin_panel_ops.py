@@ -24,6 +24,7 @@ from discord_bot.cogs import _views_admin_panel as main
 from discord_bot.cogs._views_admin_panel import PANEL_TIMEOUT, PanelView, _btn, allowed_sections, audit
 from discord_bot.cogs._views_admin_panel_controls import TEXT_BUDGET, _denied, _fit, _home, _ts
 from modules import admin_controls as ac
+from modules import names as names_mod
 from modules import admin_ops as ops
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,7 @@ class AccessView(PanelView):
     async def load(self) -> None:
         try:
             self.helpers = await ac.list_helpers(24)
+            await names_mod.warm([r.get('user_id') for r in self.helpers])
             self.error = False
         except Exception:
             logger.exception("[admin-panel] couldn't load helpers")
@@ -103,7 +105,7 @@ class AccessView(PanelView):
             entries = []
             for r in self.helpers:
                 names = ", ".join(ac.GRANTABLE[s] for s in sorted(r["sections"])) or "nothing"
-                entries.append(f"<@{r['user_id']}> — {names} · added {_ts(r['created_at'])}")
+                entries.append(f"{names_mod.tag(r['user_id'])} — {names} · added {_ts(r['created_at'])}")
             lines += _fit(entries)
         return lines
 

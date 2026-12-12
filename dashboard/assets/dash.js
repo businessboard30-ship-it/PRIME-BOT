@@ -630,8 +630,9 @@
     api("music", { guild_id: gid }).then(function (r) {
       list.textContent = "";
       if (!r.tracks.length) { list.appendChild(h("div", { class: "card empty" }, h("h3", { text: "No tracks yet" }), h("p", { class: "muted", text: "New music appears on the website first." }))); }
+      r.tracks.sort(function (a, b) { return (b.featured === true) - (a.featured === true); });
       r.tracks.forEach(function (t) {
-        list.appendChild(h("div", { class: "card entry rv" }, h("div", { class: "entry-top" }, h("b", { text: t.title }), t.genre ? h("span", { class: "tag", text: t.genre }) : null),
+        list.appendChild(h("div", { class: "card entry rv" + (t.featured ? " music-featured" : "") }, h("div", { class: "entry-top" }, h("b", { text: t.title }), t.featured ? h("span", { class: "tag music-badge", text: "New banger" }) : null, t.genre ? h("span", { class: "tag", text: t.genre }) : null),
           h("p", { class: "muted", text: t.artist || "" }),
           h("a", { class: "btn sm primary", href: t.link, target: "_blank", rel: "noopener noreferrer", text: "Stream" })));
       });

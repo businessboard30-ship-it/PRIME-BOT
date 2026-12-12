@@ -196,7 +196,18 @@ class AnimeBotDiscord(commands.Bot):
         # into the main bot's premium groups, and vice versa.
         self.clone_id = clone_id
 
+    async def close(self):
+        """Shutting down (a redeploy sends SIGTERM): remove this copy from the instance list first, so the replacement isn't seen as a duplicate."""
+        try:
+            from modules import duplicate_instance
+            await asyncio.wait_for(duplicate_instance.release(self, db), timeout=3)
+        except Exception:
+            pass
+        await super().close()
+
     async def setup_hook(self):
+        from modules import names as _names
+        _names.set_bot(self)      # readable names for user ids in owner/admin lists (modules/names.py)
         # Database pool: database.py's get_pool() lazily creates the pool on
         # first use. But table creation (db.init()'s 94 CREATE TABLE IF NOT
         # EXISTS statements) is NOT automatic — it must be called explicitly.
@@ -668,9 +679,11 @@ class AnimeBotDiscord(commands.Bot):
         # live processes both connected with the same token — the cause
         # of doubled welcome messages / log entries — and one needs to be
         # killed. A single instance will only ever show one id per label.
-        instance_id = secrets.token_hex(4)
+        from modules import duplicate_instance
+        instance_id = duplicate_instance.INSTANCE_ID
         logger.info(f"Logged in as {self.user} (id={self.user.id}) — {label} — instance={instance_id} pid={os.getpid()}")
         logger.info(f"In {len(self.guilds)} guild(s)")
+        await duplicate_instance.check(self, db, alert=False)     # just records this copy; the heartbeat does the alerting (no false alarm on a redeploy)
         # One bulk query warms the automod cache for every guild, instead of one slow pool connect per guild on its first
         # message. Background task: never delays startup.
         if getattr(self, "_automod_prewarm_task", None) is None:
@@ -1226,9 +1239,11 @@ class AnimeBotDiscord(commands.Bot):
         """Lets /myclones show "last seen" rather than just "registered" —
         clone_manager.py only knows whether the *process* is alive, not
         whether the bot ever actually completed login, so this is the
-        stronger liveness signal."""
+        stronger liveness signal. Also the duplicate-instance check (a bot logged in twice)."""
         if self.clone_id is not None:
             await db.touch_discord_clone_heartbeat(self.clone_id)
+        from modules import duplicate_instance
+        await duplicate_instance.check(self, db)
 
 
     # ── rotating status ("the text under the bot's name that keeps changing") ──

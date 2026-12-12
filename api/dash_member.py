@@ -104,7 +104,16 @@ async def member_leaderboard(uid, q, db):
     if page is None:
         return {"_status": 400, "message": "That page isn't available."}
     hit = await board_page(page, db)
-    out = [{**{k: v for k, v in e.items() if k != "_uid"}, "you": e["_uid"] == str(uid)} for e in hit["entries"]]
+    # Same rule as the public website: a name and picture show only if the player also accepted the current Terms. The viewer always sees their own row.
+    import config
+    ok = {str(i) for i in await db.accepted_leaderboard_terms_users([e["_uid"] for e in hit["entries"]], config.LEADERBOARD_TERMS_VERSION)}
+    out = []
+    for e in hit["entries"]:
+        row = {k: v for k, v in e.items() if k != "_uid"}
+        mine = e["_uid"] == str(uid)
+        if not mine and e["_uid"] not in ok:
+            row.update(hidden=True, name="Hidden player", avatar=None)
+        out.append({**row, "you": mine})
     me = await db.get_global_xp_rank(int(uid))
     mine = None
     if me and int(me.get("total_xp") or 0) > 0:

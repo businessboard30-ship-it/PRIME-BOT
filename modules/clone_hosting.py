@@ -24,6 +24,7 @@ import logging
 import os
 import random
 import re
+import time
 from functools import lru_cache
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -40,7 +41,13 @@ PLATFORM_PREFIXES = ("RAILWAY_", "NIXPACKS_", "RAILPACK_", "PYTHON", "LC_", "XDG
 PLATFORM_NAMES = frozenset({"PATH", "HOME", "PWD", "SHLVL", "LANG", "TERM", "HOSTNAME", "USER", "SHELL", "TMPDIR", "TZ",
                             "LOGNAME", "OLDPWD", "_", "VIRTUAL_ENV", "NODE_ENV", "CI"})
 
-SETTINGS_KEY = "clone_hosting_dm:{clone_id}"
+SETTINGS_KEY = "clone_hosting_dm:{clone_id}"   # legacy: one signature per clone, still honoured (read only)
+# Delivery is tracked per clone + service + owner, so (a) one owner who can't be reached never makes the others get it again on every
+# restart, and (b) a clone seen under two services doesn't flip one shared signature back and forth and re-send forever.
+OWNER_KEY = "clone_hosting_dm:{clone_id}:{service}:{owner_id}"
+# A changed list is only re-sent after this long. A list that flips between starts (a slow database making the saved-names lookup
+# come back short, for example) used to re-send the same DM on every restart; now it can repeat at most once a week.
+MIN_RESEND_SECONDS = 7 * 24 * 3600
 MAX_DM_CHARS = 1900
 
 # Any UPPER_CASE string literal: env reads go through many helpers (getenv, _int("X"), _id_set_from_env("X"), ...), and an
@@ -140,6 +147,21 @@ async def _saved_names() -> List[str]:
     return [n for n, v in saved.items() if v]
 
 
+def _is_due(stored, sig: str, now: float) -> bool:
+    """Never sent -> due. Same list -> not due. A different list -> due only once MIN_RESEND_SECONDS have passed since the last send.
+    A plain signature (saved before timestamps existed) counts as "sent just now", so deploying this never causes a resend."""
+    if not stored:
+        return True
+    saved_sig, _, ts = str(stored).partition("@")
+    if saved_sig == sig:
+        return False
+    try:
+        sent_at = float(ts) if ts else now
+    except ValueError:
+        sent_at = now
+    return now - sent_at >= MIN_RESEND_SECONDS
+
+
 async def send_hosting_guide(bot, delay: Optional[float] = None) -> bool:
     """Called by a clone after it is online. DMs the owner (once per distinct list). Never raises."""
     clone_id = getattr(bot, "clone_id", None)
@@ -158,8 +180,17 @@ async def send_hosting_guide(bot, delay: Optional[float] = None) -> bool:
         required, extra = needed_variables(dict(os.environ), saved, names)
         service = (os.environ.get("RAILWAY_SERVICE_NAME") or "").strip() or None
         sig = signature(required, extra, service)
-        key = SETTINGS_KEY.format(clone_id=clone_id)
-        if await db.get_global_setting(key) == sig:
+        if await db.get_global_setting(SETTINGS_KEY.format(clone_id=clone_id)) == sig:
+            return False                                   # sent before this per-owner tracking existed
+        svc_key = re.sub(r"[^A-Za-z0-9_.-]", "_", service or "-")[:60]
+        owners = sorted(getattr(config, "DISCORD_OWNER_BROADCAST_IDS", None) or ())
+        todo = []
+        now = time.time()
+        for owner_id in owners:
+            stored = await db.get_global_setting(OWNER_KEY.format(clone_id=clone_id, service=svc_key, owner_id=owner_id))
+            if _is_due(stored, sig, now):
+                todo.append(owner_id)
+        if not todo:
             return False
 
         clone = await db.get_discord_clone(clone_id) or {}
@@ -169,7 +200,8 @@ async def send_hosting_guide(bot, delay: Optional[float] = None) -> bool:
         own_token = getattr(getattr(bot, "http", None), "token", None)
         # The clone's own DM only works if it shares a server with the owner; otherwise the main bot (which does) sends it.
         tokens = [t for t in (own_token, getattr(config, "DISCORD_BOT_TOKEN", "")) if t]
-        for owner_id in sorted(getattr(config, "DISCORD_OWNER_BROADCAST_IDS", None) or ()):
+        delivered = 0
+        for owner_id in todo:
             sent = False
             for token in tokens:
                 if not await dm_user(owner_id, parts[0], token):
@@ -182,12 +214,15 @@ async def send_hosting_guide(bot, delay: Optional[float] = None) -> bool:
                 break
             if not sent:
                 logger.info("[clone-hosting] couldn't DM owner %s for clone #%s (closed DMs / no shared server); "
-                            "will try again on the next start", owner_id, clone_id)
-                return False
-        await db.set_global_setting(key, sig)
-        logger.info("[clone-hosting] sent the hosting variable list for clone #%s (%d to type, %d from the database)",
-                    clone_id, len(required) + len(extra), len(saved))
-        return True
+                            "will try only that owner again on the next start", owner_id, clone_id)
+                continue
+            # Saved the moment it lands, per owner: a later failure for someone else can never cause this owner to get it again.
+            await db.set_global_setting(OWNER_KEY.format(clone_id=clone_id, service=svc_key, owner_id=owner_id), f"{sig}@{int(now)}")
+            delivered += 1
+        if delivered:
+            logger.info("[clone-hosting] sent the hosting variable list for clone #%s to %d owner(s) (%d to type, %d from the database)",
+                        clone_id, delivered, len(required) + len(extra), len(saved))
+        return delivered == len(todo)
     except Exception:
         logger.warning("[clone-hosting] couldn't send the hosting guide for clone #%s", clone_id, exc_info=True)
         return False
