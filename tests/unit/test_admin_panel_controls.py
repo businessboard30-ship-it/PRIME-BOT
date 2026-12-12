@@ -282,7 +282,7 @@ def test_audit_view_lists_rows_and_empty_state(vp, monkeypatch):
         v = vp.AuditView(cog(), OWNER)
         await v.load()
         t = text_of(v)
-        assert "premium.revoke" in t and f"<@{OWNER}>" in t
+        assert "premium.revoke" in t and f"`{OWNER}`" in t     # id shown; name too when the bot can resolve it
         monkeypatch.setattr(vp.ac, "recent_audit", AsyncMock(return_value=[]))
         await v.load()
         assert "No panel actions recorded yet" in text_of(v)

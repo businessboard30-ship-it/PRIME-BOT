@@ -206,6 +206,8 @@ class AnimeBotDiscord(commands.Bot):
         await super().close()
 
     async def setup_hook(self):
+        from modules import names as _names
+        _names.set_bot(self)      # readable names for user ids in owner/admin lists (modules/names.py)
         # Database pool: database.py's get_pool() lazily creates the pool on
         # first use. But table creation (db.init()'s 94 CREATE TABLE IF NOT
         # EXISTS statements) is NOT automatic — it must be called explicitly.

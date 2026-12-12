@@ -63,6 +63,7 @@ from modules.superbot_adapter import get_global_stats
 from config import DISCORD_CLONE_ADMIN_IDS
 from discord_clone_service import build_invite_url
 
+from modules import names as names_mod
 logger = logging.getLogger(__name__)
 
 
@@ -465,12 +466,13 @@ class AdminCog(commands.Cog):
             return
 
         lines = []
+        buyer_names = await names_mod.resolve(self.bot, [r["user_id"] for r in rows])
         for r in rows:
             label = self._DISCORD_PAYMENT_TYPES.get(r["payment_type"], r["payment_type"])
             age = discord.utils.format_dt(r["created_date"].replace(tzinfo=timezone.utc), style="R") \
                 if r["created_date"] else "unknown"
             guild_part = f" in <#{r['chat_id']}>" if r["chat_id"] else ""
-            lines.append(f"• **{label}** — GHS {r['amount']:g} — <@{r['user_id']}>{guild_part} — {age}")
+            lines.append(f"• **{label}** — GHS {r['amount']:g} — {names_mod.label(r['user_id'], buyer_names)}{guild_part} — {age}")
 
         embed = discord.Embed(
             title="⏳ Pending Checkouts",
@@ -504,7 +506,8 @@ class AdminCog(commands.Cog):
         embed.add_field(name="Media Connect (active)", value=str(mc_total or 0), inline=True)
         embed.add_field(name="Premium group joins (all-time)", value=str(pg_total or 0), inline=True)
         if mc_rows:
-            lines = "\n".join(f"• <@{r['user_id']}> — expires {r['expires_at'].strftime('%Y-%m-%d')}" for r in mc_rows)
+            sub_names = await names_mod.resolve(self.bot, [r["user_id"] for r in mc_rows])
+            lines = "\n".join(f"• {names_mod.label(r['user_id'], sub_names)} — expires {r['expires_at'].strftime('%Y-%m-%d')}" for r in mc_rows)
             embed.add_field(name="Next 10 Media Connect renewals", value=lines, inline=False)
         await interaction.followup.send(embed=embed, ephemeral=True)
 
@@ -616,7 +619,8 @@ class CloneManagementView(discord.ui.View):
         embed.add_field(name="Clone", value=f"`#{c['clone_id']}`", inline=True)
         embed.add_field(name="Current name", value=f"@{display_name}", inline=True)
         embed.add_field(name="Servers", value=str(server_count), inline=True)
-        embed.add_field(name="Owner", value=f"<@{c['owner_id']}>", inline=False)
+        owner_names = await names_mod.resolve(self.bot, [c["owner_id"]])
+        embed.add_field(name="Owner", value=names_mod.label(c["owner_id"], owner_names), inline=False)
         if avatar_url:
             embed.set_thumbnail(url=avatar_url)
         return embed

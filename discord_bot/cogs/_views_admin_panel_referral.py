@@ -24,6 +24,7 @@ from discord_bot.cogs._views_admin_panel import PANEL_TIMEOUT, PanelView, _btn, 
 from discord_bot.cogs._views_admin_panel_controls import _clip, _denied, _fit, _home, _ts
 from discord_bot.cogs import referral_giveaway_post as rgp
 from modules import referral_giveaway as rg
+from modules import names as names_mod
 
 logger = logging.getLogger(__name__)
 
@@ -207,6 +208,7 @@ class ReferralGiveawayView(PanelView):
         if cur is not None and cur["status"] == "active":
             try:
                 self.table = await rg.standings(cur, _owners())
+                await names_mod.warm([r.get('user_id') for r in self.table])
             except Exception:
                 logger.exception("[admin-panel] couldn't load referral standings")
                 self.error = True
@@ -242,7 +244,7 @@ class ReferralGiveawayView(PanelView):
             lines.append("📣 Not posted publicly yet. Pick a channel below.")
         if cur["status"] == "active":
             if self.table:
-                entries = [f"**{n}.** <@{r['user_id']}> — {r['count']} referral(s)" for n, r in enumerate(self.table, 1)]
+                entries = [f"**{n}.** {names_mod.tag(r['user_id'])} — {r['count']} referral(s)" for n, r in enumerate(self.table, 1)]
                 lines += _fit(entries)
             elif not self.error:
                 lines.append("No referrals yet.")
@@ -260,7 +262,7 @@ class ReferralGiveawayView(PanelView):
                     state = "✅ role given" if w.get("role_ok") else "⚠️ role failed, press Retry role"
                 else:
                     state = "✅ prize given" if w.get("awarded") else "⏳ waiting for you to give the prize"
-                entries.append(f"**{n}.** <@{w['user_id']}> — {w['count']} referral(s) · {state}")
+                entries.append(f"**{n}.** {names_mod.tag(w['user_id'])} — {w['count']} referral(s) · {state}")
             lines += _fit(entries)
         return lines
 

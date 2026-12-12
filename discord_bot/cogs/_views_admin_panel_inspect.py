@@ -28,6 +28,7 @@ from discord_bot.cogs import _views_admin_panel as main
 from discord_bot.cogs._views_admin_panel import PANEL_TIMEOUT, PanelView, _btn, allowed_sections, audit
 from discord_bot.cogs._views_admin_panel_controls import _clip, _denied, _fit, _ts
 from modules import admin_controls as ac
+from modules import names as names_mod
 from modules import admin_inspect as ai
 from modules import server_panel as sp
 
@@ -391,6 +392,7 @@ class ServerInspectView(PanelView):
     async def load(self) -> None:
         try:
             self.rows = await ai.server_rows(self.guild_id)
+            await names_mod.warm([r.get('owner_id') for r in self.rows])
             self.extras = await ai.server_extras(self.guild_id)
             self.error = False
         except Exception:
@@ -413,7 +415,7 @@ class ServerInspectView(PanelView):
             state = "left" if r.get("left_at") else "joined"
             lines.append(f"**{_clip(r.get('guild_name'), 80) or 'Unknown'}** · `{self.guild_id}` · "
                          f"{_bot_label(r.get('clone_id'), r.get('bot_username'))}")
-            owner = f"<@{r['owner_id']}>" if r.get("owner_id") else "unknown"
+            owner = names_mod.tag(r["owner_id"]) if r.get("owner_id") else "unknown"
             lines.append(f"**Members:** {r.get('member_count') or '?'} · **Owner:** {owner}")
             lines.append(f"**Joined:** {_ts(r.get('joined_at'))}"
                          + (f" · **Left:** {_ts(r['left_at'])}" if state == "left" else ""))
