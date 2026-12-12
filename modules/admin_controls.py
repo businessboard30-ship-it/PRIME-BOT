@@ -37,6 +37,8 @@ FEATURES: Dict[str, Tuple[str, Set[str]]] = {
     "economy": ("Economy & heists", {"economy", "shop", "ecoconfig", "heist", "inventory", "loadout"}),
     "bump": ("Bump & discovery", {"bump", "bumpsetup", "discover"}),
     "leveling": ("Leveling & cards", {"rank", "leaderboard", "clan", "card", "levelrole"}),
+    # Cat game: /cat and /catsetup are refused, automatic cat spawns stop and cats stop getting hungry while it is off.
+    "cats": ("Cats (adopt, care, fights)", {"cat", "catsetup"}),
     # Website-only (no slash commands): turns off new friend requests, accepting, sending and the notice DMs.
     # Reading, blocking, reporting, unfriending and deleting stay available so nobody is trapped.
     "messaging": ("Member messaging (website)", set()),
