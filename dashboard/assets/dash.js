@@ -1135,7 +1135,7 @@
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
       window.DashOwnerHost = { S: S, api: api, h: h, app: app, toast: toast, icon: icon };
       var el = document.createElement("script");
-      el.src = "assets/owner.js"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
+      el.src = "assets/owner.js?v=20261213"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
     });
     return ownerLoading;

@@ -90,7 +90,7 @@ def test_dark_text_contrast_still_ok():
 
 
 def test_theme_script_loads_first_and_is_csp_safe():
-    assert '<script src="assets/theme.js"></script>' in HTML
+    assert 'assets/theme.js' in HTML and '<script src="assets/theme.js' in HTML
     assert HTML.index("assets/theme.js") < HTML.index("assets/dash.css")
     assert "<script>" not in HTML and "onclick=" not in HTML  # CSP is script-src 'self'
     assert 'content="light dark"' in HTML and 'id="themeBtn"' in HTML
