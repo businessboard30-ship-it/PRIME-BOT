@@ -1610,7 +1610,10 @@ class WelcomeCog(GuildOnlyCog):
             confirm += "\nI couldn't post the control panel here — run `/welcome setup` for it."
         except Exception as e:
             logger.error(f"[welcome] enable panel failed for guild {interaction.guild_id}: {e}")
-        await interaction.followup.send(confirm, ephemeral=True)
+        try:
+            await interaction.followup.send(confirm, ephemeral=True)
+        except discord.HTTPException:
+            logger.info("[welcome] enable: couldn't send the confirmation in guild %s", interaction.guild_id, exc_info=True)
 
     @group.command(name="disable", description="Turn welcome cards off")
     async def disable(self, interaction: discord.Interaction):
@@ -1618,7 +1621,12 @@ class WelcomeCog(GuildOnlyCog):
         if not _require_perm(interaction, "manage_guild"):
             await _deny(interaction, "Manage Server")
             return
-        await db.set_welcome_config(interaction.guild_id, clone_id=_clone_id_of(interaction), enabled=False)
+        try:
+            await db.set_welcome_config(interaction.guild_id, clone_id=_clone_id_of(interaction), enabled=False)
+        except Exception:
+            logger.exception("[welcome] /welcome disable couldn't save for guild %s", interaction.guild_id)
+            await interaction.followup.send("⚠️ I couldn't save that just now. Try again in a moment.", ephemeral=True)
+            return
         await refresh_posted_wizard(self.bot, interaction.guild_id, _clone_id_of(interaction))
         await interaction.followup.send("✅ Welcome cards disabled.", ephemeral=True)
 
@@ -1628,7 +1636,12 @@ class WelcomeCog(GuildOnlyCog):
         if not _require_perm(interaction, "manage_guild"):
             await _deny(interaction, "Manage Server")
             return
-        await db.set_welcome_config(interaction.guild_id, clone_id=_clone_id_of(interaction), message_template=template)
+        try:
+            await db.set_welcome_config(interaction.guild_id, clone_id=_clone_id_of(interaction), message_template=template)
+        except Exception:
+            logger.exception("[welcome] /welcome message couldn't save for guild %s", interaction.guild_id)
+            await interaction.followup.send("⚠️ I couldn't save that just now. Try again in a moment.", ephemeral=True)
+            return
         await refresh_posted_wizard(self.bot, interaction.guild_id, _clone_id_of(interaction))
         await interaction.followup.send("✅ Welcome message updated.", ephemeral=True)
 
