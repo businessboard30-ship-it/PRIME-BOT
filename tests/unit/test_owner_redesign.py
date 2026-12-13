@@ -1,4 +1,4 @@
-"""Redesigned owner pages: kill switches show what each switch covers, confirmations are in-page (not window.prompt), forms are labelled."""
+"""Redesigned owner pages: kill switches show what each switch covers, there are no confirmation boxes, forms are labelled."""
 from pathlib import Path
 import asyncio
 
@@ -18,16 +18,15 @@ def test_controls_api_lists_the_commands_each_feature_switch_covers(monkeypatch)
     assert rows[ac.MAINTENANCE]["kind"] == "maintenance" and "commands" not in rows[ac.MAINTENANCE]
 
 
-def test_redesigned_pages_use_the_in_page_dialog_not_window_prompt():
-    for name in ("function controls()", "function blacklist()", "function premium()"):
-        body = JS[JS.index(name):]
-        body = body[:body.index("\n  function ", 10)]
-        assert "askConfirm(" in body and "typed(" not in body and "window.prompt" not in body, name
+def test_no_confirmation_boxes_in_the_owner_panel():
+    """The owner asked for no confirmations: nothing pops up, the page just sends the confirm word the server wants."""
+    assert "function askConfirm(o) { return Promise.resolve(o.word || \"ok\"); }" in JS
+    assert "function typed(word) { return word; }" in JS
+    assert "window.confirm" not in JS and "confirm(" not in JS.replace("askConfirm(", "").replace("confirm: ", "")
+    assert JS.count("window.prompt") == 1            # only the optional 'Reason' for rejecting a listing
 
 
-def test_dialog_and_switch_markup_is_accessible_and_built_without_innerhtml():
-    d = JS[JS.index("function askConfirm"):JS.index("function pill")]
-    assert 'role: "dialog"' in d and '"aria-modal": "true"' in d and "Escape" in d and "innerHTML" not in d
+def test_switches_are_accessible_and_built_without_innerhtml():
     c = JS[JS.index("function controls()"):JS.index("function blacklist()")]
     assert 'role: "switch"' in c and '"aria-checked"' in c and "innerHTML" not in c
 

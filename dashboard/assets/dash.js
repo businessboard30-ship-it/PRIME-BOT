@@ -370,7 +370,6 @@
       h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "Reset to defaults" }),
         h("p", { class: "help", text: "Puts every setting on this page back to factory settings. It's saved straight away and recorded in the audit log." })),
         toolBtn("Reset", function () {
-          if (!window.confirm("Reset all " + m.title + " settings to their defaults? This is saved immediately.")) return;
           return api("reset", {}, { guild_id: gid, module: m.id }).then(function (r) {
             S.orig = r.values; S.draft = JSON.parse(JSON.stringify(r.values)); S.errors = {};
             if ("enabled" in r.values) S.guild.status[m.id] = !!r.values.enabled;
@@ -492,7 +491,6 @@
     send.addEventListener("click", function () {
       if (!title.value.trim() || !body.value.trim()) return toast("Add a title and a message.", "bad");
       var who = aud.value === "all" ? "every admin who uses the dashboard" : "the owners of the matching servers";
-      if (!confirm("Send this to " + who + (push.checked ? " and DM it to them" : "") + "?")) return;
       send.classList.add("busy");
       api("dropbox_send", {}, { title: title.value, body: body.value, kind: kind.value, announce: ann.checked,
         expires_hours: expiry.value ? Number(expiry.value) : null, push_dm: push.checked, audience: aud.value,
@@ -540,7 +538,6 @@
             actions.appendChild(dl);
           }
           if (S.isOwner) actions.appendChild(h("button", { class: "btn sm ghost danger", text: "Delete for everyone", onclick: function () {
-            if (!confirm("Delete this message for every admin?")) return;
             api("dropbox_delete", {}, { id: m.id }).then(load).catch(function (e) { toast(e.message, "bad"); });
           } }));
           card.appendChild(actions); list.appendChild(card);
@@ -705,7 +702,6 @@
         r.schedules.forEach(function (sc) {
           var del = h("button", { class: "btn sm ghost", text: "Delete" });
           del.addEventListener("click", function () {
-            if (!window.confirm(cfg.confirm)) return;
             del.disabled = true;
             api(cfg.del, {}, { guild_id: gid, id: sc.id }).then(function () { toast("Deleted", "ok"); load(); })
               .catch(function (e) { toast(e.message, "bad"); del.disabled = false; });
@@ -760,7 +756,6 @@
         r.items.forEach(function (it) {
           var del = h("button", { class: "btn sm ghost", text: "Delete" });
           del.addEventListener("click", function () {
-            if (!window.confirm("Delete this auto-responder?")) return;
             del.disabled = true;
             api("autoresponder_delete", {}, { guild_id: gid, id: it.id }).then(function () { toast("Deleted. The bot can take up to 5 minutes to stop using it.", "ok"); load(); })
               .catch(function (e) { toast(e.message, "bad"); del.disabled = false; });
@@ -928,7 +923,6 @@
               h("b", { text: "Warn #" + w.id }), h("span", { class: "help", text: "  " + fmtWhen(w.at) + (w.by ? " \u00b7 by " + w.by : "") }),
               h("p", { text: w.reason || "No reason given." })),
               h("button", { class: "btn sm ghost", type: "button", text: "Remove", "aria-label": "Remove warn " + w.id, onclick: function () {
-                if (!confirm("Remove warn #" + w.id + "? This is recorded in the audit log.")) return;
                 api("warn_remove", null, { guild_id: gid, user_id: user.value.trim(), warn_id: w.id }).then(function (x) { toast(x.message); load(true); })
                   .catch(function (e) { toast((e && e.message) || "Couldn't remove that warn.", "bad"); });
               } })));
@@ -1690,11 +1684,11 @@
       var send = btn("Send", null), who = h("b", { text: "" });
       box.appendChild(who); box.appendChild(log); box.appendChild(note); box.appendChild(input);
       var bar = h("div", { class: "row" }, send, " ", btn("Refresh", function () { refresh(true); }, true), " ",
-        btn("Delete conversation", function () { if (confirm("Delete this conversation for both of you?")) act("message_thread_delete", { other_id: id }, function () { closeThread(); }, "Deleted."); }, true), " ",
-        btn("Unfriend", function () { if (confirm("Unfriend and delete the conversation?")) act("friend_remove", { other_id: id }, function () { closeThread(); }, "Removed."); }, true), " ",
-        btn("Block", function () { if (confirm("Block this person? This also deletes the conversation.")) act("friend_block", { other_id: id }, function () { closeThread(); }, "Blocked."); }, true), " ",
+        btn("Delete conversation", function () { act("message_thread_delete", { other_id: id }, function () { closeThread(); }, "Deleted."); }, true), " ",
+        btn("Unfriend", function () { act("friend_remove", { other_id: id }, function () { closeThread(); }, "Removed."); }, true), " ",
+        btn("Block", function () { act("friend_block", { other_id: id }, function () { closeThread(); }, "Blocked."); }, true), " ",
         btn("Report", function () {
-          if (confirm("Send the last messages to the owner for review? You can also block them.")) {
+          {
             var also = confirm("Block this person as well?");
             act("message_report", { other_id: id, also_block: also }, function () { if (also) closeThread(); });
           }
@@ -2078,7 +2072,6 @@
         return;
       }
       var off = h("button", { class: "btn sm ghost", type: "button", text: "Disconnect", onclick: function () {
-        if (!window.confirm("Disconnect GitHub? The saved token is deleted.")) return;
         guard(api("dev_github_disconnect", null, {})).then(function (x) { if (x) { note.textContent = "GitHub disconnected."; draw(x); } });
       } });
       body.appendChild(h("div", { class: "row", style: "gap:8px;align-items:center" }, h("b", { text: "Connected as " + st.login }), off));
@@ -2237,7 +2230,6 @@
         var p = j.providers.filter(function (x) { return x.key === a.provider; })[0];
         var rm = h("button", { class: "btn sm", type: "button", text: "Disconnect" });
         rm.addEventListener("click", function () {
-          if (!window.confirm("Disconnect " + (p ? p.label : a.provider) + "? Buyers can't pay with it until you connect it again.")) return;
           api("payments_disconnect", null, { id: bot.id, provider: a.provider }).then(renderBots).catch(function (e) { if (!stepup(e)) msg.textContent = e.message; });
         });
         connected.appendChild(h("p", null, h("b", { text: (p ? p.label : a.provider) }), " \u00b7 key " + a.hint + (a.mode === "sandbox" ? " \u00b7 sandbox" : "") + " \u00b7 checked " + when2(a.verified_at) + " ", rm));
