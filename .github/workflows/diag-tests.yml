@@ -1,0 +1,36 @@
+name: Diagnose failing tests
+
+# Manual, read-only. Runs the test suite on any branch and reports each failing test as an annotation (first 45),
+# so two branches can be compared without opening the raw logs.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit to test"
+        required: true
+        default: "main"
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip install pglast==8.9
+      - name: Run tests and annotate failures
+        run: |
+          python -m pytest -q -rfE -p no:cacheprovider > /tmp/pytest.txt 2>&1 || true
+          tail -n 3 /tmp/pytest.txt | sed 's/^/::notice title=Result::/'
+          grep -E '^(FAILED|ERROR) ' /tmp/pytest.txt | head -45 | cut -c1-220 | sed 's/^/::error title=Failing test::/'
+          echo "failures: $(grep -cE '^(FAILED|ERROR) ' /tmp/pytest.txt)" | sed 's/^/::notice title=Count::/'
