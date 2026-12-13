@@ -461,66 +461,184 @@
   }
   function age(j) { return j.available === false ? "The bot worker has not published this yet." : "Snapshot is " + j.age_s + " s old" + (j.stale ? " (stale: the worker may be down)." : "."); }
 
+  /* In-page confirmation (replaces window.prompt): resolves with what was typed ("ok" when nothing is asked), or null. */
+  function askConfirm(o) {
+    return new Promise(function (resolve) {
+      var prev = document.activeElement, input = null, done = false;
+      var cancel = h("button", { class: "btn ghost", type: "button", text: "Cancel" });
+      var ok = h("button", { class: "btn " + (o.danger ? "danger" : "primary"), type: "button", text: o.confirmText || "Confirm" });
+      var box = h("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": o.title },
+        h("h3", { text: o.title }), h("p", { class: "muted", text: o.body || "" }));
+      if (o.word) {
+        input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: o.word, "aria-label": "Type " + o.word + " to confirm" });
+        ok.disabled = true;
+        input.addEventListener("input", function () { ok.disabled = input.value.trim() !== o.word; });
+        box.appendChild(h("p", null, "Type ", h("code", { text: o.word }), " to confirm."));
+        box.appendChild(input);
+      }
+      box.appendChild(h("div", { class: "dlg-actions" }, cancel, ok));
+      var back = h("div", { class: "dlg-back" }, box);
+      function close(v) {
+        if (done) return; done = true;
+        document.removeEventListener("keydown", onKey, true); back.remove();
+        if (prev && prev.focus) try { prev.focus(); } catch (e) {}
+        resolve(v);
+      }
+      function onKey(e) {
+        if (e.key === "Escape") { e.stopPropagation(); close(null); }
+        else if (e.key === "Enter" && !ok.disabled && document.activeElement !== cancel) { e.preventDefault(); close(o.word ? input.value.trim() : "ok"); }
+      }
+      cancel.addEventListener("click", function () { close(null); });
+      ok.addEventListener("click", function () { close(o.word ? input.value.trim() : "ok"); });
+      back.addEventListener("mousedown", function (e) { if (e.target === back) close(null); });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(back);
+      (input || ok).focus();
+    });
+  }
+
+  function pill(text, tone) { return h("span", { class: "pill " + (tone || ""), text: text }); }
+  function field(label, control, hint) {
+    return h("label", { class: "field" }, h("span", { class: "field-l", text: label }), control, hint ? h("small", { class: "muted", text: hint }) : null);
+  }
+
   function controls() {
-    var box = h("div", { class: "card" }); shell("controls", box);
+    var box = h("div", null); shell("controls", box);
+    var filterText = "";
     function draw() {
       loadInto(box, "owner_controls", {}, function (j) {
-        box.appendChild(h("p", { class: "muted", text: j.note }));
-        j.switches.forEach(function (sw) {
-          var on = sw.engaged, offLabel = sw.kind === "opt_in" ? (on ? "ON for everyone" : "owner only") : (on ? "TURNED OFF" : "running");
-          box.appendChild(h("div", { class: "owner-bar" }, h("strong", { text: sw.label }), h("span", { class: "muted", text: offLabel }),
-            h("button", { class: "btn sm " + (on ? "primary" : "ghost"), text: on ? "Release" : "Engage", onclick: function () {
-              var body = { switch: sw.key, engaged: !on };
-              if (!on && sw.kind === "maintenance") { var c = typed("MAINTENANCE", "This blocks every command for everyone."); if (c === null) return; body.confirm = c; }
-              if (!on && sw.kind === "opt_in") { var c2 = typed("OPEN", "This opens the feature to everyone."); if (c2 === null) return; body.confirm = c2; }
-              api("owner_switch", {}, body).then(function () { toast("Saved.", "ok"); draw(); }).catch(fail);
+        var maint = j.switches.filter(function (x) { return x.kind === "maintenance"; })[0];
+        var feats = j.switches.filter(function (x) { return x.kind !== "maintenance"; });
+        var running = feats.filter(function (x) { return x.kind === "feature" ? !x.engaged : x.engaged; }).length;
+        function save(sw, body, okMsg) {
+          return api("owner_switch", {}, body).then(function () { toast(okMsg, "ok"); draw(); }).catch(function (e) { fail(e); draw(); });
+        }
+        // Maintenance: the big red one, separate from the feature switches.
+        if (maint) {
+          var m = maint.engaged;
+          box.appendChild(h("div", { class: "card sw-maint" + (m ? " on" : "") },
+            h("div", { class: "sw-maint-text" },
+              h("div", { class: "sw-title" }, h("strong", { text: "Maintenance mode" }), pill(m ? "ON: bot is paused" : "Off", m ? "bad" : "ok")),
+              h("p", { class: "muted", text: "Blocks every command for everyone until you turn it off. Use it for emergencies or big updates." })),
+            h("button", { class: "switch", role: "switch", "aria-checked": m ? "true" : "false", "aria-label": "Maintenance mode", onclick: function () {
+              if (m) { save(maint, { switch: maint.key, engaged: false }, "Maintenance mode is off."); return; }
+              askConfirm({ title: "Turn maintenance mode on?", body: "Every command stops working for everyone until you turn this off.", word: "MAINTENANCE", confirmText: "Turn on", danger: true })
+                .then(function (c) { if (c !== null) save(maint, { switch: maint.key, engaged: true, confirm: c }, "Maintenance mode is on."); });
             } })));
+        }
+        box.appendChild(h("div", { class: "sw-head" },
+          h("div", null, h("h2", { text: "Features" }), h("p", { class: "muted", text: running + " of " + feats.length + " running. Switch one off to stop it for every server. The bot picks changes up within about 20 seconds." })),
+          (function () {
+            var f = h("input", { type: "search", placeholder: "Filter features", "aria-label": "Filter features", value: filterText });
+            f.addEventListener("input", function () {
+              filterText = f.value.trim().toLowerCase();
+              grid.querySelectorAll(".sw-card").forEach(function (c) { c.style.display = !filterText || c.getAttribute("data-q").indexOf(filterText) > -1 ? "" : "none"; });
+            });
+            return f;
+          })()));
+        var grid = h("div", { class: "sw-grid" });
+        feats.forEach(function (sw) {
+          var opt = sw.kind === "opt_in", on = opt ? sw.engaged : !sw.engaged;          // on = the feature is available
+          var chips = (sw.commands || []).map(function (c) { return h("code", { class: "chip", text: "/" + c }); });
+          var card = h("div", { class: "card sw-card" + (on ? "" : " off"), "data-q": (sw.label + " " + (sw.commands || []).join(" ")).toLowerCase() },
+            h("div", { class: "sw-row" },
+              h("div", { class: "sw-title" }, h("strong", { text: sw.label }), pill(opt ? (on ? "Open to everyone" : "Owner only") : (on ? "Running" : "Turned off"), on ? "ok" : (opt ? "" : "bad"))),
+              h("button", { class: "switch", role: "switch", "aria-checked": on ? "true" : "false", "aria-label": sw.label, onclick: function () {
+                if (opt) {
+                  if (!on) askConfirm({ title: "Open " + sw.label + " to everyone?", body: "Every server will be able to use it.", word: "OPEN", confirmText: "Open it" })
+                    .then(function (c) { if (c !== null) save(sw, { switch: sw.key, engaged: true, confirm: c }, "Opened."); });
+                  else save(sw, { switch: sw.key, engaged: false }, "Back to owner only.");
+                } else if (on) {
+                  askConfirm({ title: "Turn off " + sw.label + "?", body: "It stops working in every server until you turn it back on.", confirmText: "Turn off", danger: true })
+                    .then(function (c) { if (c !== null) save(sw, { switch: sw.key, engaged: true }, sw.label + " is off."); });
+                } else save(sw, { switch: sw.key, engaged: false }, sw.label + " is back on.");
+              } })),
+            chips.length ? h("div", { class: "chips" }, chips) : null);
+          grid.appendChild(card);
         });
+        box.appendChild(grid);
       });
     }
     draw();
   }
 
   function blacklist() {
-    var kind = h("select", { "aria-label": "Kind" }, h("option", { value: "user", text: "User" }), h("option", { value: "guild", text: "Server" }));
-    var id = h("input", { type: "text", placeholder: "Full id", inputmode: "numeric", "aria-label": "Id" });
-    var why = h("input", { type: "text", placeholder: "Reason (optional)", maxlength: "300", "aria-label": "Reason" });
+    var kind = h("select", { "aria-label": "Kind" }, h("option", { value: "user", text: "A user" }), h("option", { value: "guild", text: "A whole server" }));
+    var id = h("input", { type: "text", placeholder: "Paste the full id", inputmode: "numeric", autocomplete: "off" });
+    var why = h("input", { type: "text", placeholder: "Why (optional)", maxlength: "300" });
     var out = h("div", null);
     function draw() {
       loadInto(out, "owner_blacklist", {}, function (j) {
-        out.appendChild(j.rows.length ? table(["Kind", "Id", "Reason", "Added", ""], j.rows.map(function (r) { return [r.kind, r.target_id, r.reason, fmt(r.created_at), ""]; })) : h("p", { class: "muted", text: "Nobody is blacklisted." }));
-        j.rows.forEach(function (r) {
-          out.appendChild(h("button", { class: "btn sm ghost", text: "Remove " + r.kind + " " + r.target_id, onclick: function () {
-            api("owner_blacklist_remove", {}, { kind: r.kind, target_id: r.target_id }).then(function () { toast("Removed.", "ok"); draw(); }).catch(fail);
-          } }));
-        });
+        out.appendChild(h("h2", { text: "Blocked (" + j.rows.length + ")" }));
+        if (!j.rows.length) { out.appendChild(h("div", { class: "card empty" }, h("p", { class: "muted", text: "Nobody is blocked." }))); return; }
+        out.appendChild(h("div", { class: "card flush" }, table(["Type", "Id", "Reason", "Added", ""], j.rows.map(function (r) {
+          return [pill(r.kind === "guild" ? "Server" : "User", r.kind === "guild" ? "warn" : ""), h("code", { text: String(r.target_id) }), r.reason || "–", fmt(r.created_at),
+            rowBtn("Unblock", function () {
+              askConfirm({ title: "Unblock this " + (r.kind === "guild" ? "server" : "user") + "?", body: String(r.target_id) + (r.reason ? " (" + r.reason + ")" : ""), confirmText: "Unblock" }).then(function (c) {
+                if (c === null) return;
+                api("owner_blacklist_remove", {}, { kind: r.kind, target_id: r.target_id }).then(function () { toast("Unblocked.", "ok"); draw(); }).catch(fail);
+              });
+            })];
+        }))));
       });
     }
-    shell("blacklist", h("div", null, h("div", { class: "owner-bar" }, kind, id, why, h("button", { class: "btn sm", text: "Add", onclick: function () {
-      var bl = { kind: kind.value, target_id: id.value.trim(), reason: why.value };
-      if (kind.value === "guild") { var cb = typed("BLOCK", "This cuts server " + bl.target_id + " off from the bot."); if (cb === null) return; bl.confirm = cb; }
-      api("owner_blacklist_add", {}, bl).then(function () { id.value = ""; why.value = ""; toast("Added.", "ok"); draw(); }).catch(fail);
-    } })), out));
+    var form = h("div", { class: "card" }, h("h3", { text: "Block someone" }),
+      h("p", { class: "muted", text: "A blocked user can't use the bot. A blocked server is cut off completely." }),
+      h("div", { class: "form-grid" }, field("Block", kind), field("Id", id, "Right-click, Copy ID (turn on Developer Mode)."), field("Reason", why)),
+      h("div", { class: "form-actions" }, h("button", { class: "btn primary", text: "Block", onclick: function () {
+        var bl = { kind: kind.value, target_id: id.value.trim(), reason: why.value };
+        if (!/^\d{10,20}$/.test(bl.target_id)) { toast("Paste the full id (numbers only).", "bad"); return; }
+        function go(extra) {
+          if (extra) bl.confirm = extra;
+          api("owner_blacklist_add", {}, bl).then(function () { id.value = ""; why.value = ""; toast("Blocked.", "ok"); draw(); }).catch(fail);
+        }
+        if (kind.value === "guild") askConfirm({ title: "Block this server?", body: "Server " + bl.target_id + " will be cut off from the bot.", word: "BLOCK", confirmText: "Block server", danger: true }).then(function (c) { if (c !== null) go(c); });
+        else go();
+      } })));
+    shell("blacklist", h("div", null, form, out));
     draw();
   }
 
   function premium() {
-    var out = h("div", { class: "card" }), gid = h("input", { type: "text", placeholder: "Server id", inputmode: "numeric", "aria-label": "Server id" });
-    var clone = h("input", { type: "text", placeholder: "Clone # (blank = main)", inputmode: "numeric", "aria-label": "Clone number" });
-    var days = h("input", { type: "text", placeholder: "Days to add", inputmode: "numeric", "aria-label": "Days to add" });
+    var out = h("div", null);
+    var gid = h("input", { type: "text", placeholder: "Server id", inputmode: "numeric", autocomplete: "off" });
+    var clone = h("input", { type: "text", placeholder: "Blank = main bot", inputmode: "numeric", autocomplete: "off" });
+    var days = h("input", { type: "text", placeholder: "e.g. 30", inputmode: "numeric", autocomplete: "off" });
+    function left(iso) { var d = Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000); return isNaN(d) ? ["", ""] : d < 0 ? ["Expired", "bad"] : d <= 7 ? [d + " day" + (d === 1 ? "" : "s") + " left", "warn"] : [d + " days left", "ok"]; }
     function draw() {
       loadInto(out, "owner_premium", {}, function (j) {
-        out.appendChild(h("p", { class: "muted", text: "Soonest to expire first. Grant adds days on top of what is left (step-up + typed GRANT). Revoke ends Premium immediately (step-up + typed REVOKE)." }));
-        out.appendChild(table(["Server", "Name", "Bot", "Expires"], j.rows.map(function (r) { return [r.guild_id, r.guild_name, r.clone_id ? "clone " + r.clone_id : "main", fmt(r.expires_at)]; })));
+        out.appendChild(h("h2", { text: "Premium servers (" + j.rows.length + ")" }));
+        out.appendChild(h("p", { class: "muted", text: "Soonest to expire first." }));
+        if (!j.rows.length) { out.appendChild(h("div", { class: "card empty" }, h("p", { class: "muted", text: "No server has Premium right now." }))); return; }
+        out.appendChild(h("div", { class: "card flush" }, table(["Server", "Name", "Bot", "Expires", ""], j.rows.map(function (r) {
+          var l = left(r.expires_at);
+          return [h("code", { text: String(r.guild_id) }), r.guild_name || "–", r.clone_id ? "Clone " + r.clone_id : "Main", h("span", null, fmt(r.expires_at), " ", pill(l[0], l[1])),
+            rowBtn("Use this server", function () { gid.value = String(r.guild_id); clone.value = r.clone_id ? String(r.clone_id) : ""; gid.focus(); window.scrollTo({ top: 0, behavior: "smooth" }); })];
+        }))));
       });
     }
-    shell("premium", h("div", null, h("div", { class: "owner-bar" }, gid, clone, days, h("button", { class: "btn sm", text: "Grant / extend", onclick: function () {
-      var c = typed("GRANT", "Add " + days.value.trim() + " day(s) of Premium to server " + gid.value.trim() + "."); if (c === null) return;
-      api("owner_premium_grant", {}, { guild_id: gid.value.trim(), clone: clone.value.trim(), days: days.value.trim(), confirm: c }).then(function (j) { toast("Premium now runs until " + fmt(j.expires_at) + ".", "ok"); draw(); }).catch(fail);
-    } }), h("button", { class: "btn sm ghost", text: "Revoke Premium", onclick: function () {
-      var c = typed("REVOKE", "End Premium for server " + gid.value.trim() + " now."); if (c === null) return;
-      api("owner_premium_revoke", {}, { guild_id: gid.value.trim(), clone: clone.value.trim(), confirm: c }).then(function (j) { toast(j.revoked ? "Premium revoked." : "No subscription found.", j.revoked ? "ok" : "bad"); draw(); }).catch(fail);
-    } })), out));
+    function target() { return { guild_id: gid.value.trim(), clone: clone.value.trim() }; }
+    function ready() { if (!/^\d{10,20}$/.test(gid.value.trim())) { toast("Paste the full server id first.", "bad"); return false; } return true; }
+    var form = h("div", { class: "card" }, h("h3", { text: "Give or remove Premium" }),
+      h("p", { class: "muted", text: "Granting adds days on top of what the server has left. Removing ends Premium immediately." }),
+      h("div", { class: "form-grid" }, field("Server id", gid), field("Clone number", clone, "Only for clone bots."), field("Days to add", days)),
+      h("div", { class: "form-actions" },
+        h("button", { class: "btn primary", text: "Add days", onclick: function () {
+          if (!ready()) return;
+          if (!/^\d{1,4}$/.test(days.value.trim()) || +days.value < 1) { toast("Enter how many days to add.", "bad"); return; }
+          askConfirm({ title: "Add " + days.value.trim() + " day(s) of Premium?", body: "Server " + gid.value.trim() + (clone.value.trim() ? " on clone " + clone.value.trim() : "") + ".", word: "GRANT", confirmText: "Add days" }).then(function (c) {
+            if (c === null) return;
+            api("owner_premium_grant", {}, Object.assign(target(), { days: days.value.trim(), confirm: c })).then(function (r) { toast("Premium now runs until " + fmt(r.expires_at) + ".", "ok"); draw(); }).catch(fail);
+          });
+        } }),
+        h("button", { class: "btn danger", text: "Remove Premium", onclick: function () {
+          if (!ready()) return;
+          askConfirm({ title: "Remove Premium now?", body: "Server " + gid.value.trim() + " loses Premium immediately.", word: "REVOKE", confirmText: "Remove", danger: true }).then(function (c) {
+            if (c === null) return;
+            api("owner_premium_revoke", {}, Object.assign(target(), { confirm: c })).then(function (r) { toast(r.revoked ? "Premium removed." : "No subscription found.", r.revoked ? "ok" : "bad"); draw(); }).catch(fail);
+          });
+        } })));
+    shell("premium", h("div", null, form, out));
     draw();
   }
 
