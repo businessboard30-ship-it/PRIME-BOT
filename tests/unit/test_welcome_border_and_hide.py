@@ -120,3 +120,21 @@ def test_wizard_has_the_finish_row_and_fits_discord_limits():
     view.to_components()
     for cls in (vw.WelcomeBorderButton, vw.WelcomeBorderColorButton, vw.WelcomeShowAvatarButton, vw.WelcomeShowTextButton):
         assert cls in vw.DYNAMIC_ITEMS
+
+
+def test_every_builtin_background_is_resolved_through_remote_art(monkeypatch, tmp_path):
+    """The themed backgrounds are not kept in git any more: the template card must ask resolve_art() for each of them
+    (local file if still present, else the cached/downloaded Cloudinary copy)."""
+    fake = tmp_path / "bg.png"
+    Image.new("RGBA", (1536, 1024), (10, 20, 30, 255)).save(fake)
+    asked = []
+
+    def resolve(path, folder):
+        asked.append((path.replace("\\", "/").split("/")[-1], folder))
+        return str(fake)
+    monkeypatch.setattr(wc, "resolve_art", resolve)
+    for theme in wc.THEME_BACKGROUNDS:
+        out = wc._draw_template_card("Tester", "Member #5", _avatar(), guild_name="My Server", theme=theme)
+        assert out is not None, theme
+    assert {f for f, _ in asked} == {p.replace("\\", "/").split("/")[-1] for p in wc.THEME_BACKGROUNDS.values()}
+    assert {folder for _, folder in asked} == {"welcome"}
