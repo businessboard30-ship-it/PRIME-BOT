@@ -25,8 +25,8 @@ def test_stable_static_pages_match_the_served_pages():
 
 def test_website_pages_keep_the_site_theme_and_cover_clones_without_the_word_token():
     root = Path(__file__).resolve().parents[2] / "website"
-    for name in ("terms", "privacy"):
+    for name, updated in (("terms", "10 December 2026"), ("privacy", "13 December 2026")):
         html = (root / name / "index.html").read_text()
         assert "bot token" not in html.lower() and "Welcome Bot" in html
-        assert '/assets/site.css' in html and 'content="light"' in html and "10 December 2026" in html
+        assert '/assets/site.css' in html and 'content="light"' in html and updated in html
     assert "Server Members" in (root / "privacy/index.html").read_text()

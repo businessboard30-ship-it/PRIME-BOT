@@ -18243,6 +18243,46 @@ class Database:
             row = await conn.fetchrow("SELECT count FROM site_visit_counter WHERE id = 1")
             return row["count"] if row else 0
 
+    # --- website per-page view counters (api/page_views.py) ----------------
+
+    _page_views_ready = False
+    _PAGE_VIEWS_MAX_PATHS = 300
+
+    async def _ensure_page_views_table(self, conn) -> None:
+        if not Database._page_views_ready:
+            await conn.execute("""
+                CREATE TABLE IF NOT EXISTS site_page_views (
+                    path TEXT PRIMARY KEY,
+                    views BIGINT NOT NULL DEFAULT 0
+                )
+            """)
+            Database._page_views_ready = True
+
+    async def record_page_view(self, path: str) -> int:
+        """Adds one view to `path` and returns the new total. Just a running number per page (no visitor info). A new
+        page is only added while there are fewer than _PAGE_VIEWS_MAX_PATHS rows, so junk paths can't grow the table."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await self._ensure_page_views_table(conn)
+            row = await conn.fetchrow(
+                "UPDATE site_page_views SET views = views + 1 WHERE path = $1 RETURNING views", path)
+            if row:
+                return row["views"]
+            if await conn.fetchval("SELECT COUNT(*) FROM site_page_views") >= self._PAGE_VIEWS_MAX_PATHS:
+                return 0
+            row = await conn.fetchrow(
+                """INSERT INTO site_page_views (path, views) VALUES ($1, 1)
+                   ON CONFLICT (path) DO UPDATE SET views = site_page_views.views + 1
+                   RETURNING views""", path)
+            return row["views"]
+
+    async def get_page_view_count(self, path: str) -> int:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            await self._ensure_page_views_table(conn)
+            row = await conn.fetchrow("SELECT views FROM site_page_views WHERE path = $1", path)
+            return row["views"] if row else 0
+
     # --- server listing referral-boost tracking ----------------------------
 
     async def ensure_listing_ref_code(self, guild_id: int, clone_id: Optional[int]) -> str:
