@@ -543,6 +543,8 @@ class AnimeBotDiscord(commands.Bot):
                 lag = isinstance(orig, discord.NotFound) and getattr(orig, "code", None) == 10062
                 command_usage.record(getattr(interaction, "command", None), getattr(interaction, "guild_id", None),
                                      getattr(self, "clone_id", None), ok=lag)
+                if not lag:
+                    command_usage.record_error(getattr(interaction, "command", None), orig or error)
             except Exception:
                 logger.debug("command usage record skipped", exc_info=True)
         if isinstance(orig, discord.NotFound) and getattr(orig, "code", None) == 10062:
