@@ -178,7 +178,8 @@ async def controls(q) -> dict:
     engaged = await ac.get_engaged_switches()
     rows = [{"key": ac.MAINTENANCE, "label": "Maintenance mode (blocks every command for everyone)",
              "kind": "maintenance", "engaged": ac.MAINTENANCE in engaged}]
-    rows += [{"key": k, "label": label, "kind": "feature", "engaged": k in engaged} for k, (label, _) in ac.FEATURES.items()]
+    rows += [{"key": k, "label": label, "kind": "feature", "engaged": k in engaged, "commands": sorted(roots)[:12]}
+             for k, (label, roots) in ac.FEATURES.items()]
     rows += [{"key": k, "label": label, "kind": "opt_in", "engaged": k in engaged} for k, label in ac.OPT_IN.items()]
     return {"switches": rows, "note": "Features: engaged means turned OFF. Opt-in: engaged means turned ON. The bot picks changes up within about 20 seconds."}
 
