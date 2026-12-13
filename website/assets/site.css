@@ -604,3 +604,12 @@ section { padding: clamp(42px, 5.2vw, 68px) 0; }
 .builder-facts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 22px}.builder-facts span{padding:5px 8px;border:1px solid var(--border);border-radius:4px;background:#fafafa;color:var(--muted);font-size:11px;font-weight:650}
 @media(max-width:900px){.ecosystem-grid{grid-template-columns:1fr 1fr}.ecosystem-card:last-child{grid-column:1/-1;min-height:260px}}
 @media(max-width:620px){.ecosystem-grid{grid-template-columns:1fr}.ecosystem-card,.ecosystem-card:last-child{grid-column:auto;min-height:0;padding:21px}.clone-mini{padding:7px}}
+
+
+/* Shared PRIME BOT & WELCOME BOT brand lockup */
+.brand{gap:10px;letter-spacing:0}
+.brand .brand-name{display:flex;flex-direction:column;justify-content:center;gap:2px;line-height:1;text-decoration:none}
+.brand .brand-primary{font-size:14px;font-weight:800;letter-spacing:.105em;color:#171717}
+.brand .brand-secondary{display:flex;align-items:center;gap:4px;font-size:9px;font-weight:750;letter-spacing:.19em;color:#656565}
+.brand .brand-secondary i{font-family:Georgia,serif;font-size:13px;font-weight:400;line-height:.8;letter-spacing:0;color:#e87524}
+@media(max-width:520px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand .brand-primary{font-size:12px}.brand .brand-secondary{font-size:8px;letter-spacing:.16em}}
