@@ -277,7 +277,7 @@ def test_terms_and_privacy_describe_what_the_leaderboard_shows():
         assert needle in terms, needle
     for needle in ("Global XP leaderboard", "rank, level and total XP", "which version of the Terms you accepted", "never shown"):
         assert needle in priv, needle
-    assert "10 December 2026" in priv
+    assert "13 December 2026" in priv
 
 
 def test_boost_and_upgrade_buttons_are_on_the_page_and_only_shown_when_unlocked():
