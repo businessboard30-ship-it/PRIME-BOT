@@ -69,6 +69,7 @@ def check(base_url: str, items, opener=urllib.request.urlopen, workers: int = 8)
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--base-url", default=ART_BASE_URL)
+    ap.add_argument("--github", action="store_true", help="also print GitHub Actions annotations (used by the workflow)")
     args = ap.parse_args(argv)
     items = local_art()
     if not items:
@@ -83,6 +84,12 @@ def main(argv=None) -> int:
         if not ok:
             missing.append(key)
     print(f"\n{len(items) - len(missing)} of {len(items)} are on the host.")
+    if args.github:
+        print(f"::notice title=Art check::{len(items) - len(missing)} of {len(items)} card images are on {args.base_url}")
+        for folder, name in missing:
+            print(f"::error title=Art missing on host::{folder}/{name}")
+        for folder, name in sorted(k for k, v in results.items() if v):
+            print(f"::notice title=Art hosted::{folder}/{name}")
     if missing:
         print(f"{len(missing)} are MISSING. Upload these to the host (same folder + file name) before deleting the local copies:")
         for folder, name in missing:
