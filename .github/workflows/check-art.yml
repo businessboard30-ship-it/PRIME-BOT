@@ -1,0 +1,33 @@
+name: Check card art is hosted
+
+# Manual only: Actions tab -> "Check card art is hosted" -> Run workflow.
+# Lists every bundled tier/clan/godhood/welcome image and fails if any is missing on the art host (Cloudinary),
+# so local copies can be deleted safely. Read-only: nothing is changed.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Art host base URL (blank = the default in modules/remote_art.py)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check every card image against the host
+        env:
+          BASE_URL: ${{ inputs.base_url }}
+        run: |
+          if [ -n "$BASE_URL" ]; then
+            python scripts/check_remote_art.py --github --base-url "$BASE_URL"
+          else
+            python scripts/check_remote_art.py --github
+          fi
