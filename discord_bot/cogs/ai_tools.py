@@ -42,7 +42,7 @@ import asyncio
 import time
 import logging
 import io
-from modules import ai_bulk, ai_plan, ai_private
+from modules import ai_bulk, ai_owner_warns, ai_plan, ai_private
 from modules import ai_followup
 from modules.ai_tool_schema import nullable
 from modules.ai_tool_select import select_tools, select_tools_multi
@@ -1973,6 +1973,9 @@ class AIToolsCog(commands.Cog):
         quick = None if peer_turn else self._quick_answer(content, message.guild is not None, message.guild)
         if quick:
             return quick  # fixed answer (premium button / invite link), no AI call, costs no cap
+        owner_warns = None if (peer_turn or message.author.bot) else await ai_owner_warns.quick_answer(content, message.author.id)
+        if owner_warns:
+            return owner_warns   # "remove my warns": owner clears their warns in every server; anyone else is told no. No AI call, no cap
         pref = None if (peer_turn or private) else await self._prefs_quick_answer(content, message.author.id)
         if not pref and not peer_turn and not private:
             pref = await self._memory_quick_answer(
