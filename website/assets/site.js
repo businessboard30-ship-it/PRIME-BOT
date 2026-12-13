@@ -124,4 +124,25 @@ if(gameFilters.length&&gameCards.length){
     box.appendChild(n);document.body.appendChild(box);
   }).catch(function(){});
 })();
+
+/* ---- public PRIME clone network ---- */
+(function(){
+  var list=$("#clone-network-list"),status=$("#clone-network-status");
+  if(!list||!C.CLONES_API_URL||!window.fetch)return;
+  fetch(C.CLONES_API_URL,{headers:{Accept:"application/json"}}).then(function(r){if(!r.ok)throw new Error("network");return r.json()}).then(function(d){
+    var bots=Array.isArray(d.bots)?d.bots:[];list.textContent="";
+    if(!bots.length){status.textContent="No active clones listed";var empty=document.createElement("span");empty.className="clone-loading";empty.textContent="No active clone bots are available to display right now.";list.appendChild(empty);return}
+    status.textContent=bots.length+" active listing"+(bots.length===1?"":"s");
+    bots.slice(0,6).forEach(function(bot){
+      var card=document.createElement("div");card.className="clone-mini";
+      var img=document.createElement("img");img.alt="";img.loading="lazy";
+      img.src=typeof bot.avatar_url==="string"&&/^https:\/\/cdn\.discordapp\.com\//.test(bot.avatar_url)?bot.avatar_url:"/favicon.svg";
+      var body=document.createElement("div"),name=document.createElement("strong"),meta=document.createElement("span"),pill=document.createElement("i");
+      name.textContent=String(bot.name||"Discord bot").slice(0,80);meta.textContent=(Number(bot.servers)||0).toLocaleString("en-US")+" servers";
+      pill.className=bot.online?"online":"offline";pill.textContent=bot.online?"Online":"Offline";
+      body.appendChild(name);body.appendChild(meta);card.appendChild(img);card.appendChild(body);card.appendChild(pill);list.appendChild(card);
+    });
+  }).catch(function(){status.textContent="Temporarily unavailable";list.textContent="";var msg=document.createElement("span");msg.className="clone-loading";msg.textContent="The live clone directory is temporarily unavailable. Please check back soon.";list.appendChild(msg)});
+})();
+
 })();
