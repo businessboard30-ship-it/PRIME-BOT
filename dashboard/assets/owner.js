@@ -451,51 +451,17 @@
   }
 
   /* ---------- Phase 2: safe controls ---------- */
-  function typed(word, what) {
-    var v = window.prompt(what + "\n\nType " + word + " to confirm.");
-    return v === null ? null : v;
-  }
+  // No confirmation boxes: the panel does what you click. The server still wants its confirm word on risky actions,
+  // so the page sends it for you.
+  function typed(word) { return word; }
   function fail(e) {
     if (e.message === "401") return;
     toast(e.payload && e.payload.code === "stepup_required" ? "Confirm it's you first: Security page, then try again." : e.message, "bad");
   }
   function age(j) { return j.available === false ? "The bot worker has not published this yet." : "Snapshot is " + j.age_s + " s old" + (j.stale ? " (stale: the worker may be down)." : "."); }
 
-  /* In-page confirmation (replaces window.prompt): resolves with what was typed ("ok" when nothing is asked), or null. */
-  function askConfirm(o) {
-    return new Promise(function (resolve) {
-      var prev = document.activeElement, input = null, done = false;
-      var cancel = h("button", { class: "btn ghost", type: "button", text: "Cancel" });
-      var ok = h("button", { class: "btn " + (o.danger ? "danger" : "primary"), type: "button", text: o.confirmText || "Confirm" });
-      var box = h("div", { class: "dlg", role: "dialog", "aria-modal": "true", "aria-label": o.title },
-        h("h3", { text: o.title }), h("p", { class: "muted", text: o.body || "" }));
-      if (o.word) {
-        input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", placeholder: o.word, "aria-label": "Type " + o.word + " to confirm" });
-        ok.disabled = true;
-        input.addEventListener("input", function () { ok.disabled = input.value.trim() !== o.word; });
-        box.appendChild(h("p", null, "Type ", h("code", { text: o.word }), " to confirm."));
-        box.appendChild(input);
-      }
-      box.appendChild(h("div", { class: "dlg-actions" }, cancel, ok));
-      var back = h("div", { class: "dlg-back" }, box);
-      function close(v) {
-        if (done) return; done = true;
-        document.removeEventListener("keydown", onKey, true); back.remove();
-        if (prev && prev.focus) try { prev.focus(); } catch (e) {}
-        resolve(v);
-      }
-      function onKey(e) {
-        if (e.key === "Escape") { e.stopPropagation(); close(null); }
-        else if (e.key === "Enter" && !ok.disabled && document.activeElement !== cancel) { e.preventDefault(); close(o.word ? input.value.trim() : "ok"); }
-      }
-      cancel.addEventListener("click", function () { close(null); });
-      ok.addEventListener("click", function () { close(o.word ? input.value.trim() : "ok"); });
-      back.addEventListener("mousedown", function (e) { if (e.target === back) close(null); });
-      document.addEventListener("keydown", onKey, true);
-      document.body.appendChild(back);
-      (input || ok).focus();
-    });
-  }
+  /* Confirmations are off: resolves at once with the confirm word the server expects ("ok" when it expects none). */
+  function askConfirm(o) { return Promise.resolve(o.word || "ok"); }
 
   function pill(text, tone) { return h("span", { class: "pill " + (tone || ""), text: text }); }
   function field(label, control, hint) {
