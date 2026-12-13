@@ -99,4 +99,29 @@ if(gameFilters.length&&gameCards.length){
     bottom.appendChild(el);
   }).catch(function(){});
 })();
+
+/* ---- page views box: one count per page per browser tab session, a small box in the corner of every page (articles too).
+   No cookies, no ids; hides itself if the API is down or the page opts out with <meta name="page-views" content="off"> ---- */
+(function(){
+  var url=C.PAGE_VIEWS_API_URL,off=document.querySelector('meta[name="page-views"][content="off"]');
+  if(!url||!window.fetch||off||!document.body)return;
+  var path=(location.pathname||"/").toLowerCase().replace(/index\.html$/,"").replace(/\/+$/,"")||"/";
+  if(!/^\/[a-z0-9._~\/-]{0,119}$/.test(path)&&path!=="/")return;
+  var key="primePv:"+path,counted=false;try{counted=sessionStorage.getItem(key)==="1"}catch(e){}
+  var opts=counted?{method:"GET",headers:{Accept:"application/json"},credentials:"omit"}
+    :{method:"POST",headers:{Accept:"application/json","Content-Type":"application/json"},credentials:"omit",body:JSON.stringify({path:path})};
+  fetch(counted?url+"?path="+encodeURIComponent(path):url,opts).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
+    if(!d||d.status!=="ok"||typeof d.count!=="number"||d.count<1)return;
+    try{sessionStorage.setItem(key,"1")}catch(e){}
+    var box=document.createElement("div");box.className="pv-box";box.setAttribute("role","status");
+    box.setAttribute("aria-label",d.count.toLocaleString("en-US")+" views of this page");
+    var NS="http://www.w3.org/2000/svg",svg=document.createElementNS(NS,"svg");
+    [["viewBox","0 0 24 24"],["width","14"],["height","14"],["aria-hidden","true"],["fill","none"],["stroke","currentColor"],["stroke-width","2"],["stroke-linecap","round"],["stroke-linejoin","round"]].forEach(function(a){svg.setAttribute(a[0],a[1])});
+    var eye=document.createElementNS(NS,"path");eye.setAttribute("d","M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z");
+    var pupil=document.createElementNS(NS,"circle");pupil.setAttribute("cx","12");pupil.setAttribute("cy","12");pupil.setAttribute("r","3");
+    svg.appendChild(eye);svg.appendChild(pupil);box.appendChild(svg);
+    var n=document.createElement("span");n.textContent=d.count.toLocaleString("en-US")+(d.count===1?" view":" views");
+    box.appendChild(n);document.body.appendChild(box);
+  }).catch(function(){});
+})();
 })();
