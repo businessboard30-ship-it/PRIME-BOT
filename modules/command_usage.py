@@ -5,6 +5,8 @@ minute (flush). Counts only: no user ids, no message content. guild_id 0 means t
 Reads (collect) flush first so the screen is never a minute behind. See database/migrations/103_command_usage.sql.
 """
 import logging
+import re
+import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Dict, Iterable, List, Optional, Tuple
 
@@ -48,6 +50,34 @@ def record(command, guild_id: Optional[int], clone_id: Optional[int] = None, ok:
             row[1] += 1
     except Exception:
         logger.debug("[command-usage] record skipped", exc_info=True)
+
+
+# command -> [exception class, short scrubbed message, count since this process started, last seen (epoch seconds)].
+# Lives in memory only (cleared on restart); the panel shows it under the crash counts so a crash has a cause.
+_last_errors: Dict[str, list] = {}
+_MAX_ERROR_KEYS = 200
+_ID_RE = re.compile(r"\d{15,}")
+
+
+def record_error(command, exc) -> None:
+    """Remember what a crashed command raised: class + a short message with long numbers (ids) removed. Never raises."""
+    try:
+        name = command if isinstance(command, str) else command_name(command)
+        if not name or exc is None:
+            return
+        msg = _ID_RE.sub("#", str(exc)).replace("`", "'").replace("\n", " ")[:120]
+        row = _last_errors.get(name)
+        if row is None and len(_last_errors) >= _MAX_ERROR_KEYS:
+            return
+        _last_errors[name] = [type(exc).__name__, msg, (row[2] if row else 0) + 1, time.time()]
+    except Exception:
+        logger.debug("[command-usage] record_error skipped", exc_info=True)
+
+
+def recent_errors(limit: int = 6) -> List[Tuple[str, str, str, int, float]]:
+    """Newest first: (command, exception class, message, count, last seen)."""
+    rows = sorted(((c, r[0], r[1], r[2], r[3]) for c, r in _last_errors.items()), key=lambda x: -x[4])
+    return rows[:limit]
 
 
 def pending() -> int:
@@ -174,6 +204,11 @@ def render(stats: Dict, name_of, label: str, registered: Optional[Iterable[str]]
         if e:
             bits.append(f"{e:,} crashed")
         lines.append(f"{n}. `/{cmd}` — {u:,} ({' · '.join(bits)})")
+    crashes = recent_errors()
+    if crashes:
+        lines += ["", "**Recent crash causes** (since the last restart)"]
+        for cmd, cls, msg, n, _ts in crashes:
+            lines.append(f"• `/{cmd}` ×{n} — `{cls}`" + (f": {msg}" if msg else ""))
     if stats["rising"]:
         lines += ["", "**Rising today**"]
         for cmd, today_n, avg in stats["rising"]:

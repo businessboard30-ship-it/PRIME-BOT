@@ -537,6 +537,17 @@ async def _live_tv_name(interaction: discord.Interaction) -> str | None:
 
 
 async def refresh_posted_wizard(bot, guild_id: int, clone_id=None) -> None:
+    """Best-effort wrapper: whatever goes wrong while redrawing an old panel (database hiccup, a view that can't be
+    built, an unexpected Discord error) is logged and swallowed, so it can never crash the /welcome command that
+    already saved the change. See _refresh_posted_wizard for what it does."""
+    try:
+        await _refresh_posted_wizard(bot, guild_id, clone_id)
+    except Exception:
+        logging.getLogger(__name__).warning("[welcome] couldn't refresh the posted control panel for guild %s",
+                                            guild_id, exc_info=True)
+
+
+async def _refresh_posted_wizard(bot, guild_id: int, clone_id=None) -> None:
     """Called by the 6 standalone /welcome commands (enable/disable/
     message/colors/sticker/style) after they write a change directly,
     bypassing the wizard entirely, and by the Customize Card editor after each
