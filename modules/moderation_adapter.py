@@ -200,6 +200,15 @@ async def clear_warns(user_id: int, chat_id: int) -> None:
     )
 
 
+async def clear_all_warns_for_user(user_id: int) -> int:
+    """Deletes every warn recorded against this user in every server. Returns how many were removed."""
+    removed = await db.fetchval(
+        "WITH gone AS (DELETE FROM user_warns WHERE user_id = $1 RETURNING 1) SELECT COUNT(*) FROM gone",
+        user_id,
+    )
+    return int(removed or 0)
+
+
 async def get_warn_count(user_id: int, chat_id: int) -> int:
     count = await db.fetchval(
         "SELECT COUNT(*) FROM user_warns WHERE user_id = $1 AND chat_id = $2",
