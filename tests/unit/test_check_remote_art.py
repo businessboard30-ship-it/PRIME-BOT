@@ -45,4 +45,4 @@ def test_check_reports_each_file_as_hosted_or_missing():
 def test_real_repo_has_art_to_check_and_the_default_base_matches_remote_art():
     from modules import remote_art
     assert cra.ART_BASE_URL == remote_art.ART_BASE_URL
-    assert len(cra.local_art()) > 50
+    assert len(cra.local_art()) >= 1   # only the welcome backgrounds that are not on the host yet remain
