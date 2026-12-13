@@ -246,8 +246,8 @@ def test_there_is_no_web_clear_all_and_discord_unwarn_is_unchanged():
     assert "await mod.clear_warns(member.id, confirm_interaction.guild_id)" in cog
 
 
-def test_remove_button_is_text_only_and_confirms_first():
+def test_remove_button_is_text_only_and_removes_in_one_click():
     js = (Path(dash.__file__).parent.parent / "dashboard" / "assets" / "dash.js").read_text()
     i = js.index("function renderModeration(")
     body = js[i:js.index("\n  /* ----------", i)]
-    assert "innerHTML" not in body and 'api("warn_remove"' in body and "confirm(" in body
+    assert "innerHTML" not in body and 'api("warn_remove"' in body and "confirm(" not in body   # confirmations were switched off at the owner's request
