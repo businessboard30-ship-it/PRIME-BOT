@@ -1,10 +1,21 @@
 import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
 
 from modules import data_purge
 
 
 def run(coro):
     return asyncio.run(coro)
+
+
+@pytest.fixture(autouse=True)
+def _no_ai_notes(monkeypatch):
+    """AI notes (ai_memories / ai_user_prefs) have their own tests below; here they must not need a database."""
+    from modules import ai_memory, my_data
+    monkeypatch.setattr(ai_memory, "clear_memories", AsyncMock(return_value=0))
+    monkeypatch.setattr(my_data, "_clear_ai_notes", AsyncMock(return_value=({}, [])))
 
 
 class FakeConn:
@@ -224,3 +235,39 @@ def test_mydata_delete_fails_cleanly_when_a_table_cannot_be_cleared(monkeypatch)
     monkeypatch.setattr(my_data.data_purge, "purge_user_everywhere", ok_purge)
     res = run(my_data.delete_all(99, object()))
     assert res["ok"] is True and res["removed"] == {"card_design": 1, "coins": 4}
+
+
+def test_guild_purge_also_clears_server_ai_notes_but_not_for_clones(monkeypatch):
+    from modules import ai_memory
+    clear = AsyncMock(return_value=4)
+    monkeypatch.setattr(ai_memory, "clear_memories", clear)
+    conn = FakeConn()
+    setup(monkeypatch, conn)
+    res = run(data_purge.purge_guild(555))
+    clear.assert_awaited_once_with(ai_memory.SERVER, 555)
+    assert res["removed"].get("ai_memories") == 4
+    clear.reset_mock()
+    run(data_purge.purge_guild(555, clone_id=7))
+    clear.assert_not_awaited()
+
+
+def test_mydata_delete_clears_the_persons_ai_notes_and_reports_failures(monkeypatch):
+    from modules import my_data, ai_memory
+    monkeypatch.undo()                                    # use the real _clear_ai_notes for this test
+    clear = AsyncMock(return_value=2)
+    monkeypatch.setattr(ai_memory, "clear_memories", clear)
+    class C:
+        async def execute(self, *a): return "DELETE 1"
+    class P:
+        def acquire(self):
+            class X:
+                async def __aenter__(s): return C()
+                async def __aexit__(s, *a): return False
+            return X()
+    monkeypatch.setattr(my_data, "get_pool", AsyncMock(return_value=P()))
+    removed, failed = run(my_data._clear_ai_notes(99))
+    clear.assert_awaited_once_with(ai_memory.USER, 99)
+    assert removed == {"AI memory notes": 2, "AI persona and voice settings": 1} and failed == []
+    clear.side_effect = RuntimeError("db down")
+    removed, failed = run(my_data._clear_ai_notes(99))
+    assert "ai_memories" in failed
