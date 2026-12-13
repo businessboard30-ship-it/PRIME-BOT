@@ -15,7 +15,7 @@ def test_no_inline_style_attributes_because_the_csp_blocks_them():
 
 
 def test_hero_is_a_plain_visible_heading_with_no_decorative_canvas():
-    assert '<h1>PRIME BOT \u00d7 WELCOME BOT</h1>' in INDEX
+    assert '<h1>Discord bots. <span>Built to grow.</span></h1>' in INDEX     # the homepage hero heading (a plain <h1>, no canvas)
     for gone in ("hud-tag", 'class="orb"', 'class="tele"', "bgfx"):
         assert gone not in INDEX
 
