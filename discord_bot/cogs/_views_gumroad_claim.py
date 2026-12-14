@@ -46,6 +46,7 @@ _PRODUCT_LABELS = {
     "music_pro": "Music Pro",
     "premium": "Premium",
     "premium_yearly": "Premium (Yearly)",
+    "premium_ten_year": "Premium (10 Years)",
     "premium_lifetime": "Premium (Lifetime)",
     "premium_plus": "Premium Plus",
     "premium_plus_yearly": "Premium Plus (Yearly)",
