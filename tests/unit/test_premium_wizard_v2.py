@@ -159,7 +159,7 @@ def test_home_is_compact_and_shows_the_prices():
         v = make()
         labels = [b.label for b in buttons(v)]
         for needle in (f"Monthly ${config.PREMIUM_FEE_USD:g}", f"Yearly ${config.PREMIUM_YEARLY_FEE_USD:g}",
-                       f"Lifetime ${config.PREMIUM_LIFETIME_FEE_USD:g}", "50% off first year",
+                       f"10 Years ${config.PREMIUM_TEN_YEAR_FEE_USD:g}", f"Lifetime ${config.PREMIUM_LIFETIME_FEE_USD:g}", "50% off first year",
                        f"Plus ${config.PREMIUM_PLUS_FEE_USD:g}/mo", f"Plus ${config.PREMIUM_PLUS_YEARLY_FEE_USD:g}/yr",
                        "What's included", "Compare"):
             assert any(needle in l for l in labels), needle
