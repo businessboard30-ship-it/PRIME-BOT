@@ -112,9 +112,6 @@ AI_COMMANDS = (
     AICommandSpec("unban", "discord_bot.cogs.moderation", True, "Unban a user by ID"),
     AICommandSpec("timeout", "discord_bot.cogs.moderation", True, "Timeout (mute) a member"),
     AICommandSpec("untimeout", "discord_bot.cogs.moderation", True, "Remove an active timeout from a member"),
-    AICommandSpec("warn", "discord_bot.cogs.moderation", True, "Warn a member"),
-    AICommandSpec("unwarn", "discord_bot.cogs.moderation", True, "Clear all warns for a member"),
-    AICommandSpec("warns", "discord_bot.cogs.moderation", False, "Check a member's warn count"),
     AICommandSpec("modlogs", "discord_bot.cogs.moderation", False, "Show recent moderation actions"),
     AICommandSpec("purge", "discord_bot.cogs.moderation", True, "Bulk-delete recent messages in the current channel"),
 
@@ -491,7 +488,11 @@ AI_COMMANDS = (
     # ── Owner / Administrator: warnings, XP and levels (AI-ONLY, see discord_bot/cogs/ai_admin_ops.py) ──
     # Same rules as the "@Bot warn @user" mention commands (modules/admin_cmds.py): the bot owner (main bot only) or a member
     # with Administrator. Every write needs the Confirm click; the asker is re-checked and the plan rebuilt after it.
-    # Warning someone and a plain warn COUNT stay the existing moderator-level /warn and /warns above.
+    # Warning actions are routed through the same owner/admin policy as the @Bot mention commands.
+    replace(AICommandSpec(
+        "adminwarn", _AO, True,
+        "Issue a warning to a member. Owner/Administrator only. Args: `member` (@mention), `reason` (why they are being warned).",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
     replace(AICommandSpec(
         "adminunwarn", _AO, True,
         "Remove a member's most recent warning (or one specific warning by ID). Owner/Administrator only. "
