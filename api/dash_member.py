@@ -292,6 +292,7 @@ def _discord_purchase_catalog():
     add("music_pro", "Music Pro", getattr(cfg, "MUSIC_PRO_FEE_USD", None), "Unlock Music Pro for your server.")
     add("premium", "Server Premium — Monthly", getattr(cfg, "PREMIUM_FEE_USD", None), "Premium features for one server.")
     add("premium_yearly", "Server Premium — Yearly", getattr(cfg, "PREMIUM_YEARLY_FEE_USD", None), "One year of Server Premium.")
+    add("premium_ten_year", "Server Premium — 10 Years", getattr(cfg, "PREMIUM_TEN_YEAR_FEE_USD", None), "Ten years of Server Premium.")
     add("premium_lifetime", "Server Premium — Lifetime", getattr(cfg, "PREMIUM_LIFETIME_FEE_USD", None), "Lifetime Server Premium.")
     add("premium_plus", "Server Premium Plus — Monthly", getattr(cfg, "PREMIUM_PLUS_FEE_USD", None), "Premium Plus for one server.")
     add("premium_plus_yearly", "Server Premium Plus — Yearly", getattr(cfg, "PREMIUM_PLUS_YEARLY_FEE_USD", None), "One year of Server Premium Plus.")
