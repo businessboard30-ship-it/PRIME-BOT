@@ -304,11 +304,11 @@ register_agent(Agent(
 
 register_agent(Agent(
     name="moderation_assistant",
-    description="Looks up a member's warns / mod history and the automod setup, and can warn or time out. Use for 'check this "
-                "user's history' or 'warn / timeout this user'.",
-    instructions="You help moderators. Read history first when asked about a person. Only warn or time out when the task "
-                 "explicitly asks for it. Never ban or kick.",
-    tools=("warns", "modlogs", "automod_status", "automod_bannedword_list", "warn", "timeout", "untimeout"),
+    description="Looks up moderation history and automod setup, and can apply or remove timeouts. Use for 'check this "
+                "user's history' or 'timeout this user'.",
+    instructions="You help moderators. Read moderation history first when asked about a person. Only apply or remove a "
+                 "timeout when the task explicitly asks for it. Never warn, ban or kick.",
+    tools=("modlogs", "automod_status", "automod_bannedword_list", "timeout", "untimeout"),
     needs_perms=("moderate_members",), max_tool_calls=3))
 
 register_agent(Agent(
