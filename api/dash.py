@@ -597,6 +597,7 @@ async def _welcome_preview(sess: dict, gid: int, q) -> dict:
 PLANS = [
     {"id": "premium", "label": "Premium: Monthly", "period": "per month", "kind": "premium"},
     {"id": "premium_yearly", "label": "Premium: Yearly", "period": "per year", "kind": "premium"},
+    {"id": "premium_ten_year", "label": "Premium: 10 Years", "period": "10 years", "kind": "premium"},
     {"id": "premium_lifetime", "label": "Premium: Lifetime", "period": "one time", "kind": "premium"},
     {"id": "premium_plus", "label": "Premium Plus: Monthly", "period": "per month", "kind": "premium"},
     {"id": "premium_plus_yearly", "label": "Premium Plus: Yearly", "period": "per year", "kind": "premium"},
