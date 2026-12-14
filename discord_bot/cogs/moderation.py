@@ -128,13 +128,17 @@ def _require_perm(interaction: discord.Interaction, perm: str) -> bool:
 
 
 async def _require_warn_access(interaction: discord.Interaction) -> bool:
-    """Warnings are restricted to the bot owner, guild owner, and administrators."""
+    """Allow the bot owner, guild owner, administrators, and moderators."""
     if interaction.guild is None:
         return False
     if interaction.user.id == interaction.guild.owner_id:
         return True
     perms = getattr(interaction, "permissions", None)
-    if perms and getattr(perms, "administrator", False):
+    if perms and (
+        getattr(perms, "administrator", False)
+        or getattr(perms, "moderate_members", False)
+        or getattr(perms, "manage_messages", False)
+    ):
         return True
     try:
         return bool(await interaction.client.is_owner(interaction.user))
@@ -452,7 +456,7 @@ class ModerationCog(GuildOnlyCog):
     @app_commands.guild_only()
     async def warn(self, interaction: discord.Interaction):
         if not await _require_warn_access(interaction):
-            await _deny(interaction, "Server Administrator (or bot owner)")
+            await _deny(interaction, "Moderate Members / Manage Messages (or Administrator / bot owner)")
             return
         from discord_bot.cogs._views_warn_wizard import build_warn_panel
         await interaction.response.send_message(view=build_warn_panel(interaction.guild, _clone_id_of(interaction)), ephemeral=True)
