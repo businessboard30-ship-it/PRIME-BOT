@@ -530,6 +530,17 @@ async def _unlock_premium_yearly(reference: str, buyer_id: int, guild_id: Option
     await db.activate_guild_premium(guild_id, buyer_id, PREMIUM_YEARLY_DAYS, clone_id=clone_id)
 
 
+async def _unlock_premium_ten_year(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
+    """One-time 10-year Premium: 3650 days stacked on any time left."""
+    from config import PREMIUM_TEN_YEAR_DAYS
+    if not guild_id:
+        raise RuntimeError("10-year premium payment has no guild_id")
+    if await db.is_guild_premium_lifetime(guild_id, clone_id):
+        logger.warning(f"[unlock-premium-10y] guild {guild_id} is already lifetime; ref={reference}")
+        return
+    await db.activate_guild_premium(guild_id, buyer_id, PREMIUM_TEN_YEAR_DAYS, clone_id=clone_id)
+
+
 async def _unlock_premium_lifetime(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
     """One-time lifetime Premium: far-future expiry (config.PREMIUM_LIFETIME_DAYS).
     Idempotent — a retried ping can't push the expiry out another 100 years."""
@@ -640,6 +651,7 @@ UNLOCK_HANDLERS = {
     "music_pro": _unlock_music_pro,
     "premium": _unlock_premium,
     "premium_yearly": _unlock_premium_yearly,
+    "premium_ten_year": _unlock_premium_ten_year,
     "premium_lifetime": _unlock_premium_lifetime,
     "premium_plus": _unlock_premium_plus,
     "premium_plus_yearly": _unlock_premium_plus_yearly,
