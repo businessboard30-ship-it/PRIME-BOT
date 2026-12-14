@@ -54,6 +54,9 @@ async def _say(i, text: str, **kw):
 def _parsed(key: str, member, **kw) -> ac.Parsed:
     """The same Parsed the typed command would produce. ValueError carries a sentence to show."""
     mid = getattr(member, "id", None)
+    if key == "adminwarn":
+        reason = str(kw.get("reason") or "No reason given").strip()
+        return ac.Parsed("warn", mid, reason=reason)
     if key == "adminunwarn":
         wid = int(kw.get("warn_id") or 0)
         return ac.Parsed("unwarn", mid, warn_id=str(wid) if wid else None)
@@ -80,6 +83,7 @@ def _describe(p: ac.Parsed, member) -> str:
     who = member.mention
     n = p.amount
     return {
+        "warn": f"Issue a warning to {who}: {p.reason or 'No reason given'}",
         "unwarn": f"Remove {'warning #' + p.warn_id if p.warn_id else 'the most recent warning'} from {who}",
         "xp": f"Give {who} **{n}** XP", "removexp": f"Remove **{n}** XP from {who}",
         "setxp": f"Set {who}'s total XP to **{n}**", "resetxp": f"Reset ALL XP and the level for {who} to 0",
@@ -144,6 +148,12 @@ class AIAdminOpsCog(commands.Cog):
                    view=ConfirmActionView(i.user.id, go, confirm_label="Confirm", danger=True))
 
     # ── the tools ────────────────────────────────────────────────────────
+    @app_commands.command(name="adminwarn", description="[Owner/Admin] Issue a warning to a member")
+    @app_commands.guild_only()
+    @app_commands.describe(member="The member (@mention)", reason="Why the member is being warned")
+    async def adminwarn(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason given"):
+        await self._slash(interaction, "adminwarn", member, reason=reason)
+
     @app_commands.command(name="adminunwarn", description="[Owner/Admin] Remove a member's most recent warning, or one by ID")
     @app_commands.guild_only()
     @app_commands.describe(member="The member (@mention)", warn_id="Warning ID to remove; leave out for the most recent")
@@ -179,7 +189,7 @@ class AIAdminOpsCog(commands.Cog):
 
 def _wire(cls):
     """One Confirm prompt + one confirmed handler per mutating tool (reads need neither)."""
-    keys = ["adminunwarn", "adminxp", "adminlevel"]
+    keys = ["adminwarn", "adminunwarn", "adminxp", "adminlevel"]
     for key in keys:
         async def prompt(self, interaction, member=None, _k=key, **kw):
             return await self._prompt(_k, interaction, member, **kw)
