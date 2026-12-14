@@ -2133,6 +2133,12 @@ class AIToolsCog(commands.Cog):
                     content = re.sub(rf"<@!?{self.bot.user.id}>", "", content).strip()
                     if not content and not message.attachments:
                         return
+                    if not peer_turn and not message.attachments:
+                        # "@Bot warn @user spam" / "@Bot xp @user 500": owner + Administrator only, answered here with no AI
+                        # call (modules/admin_cmds.py holds the rules). Anything that is not a well-formed command falls through.
+                        from discord_bot.cogs._views_admin_cmds import handle_message as _admin_cmd
+                        if await _admin_cmd(self.bot, message, content):
+                            return
 
             heard_voice = False
             note = ai_voice.find_voice_note(message.attachments)

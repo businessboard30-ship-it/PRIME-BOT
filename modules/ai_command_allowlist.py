@@ -103,6 +103,7 @@ def _adm(path: str, confirm: bool, perms: tuple, desc: str) -> "AICommandSpec":
 
 
 _TH = "discord_bot.cogs.test_harness"
+_AO = "discord_bot.cogs.ai_admin_ops"
 
 AI_COMMANDS = (
     # ── Moderation ──────────────────────────────────────────────────────
@@ -486,6 +487,36 @@ AI_COMMANDS = (
          "Owner-only bot test harness KILL SWITCH: stop the current test run and restore this test server from its snapshot right "
          "now, then verify and report. No confirm (it must be instant).",
          ai_only=True, test_guild_only=True),
+
+    # ── Owner / Administrator: warnings, XP and levels (AI-ONLY, see discord_bot/cogs/ai_admin_ops.py) ──
+    # Same rules as the "@Bot warn @user" mention commands (modules/admin_cmds.py): the bot owner (main bot only) or a member
+    # with Administrator. Every write needs the Confirm click; the asker is re-checked and the plan rebuilt after it.
+    # Warning someone and a plain warn COUNT stay the existing moderator-level /warn and /warns above.
+    replace(AICommandSpec(
+        "adminunwarn", _AO, True,
+        "Remove a member's most recent warning (or one specific warning by ID). Owner/Administrator only. "
+        "Args: `member` (@mention), `warn_id` (optional; omit for the most recent). Not for clearing ALL warns: that is `unwarn`.",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
+    replace(AICommandSpec(
+        "adminwarnlist", _AO, False,
+        "Show a member's warning history with who warned them, when and why, or one warning by ID. Owner/Administrator only. "
+        "Args: `member` (@mention), `warn_id` (optional).",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
+    replace(AICommandSpec(
+        "adminxp", _AO, True,
+        "Give / add, take away / remove, set, or reset a member's XP. Owner/Administrator only. Args: `member` (@mention), "
+        "`action` (give, remove, set or reset), `amount` (whole number of XP; not needed for reset). Level follows XP automatically.",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
+    replace(AICommandSpec(
+        "adminlevel", _AO, True,
+        "Set a member to an exact level, remove one or more levels, or reset their level (which also resets their XP to 0). "
+        "Owner/Administrator only. Args: `member` (@mention), `action` (set, remove or reset), `amount` (the level to set, or how many "
+        "levels to remove; default 1).",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
+    replace(AICommandSpec(
+        "adminxpinfo", _AO, False,
+        "Show a member's total XP, level, progress to the next level and server rank. Owner/Administrator only. Args: `member` (@mention).",
+        needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
 )
 
 AI_COMMANDS_BY_NAME = {c.name: c for c in AI_COMMANDS}

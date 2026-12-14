@@ -217,6 +217,94 @@ async def get_warn_count(user_id: int, chat_id: int) -> int:
     return count or 0
 
 
+# Warn records with their unique id. user_warns already stores everything a record needs (id, member = user_id,
+# moderator = warned_by, reason, created_at, server = chat_id), so these only add id-aware reads/writes on that table.
+# Every query is scoped by chat_id (the server), so a warn id from another server or member matches nothing.
+
+async def add_warn_record(user_id: int, chat_id: int, warned_by: int, reason: str = "") -> Dict:
+    """Like add_warn, but also returns the new warn's id: {"id": int, "count": int}."""
+    await db.execute(
+        "INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+        warned_by,
+    )
+    row = await db.fetchrow(
+        """
+        INSERT INTO user_warns (user_id, chat_id, reason, warned_by, warn_count)
+        VALUES ($1, $2, $3, $4, 1)
+        RETURNING id
+        """,
+        user_id, chat_id, reason, warned_by,
+    )
+    count = await get_warn_count(user_id, chat_id)
+    return {"id": int(row["id"]), "count": int(count)}
+
+
+async def list_warns(user_id: int, chat_id: int, limit: int = 10) -> List[Dict]:
+    """Newest first: [{id, reason, warned_by, created_at}, ...]."""
+    rows = await db.fetch(
+        "SELECT id, reason, warned_by, created_at FROM user_warns "
+        "WHERE user_id = $1 AND chat_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3",
+        user_id, chat_id, int(limit),
+    )
+    return [dict(r) for r in rows]
+
+
+async def get_warn(user_id: int, chat_id: int, warn_id: int) -> Optional[Dict]:
+    row = await db.fetchrow(
+        "SELECT id, reason, warned_by, created_at FROM user_warns WHERE id = $1 AND user_id = $2 AND chat_id = $3",
+        int(warn_id), user_id, chat_id,
+    )
+    return dict(row) if row else None
+
+
+async def remove_warn(user_id: int, chat_id: int, warn_id: Optional[int] = None) -> Optional[Dict]:
+    """Deletes ONE warn: the given id, or this member's most recent when warn_id is None. Returns the deleted
+    {id, reason, remaining}, or None when there was nothing to delete (unknown id, other member/server, no warns)."""
+    if warn_id is None:
+        row = await db.fetchrow(
+            "DELETE FROM user_warns WHERE id = (SELECT id FROM user_warns WHERE user_id = $1 AND chat_id = $2 "
+            "ORDER BY created_at DESC, id DESC LIMIT 1) RETURNING id, reason",
+            user_id, chat_id,
+        )
+    else:
+        row = await db.fetchrow(
+            "DELETE FROM user_warns WHERE id = $1 AND user_id = $2 AND chat_id = $3 RETURNING id, reason",
+            int(warn_id), user_id, chat_id,
+        )
+    if not row:
+        return None
+    return {"id": int(row["id"]), "reason": row["reason"], "remaining": await get_warn_count(user_id, chat_id)}
+
+
+async def clear_warns_count(user_id: int, chat_id: int) -> int:
+    """Deletes every warn this member has in this server and returns how many there were."""
+    removed = await db.fetchval(
+        "WITH gone AS (DELETE FROM user_warns WHERE user_id = $1 AND chat_id = $2 RETURNING 1) SELECT COUNT(*) FROM gone",
+        user_id, chat_id,
+    )
+    return int(removed or 0)
+
+
+async def top_warns(chat_id: int, limit: int = 10) -> List[Dict]:
+    """Members with the most warns in this server: [{user_id, count}, ...]."""
+    rows = await db.fetch(
+        "SELECT user_id, COUNT(*) AS count FROM user_warns WHERE chat_id = $1 "
+        "GROUP BY user_id ORDER BY count DESC, MAX(created_at) DESC LIMIT $2",
+        chat_id, int(limit),
+    )
+    return [{"user_id": int(r["user_id"]), "count": int(r["count"])} for r in rows]
+
+
+async def recent_warns(chat_id: int, limit: int = 10) -> List[Dict]:
+    """Newest warns across this server: [{id, user_id, reason, warned_by, created_at}, ...]."""
+    rows = await db.fetch(
+        "SELECT id, user_id, reason, warned_by, created_at FROM user_warns WHERE chat_id = $1 "
+        "ORDER BY created_at DESC, id DESC LIMIT $2",
+        chat_id, int(limit),
+    )
+    return [dict(r) for r in rows]
+
+
 # ─────────────────────────────────────────────────────────────────────────
 # Custom commands
 # ─────────────────────────────────────────────────────────────────────────
