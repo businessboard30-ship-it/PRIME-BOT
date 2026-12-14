@@ -362,6 +362,7 @@ GUMROAD_PRODUCT_LINKS = {
     # auto-creates (or adopts by name) them via gumroad_autocreate.py. Set the env
     # vars only to force a specific product.
     "premium_yearly": os.getenv("GUMROAD_PREMIUM_YEARLY_LINK", ""),
+    "premium_ten_year": os.getenv("GUMROAD_PREMIUM_TEN_YEAR_LINK", ""),
     "premium_lifetime": os.getenv("GUMROAD_PREMIUM_LIFETIME_LINK", ""),
     # Premium Plus: leave empty. The bot adopts them by name, creates the yearly one-time product itself, and DMs
     # the owner once with the exact name/price when Gumroad won't let it create the monthly membership.
@@ -402,6 +403,7 @@ GUMROAD_PRODUCT_IDS = {
     "xp_server_boost_month": "Otjay_g0whBiQhfwXCnJIQ==",
     "premium": os.getenv("GUMROAD_PREMIUM_PRODUCT_ID", ""),
     "premium_yearly": os.getenv("GUMROAD_PREMIUM_YEARLY_ID", ""),
+    "premium_ten_year": os.getenv("GUMROAD_PREMIUM_TEN_YEAR_ID", ""),
     "premium_lifetime": os.getenv("GUMROAD_PREMIUM_LIFETIME_ID", ""),
     "premium_plus": os.getenv("GUMROAD_PREMIUM_PLUS_ID", ""),
     "premium_plus_yearly": os.getenv("GUMROAD_PREMIUM_PLUS_YEARLY_ID", ""),
@@ -470,6 +472,8 @@ PREMIUM_WINBACK_ENABLED = os.getenv("PREMIUM_WINBACK_ENABLED", "1").strip().lowe
 # far-future expiry (100 years), so no schema change and reminders never fire.
 PREMIUM_YEARLY_FEE_USD = 15
 PREMIUM_YEARLY_DAYS = 365
+PREMIUM_TEN_YEAR_FEE_USD = 45
+PREMIUM_TEN_YEAR_DAYS = 3650
 PREMIUM_LIFETIME_FEE_USD = 99.99
 PREMIUM_LIFETIME_DAYS = 36500
 PREMIUM_LIFETIME_THRESHOLD_DAYS = 365 * 50  # expiry further out than this == lifetime
