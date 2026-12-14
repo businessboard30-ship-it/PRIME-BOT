@@ -790,7 +790,7 @@ def import_values(module: dict, payload: Any, channels: Dict[str, set], roles: s
     channel or role from another server, a Premium option on a free server, an out-of-range
     number, a key this version doesn't know) is skipped and named, never guessed at."""
     if not isinstance(payload, dict) or payload.get("format") != EXPORT_FORMAT:
-        return {}, [], "That isn't a PRIME BOT settings file."
+        return {}, [], "That isn't a supported settings file."
     if payload.get("version") != EXPORT_VERSION:
         return {}, [], "That settings file is from a different version."
     if payload.get("module") != module["id"]:
@@ -874,7 +874,7 @@ def format_dropbox_dm(title: str, body: str, kind: str) -> str:
     """Discord DM text for a drop box message (Discord's limit is 2000 characters)."""
     icon = {"info": "📢", "update": "✨", "warning": "⚠️", "maintenance": "🛠️"}.get(kind, "📢")
     head = f"{icon} **{title}**\n\n"
-    tail = "\n\n_Sent from the PRIME BOT dashboard._"
+    tail = "\n\n_Sent from PRIME Control._"
     room = 2000 - len(head) - len(tail)
     if len(body) > room:
         body = body[:max(0, room - 1)] + "…"
