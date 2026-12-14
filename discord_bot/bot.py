@@ -392,6 +392,9 @@ class AnimeBotDiscord(commands.Bot):
         # AI-only server administration. This extension never calls add_cog: its commands go straight into the AI-only
         # registry and never touch the slash tree, so they use no Discord command slots (see the module docstring).
         await self.load_extension("discord_bot.cogs.ai_server_ops")
+        # AI-only owner/Administrator warn / XP / level tools. Same rules as the "@Bot warn @user" mention commands
+        # (modules/admin_cmds.py). Like ai_server_ops it never calls add_cog, so it uses no Discord command slots.
+        await self.load_extension("discord_bot.cogs.ai_admin_ops")
         # Owner-only test harness (AI-only, test guilds only, off while config.TEST_GUILD_ID is 0). Loaded on every bot, but its
         # setup() registers nothing unless THIS bot is allowed (config.TEST_CLONE_IDS, else the main bot only).
         await self.load_extension("discord_bot.cogs.test_harness")
