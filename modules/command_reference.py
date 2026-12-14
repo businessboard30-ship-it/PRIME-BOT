@@ -29,7 +29,6 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
     ("/untimeout", "/untimeout member:@user", "Remove an active timeout from a member", "moderate_members"),
     ("/warn", "/warn", "Open the warning management panel", "administrator"),
  
-    ("/warns", "/warns [member:@user]", "Check a member's warn count (defaults to yourself)", None),
     ("/modlogs", "/modlogs", "Show recent moderation actions in this server", "moderate_members"),
 
     # --- Server configuration (admin) ---
