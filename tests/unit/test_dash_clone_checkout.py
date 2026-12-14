@@ -7,7 +7,7 @@ import config
 from api import dash
 from tests.unit.test_dash_api import _clone_env, call, env, GUILD  # noqa: F401
 
-PRICES = {"premium": 4.0, "premium_yearly": 36.0, "premium_lifetime": 99.99, "welcome_card_pack": 2.0}
+PRICES = {"premium": 4.0, "premium_yearly": 36.0, "premium_ten_year": 45.0, "premium_lifetime": 99.99, "welcome_card_pack": 2.0}
 
 
 @pytest.fixture
@@ -51,7 +51,7 @@ def buy(plan, **extra):
 def test_clone_lists_the_three_premium_plans_and_no_card_pack(cl):
     st, p, _ = billing()
     assert st == 200 and p["clone"] is True
-    assert {x["id"] for x in p["plans"]} == {"premium", "premium_yearly", "premium_lifetime"}
+    assert {x["id"] for x in p["plans"]} == {"premium", "premium_yearly", "premium_ten_year", "premium_lifetime"}
     assert [o["provider"] for o in p["pay"]] == ["paystack", "gumroad"]
 
 
