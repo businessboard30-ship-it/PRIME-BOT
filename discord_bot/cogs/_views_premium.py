@@ -106,6 +106,8 @@ _PLAN_INFO = {
                 lambda f: f"${f:g}/month for the whole server"),
     "premium_yearly": ("yearly", lambda: config.PREMIUM_YEARLY_FEE_USD,
                        lambda f: f"${f:g}/year for the whole server"),
+    "premium_ten_year": ("10-year", lambda: config.PREMIUM_TEN_YEAR_FEE_USD,
+                          lambda f: f"${f:g} one-time for 10 years for the whole server"),
     "premium_lifetime": ("lifetime", lambda: config.PREMIUM_LIFETIME_FEE_USD,
                          lambda f: f"${f:g} one-time, lifetime, for the whole server"),
     "premium_plus": ("plus monthly", lambda: config.PREMIUM_PLUS_FEE_USD,
