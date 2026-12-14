@@ -142,7 +142,8 @@ def _premium_plans():
     return (
         ("premium", f"Monthly ${config.PREMIUM_FEE_USD:g}", discord.ButtonStyle.secondary, "🗓️"),
         ("premium_yearly", f"⭐ Yearly ${config.PREMIUM_YEARLY_FEE_USD:g} · -{pct}%", discord.ButtonStyle.primary, "💎"),
-        ("premium_lifetime", f"Lifetime ${config.PREMIUM_LIFETIME_FEE_USD:g}", discord.ButtonStyle.success, "♾️"),
+        ("premium_ten_year", f"10 Years ${config.PREMIUM_TEN_YEAR_FEE_USD:g}", discord.ButtonStyle.success, "🗓️"),
+        ("premium_lifetime", f"Lifetime ${config.PREMIUM_LIFETIME_FEE_USD:g}", discord.ButtonStyle.secondary, "♾️"),
     )
 
 
@@ -282,7 +283,7 @@ class PremiumWizardView(discord.ui.LayoutView):
             f"✨ **Plus adds:** {pp.plus_extras()}. Everything else is the same as Premium.",
             "-# Not included: clones & temporary XP boosts. The 🎟️ first-time offer is Gumroad only.",
             f"-# 💎 ${config.PREMIUM_FEE_USD:g}/month · ⭐ ${config.PREMIUM_YEARLY_FEE_USD:g}/year (recommended) · "
-            f"${config.PREMIUM_LIFETIME_FEE_USD:g} lifetime   ✨ ${config.PREMIUM_PLUS_FEE_USD:g}/month · "
+            f"${config.PREMIUM_TEN_YEAR_FEE_USD:g}/10 years · ${config.PREMIUM_LIFETIME_FEE_USD:g} lifetime   ✨ ${config.PREMIUM_PLUS_FEE_USD:g}/month · "
             f"${config.PREMIUM_PLUS_YEARLY_FEE_USD:g}/year",
         ])
         return [T(text), S(), self._nav("perks")], discord.Color.blurple()
