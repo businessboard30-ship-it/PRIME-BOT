@@ -127,6 +127,21 @@ def _require_perm(interaction: discord.Interaction, perm: str) -> bool:
     return getattr(interaction.permissions, perm, False)
 
 
+async def _require_warn_access(interaction: discord.Interaction) -> bool:
+    """Warnings are restricted to the bot owner, guild owner, and administrators."""
+    if interaction.guild is None:
+        return False
+    if interaction.user.id == interaction.guild.owner_id:
+        return True
+    perms = getattr(interaction, "permissions", None)
+    if perms and getattr(perms, "administrator", False):
+        return True
+    try:
+        return bool(await interaction.client.is_owner(interaction.user))
+    except Exception:
+        return False
+
+
 async def _deny(interaction: discord.Interaction, perm_name: str):
     msg = f"You need the **{perm_name}** permission to do that."
     if interaction.response.is_done():
@@ -432,46 +447,26 @@ class ModerationCog(GuildOnlyCog):
         await modx.log_action(confirm_interaction.guild_id, "untimeout", confirm_interaction.user.id, target_user_id=member.id, reason="")
         await confirm_interaction.followup.send(f"🔊 {member.mention} timeout removed.", view=ModActionView(member.id))
 
-    # ── /warn ────────────────────────────────────────────────────────────
-    @app_commands.command(name="warn", description="Warn a member")
+    # ── /warn: one Component V2 hub for all warning actions ───────────────
+    @app_commands.command(name="warn", description="Open the warning management panel")
     @app_commands.guild_only()
-    @app_commands.describe(member="Member to warn", reason="Reason")
-    async def warn(self, interaction: discord.Interaction, member: discord.Member, reason: str = "No reason given"):
-        if not _require_perm(interaction, "moderate_members"):
-            await _deny(interaction, "Timeout Members")
+    async def warn(self, interaction: discord.Interaction):
+        if not await _require_warn_access(interaction):
+            await _deny(interaction, "Server Administrator (or bot owner)")
             return
-        count = await mod.add_warn(member.id, interaction.guild_id, interaction.user.id, reason)
-        await modx.log_action(interaction.guild_id, "warn", interaction.user.id, target_user_id=member.id, reason=reason)
+        from discord_bot.cogs._views_warn_wizard import build_warn_panel
+        await interaction.response.send_message(view=build_warn_panel(interaction.guild, _clone_id_of(interaction)), ephemeral=True)
 
-        if count >= WARN_LIMIT_BEFORE_TIMEOUT:
-            try:
-                await member.timeout(timedelta(minutes=DEFAULT_TIMEOUT_MINUTES), reason=f"Reached {count}/{WARN_LIMIT_BEFORE_TIMEOUT} warns")
-                await interaction.response.send_message(
-                    f"⚠️ {member.mention} warned ({count}/{WARN_LIMIT_BEFORE_TIMEOUT}) and timed out "
-                    f"for {DEFAULT_TIMEOUT_MINUTES} min for reaching the warn limit.\nReason: {reason}",
-                    view=WarnActionView(member)
-                )
-            except discord.Forbidden:
-                await interaction.response.send_message(
-                    f"⚠️ {member.mention} warned ({count}/{WARN_LIMIT_BEFORE_TIMEOUT}) but I couldn't time them out "
-                    f"— {perm_check.member_problem(interaction.guild, member, 'moderate_members', 'time out') or 'check my role hierarchy'}\nReason: {reason}",
-                    view=WarnActionView(member)
-                )
-            return
-
-        await interaction.response.send_message(
-            f"⚠️ {member.mention} warned ({count}/{WARN_LIMIT_BEFORE_TIMEOUT}).\nReason: {reason}",
-            view=WarnActionView(member)
-        )
 
     async def ai_warn(self, confirm_interaction: discord.Interaction, member: discord.Member,
                        reason: str = "No reason given"):
         """Entry point for execute_ai_command — replies via followup since
         confirm_interaction's response was already consumed by AIConfirmView."""
-        if not _require_perm(confirm_interaction, "moderate_members"):
-            await _deny(confirm_interaction, "Timeout Members")
+        if not await _require_warn_access(confirm_interaction):
+            await _deny(confirm_interaction, "Server Administrator (or bot owner)")
             return
-        count = await mod.add_warn(member.id, confirm_interaction.guild_id, confirm_interaction.user.id, reason)
+        rec = await mod.add_warn_record(member.id, confirm_interaction.guild_id, confirm_interaction.user.id, reason)
+        count = rec["count"]
         await modx.log_action(confirm_interaction.guild_id, "warn", confirm_interaction.user.id, target_user_id=member.id, reason=reason)
 
         if count >= WARN_LIMIT_BEFORE_TIMEOUT:
@@ -524,8 +519,8 @@ class ModerationCog(GuildOnlyCog):
         must not show another ConfirmActionView. Unlike the manual /unwarn,
         the AI's confirm prompt was already shown before we knew the warn
         count, so the zero-warns case is handled here instead of upfront."""
-        if not _require_perm(confirm_interaction, "moderate_members"):
-            await _deny(confirm_interaction, "Timeout Members")
+        if not await _require_warn_access(confirm_interaction):
+            await _deny(confirm_interaction, "Server Administrator (or bot owner)")
             return
         current = await mod.get_warn_count(member.id, confirm_interaction.guild_id)
         if current == 0:
