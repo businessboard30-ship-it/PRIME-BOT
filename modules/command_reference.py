@@ -27,8 +27,8 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
     ("/kick", "/kick member:@user reason:<text>", "Kick a member from the server", "kick_members"),
     ("/timeout", "/timeout member:@user duration:<minutes> reason:<text>", "Timeout (mute) a member", "moderate_members"),
     ("/untimeout", "/untimeout member:@user", "Remove an active timeout from a member", "moderate_members"),
-    ("/warn", "/warn member:@user reason:<text>", "Warn a member", "moderate_members"),
-    ("/unwarn", "/unwarn member:@user", "Clear all warns for a member", "moderate_members"),
+    ("/warn", "/warn", "Open the warning management panel", "administrator"),
+ 
     ("/warns", "/warns [member:@user]", "Check a member's warn count (defaults to yourself)", None),
     ("/modlogs", "/modlogs", "Show recent moderation actions in this server", "moderate_members"),
 
