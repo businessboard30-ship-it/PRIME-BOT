@@ -7,7 +7,7 @@ import config
 from api import dash
 from tests.unit.test_dash_api import env, call, GUILD  # noqa: F401
 
-PRICES = {"premium": 4.0, "premium_yearly": 36.0, "premium_lifetime": 99.99, "welcome_card_pack": 2.0}
+PRICES = {"premium": 4.0, "premium_yearly": 36.0, "premium_ten_year": 45.0, "premium_lifetime": 99.99, "welcome_card_pack": 2.0}
 
 
 @pytest.fixture
