@@ -31,6 +31,7 @@ function card(t){
   if(t.featured===true)body.appendChild(el("span","track-badge",t.id==="no-reply"?"Trending now":"New banger"));
   body.appendChild(el("h3","",t.title||"Untitled"));
   var id=tid(t),st=stats.tracks[id]||{},taps=(st.plays||0)+(st.soundcloud||0);
+  c.id=id;
   var meta=[t.artist,t.genre,t.mood,mmss(t.duration),taps>0?taps+(taps===1?" play":" plays"):""].filter(Boolean).join(" · ");
   body.appendChild(el("p","track-meta",meta));
   if(sc){
