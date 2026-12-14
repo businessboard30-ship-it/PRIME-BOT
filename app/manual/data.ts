@@ -15,9 +15,7 @@ export const MANUAL_SECTIONS: Section[] = [
       { cmd: '/kick', syntax: '/kick member:@user reason:<text>', desc: 'Kicks a member from the server', perm: 'Kick Members' },
       { cmd: '/timeout', syntax: '/timeout member:@user duration:<minutes> reason:<text>', desc: 'Times out (mutes) a member for the given number of minutes', perm: 'Moderate Members' },
       { cmd: '/untimeout', syntax: '/untimeout member:@user', desc: 'Removes an active timeout early', perm: 'Moderate Members' },
-      { cmd: '/warn', syntax: '/warn member:@user reason:<text>', desc: 'Issues a warning, logged against the member', perm: 'Moderate Members' },
-      { cmd: '/unwarn', syntax: '/unwarn member:@user', desc: 'Clears all of a member\u2019s warnings', perm: 'Moderate Members' },
-      { cmd: '/warns', syntax: '/warns [member:@user]', desc: 'Shows a member\u2019s warning count. Leave member blank to check yourself', perm: 'Anyone' },
+      { cmd: '/warn', syntax: '/warn', desc: 'Opens the warning panel: issue, review, remove or clear warnings with buttons', perm: 'Server Administrator or bot owner' },
       { cmd: '/modlogs', syntax: '/modlogs', desc: 'Shows the server\u2019s recent moderation action history (bans, kicks, timeouts, warns)', perm: 'Moderate Members' },
     ],
     subs: [
