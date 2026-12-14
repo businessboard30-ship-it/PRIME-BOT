@@ -491,9 +491,6 @@ class ModerationCog(GuildOnlyCog):
         )
 
     # ── /unwarn ──────────────────────────────────────────────────────────
-    @app_commands.command(name="unwarn", description="Clear all warns for a member")
-    @app_commands.guild_only()
-    @app_commands.describe(member="Member to clear")
     async def unwarn(self, interaction: discord.Interaction, member: discord.Member):
         if not _require_perm(interaction, "moderate_members"):
             await _deny(interaction, "Timeout Members")
@@ -536,9 +533,6 @@ class ModerationCog(GuildOnlyCog):
             ephemeral=ephemeral, view=WarnActionView(target)
         )
 
-    @app_commands.command(name="warns", description="Check a member's warn count (defaults to yourself)")
-    @app_commands.guild_only()
-    @app_commands.describe(member="Member to check (optional)")
     async def warns(self, interaction: discord.Interaction, member: discord.Member = None):
         await self.send_warns(interaction, member or interaction.user, ephemeral=(member is None))
 
