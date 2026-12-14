@@ -28,7 +28,7 @@ function card(t){
   var c=el("article","card track"+(live?"":" soon")+(t.featured===true?" featured":""));
   var art=el("div","track-art");art.setAttribute("aria-hidden","true");art.appendChild(el("span","",(t.title||"?").charAt(0).toUpperCase()));
   var body=el("div","track-body");
-  if(t.featured===true)body.appendChild(el("span","track-badge","New banger"));
+  if(t.featured===true)body.appendChild(el("span","track-badge",t.id==="no-reply"?"Trending now":"New banger"));
   body.appendChild(el("h3","",t.title||"Untitled"));
   var id=tid(t),st=stats.tracks[id]||{},taps=(st.plays||0)+(st.soundcloud||0);
   var meta=[t.artist,t.genre,t.mood,mmss(t.duration),taps>0?taps+(taps===1?" play":" plays"):""].filter(Boolean).join(" · ");
