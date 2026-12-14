@@ -46,6 +46,7 @@ _PRICE_ATTRS = {
     "level_pass": "LEVEL_PASS_FEE_USD",
     "premium": "PREMIUM_FEE_USD",
     "premium_yearly": "PREMIUM_YEARLY_FEE_USD",
+    "premium_ten_year": "PREMIUM_TEN_YEAR_FEE_USD",
     "premium_lifetime": "PREMIUM_LIFETIME_FEE_USD",
     "premium_plus": "PREMIUM_PLUS_FEE_USD",
     "premium_plus_yearly": "PREMIUM_PLUS_YEARLY_FEE_USD",
@@ -56,7 +57,7 @@ _PRICE_ATTRS = {
 
 # Products that unlock something for one specific server; their unlock handler
 # needs the guild id stored in payment_logs.chat_id.
-_GUILD_SCOPED_TYPES = {"welcome_card_pack", "ultra_welcome_pack", "custom_role", "music_pro", "premium", "premium_yearly", "premium_lifetime", "premium_plus", "premium_plus_yearly"}
+_GUILD_SCOPED_TYPES = {"welcome_card_pack", "ultra_welcome_pack", "custom_role", "music_pro", "premium", "premium_yearly", "premium_ten_year", "premium_lifetime", "premium_plus", "premium_plus_yearly"}
 
 
 def expected_price_usd(payment_type: str) -> Optional[float]:
