@@ -32,7 +32,7 @@ class WarnPanel(discord.ui.LayoutView):
         target = guild.get_member(target_id) if target_id else None
         count_text = "Choose a member below to manage their warnings."
         if target:
-            count_text = f"**Selected member:** {target.mention}\n**Active warnings:** {self._count_placeholder}"
+            count_text = f"**Selected member:** {target.mention}\nUse **View history** to see their current warning count and records."
         box = discord.ui.Container(accent_colour=ACCENT)
         box.add_item(discord.ui.TextDisplay(
             "## ⚠️ Warning Management\n"
@@ -51,10 +51,6 @@ class WarnPanel(discord.ui.LayoutView):
         ))
         box.add_item(discord.ui.ActionRow(WarnPanelButton("Refresh", "🔄", "refresh"), WarnPanelButton("Close", "✖️", "close")))
         self.add_item(box)
-
-    @property
-    def _count_placeholder(self):
-        return "shown in history"
 
 
 class WarnMemberSelect(discord.ui.UserSelect):
@@ -82,7 +78,11 @@ class WarnPanelButton(discord.ui.Button):
         panel = self.view
         target_id = getattr(panel, "target_id", None)
         if self.action == "close":
-            await interaction.response.edit_message(content="Warning panel closed.", view=None)
+            closed = discord.ui.LayoutView(timeout=60)
+            box = discord.ui.Container(accent_colour=ACCENT)
+            box.add_item(discord.ui.TextDisplay("## Warning Management\nPanel closed. Run **/warn** to open it again."))
+            closed.add_item(box)
+            await interaction.response.edit_message(view=closed)
             return
         if self.action == "refresh":
             await interaction.response.edit_message(view=build_warn_panel(interaction.guild, getattr(interaction.client, "clone_id", None), target_id))
@@ -166,11 +166,15 @@ class WarnReasonModal(discord.ui.Modal, title="Issue a warning"):
                 note = f"\nThey also reached the {WARN_LIMIT_BEFORE_TIMEOUT}-warning threshold and were timed out for {DEFAULT_TIMEOUT_MINUTES} minutes."
             except discord.Forbidden:
                 note = "\nThe warning was saved, but I could not apply the automatic timeout. Check my role position and permissions."
-        await interaction.response.send_message(
-            f"⚠️ {member.mention} received warning **#{rec['id']}**. Total: **{rec['count']}**.\nReason: {reason}{note}",
-            view=build_warn_panel(interaction.guild, getattr(interaction.client, "clone_id", None), member.id),
-            ephemeral=True,
-        )
+        result = discord.ui.LayoutView(timeout=600)
+        box = discord.ui.Container(accent_colour=ACCENT)
+        box.add_item(discord.ui.TextDisplay(
+            f"## ⚠️ Warning issued\n{member.mention} received warning **#{rec['id']}**. "
+            f"Total: **{rec['count']}**.\nReason: {reason}{note}"
+        ))
+        box.add_item(discord.ui.ActionRow(WarnBackButton(member.id, getattr(interaction.client, "clone_id", None))))
+        result.add_item(box)
+        await interaction.response.send_message(view=result, ephemeral=True)
 
 
 class WarnConfirmView(discord.ui.View):
