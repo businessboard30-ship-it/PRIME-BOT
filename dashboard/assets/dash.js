@@ -1,4 +1,4 @@
-/* PRIME BOT control panel. Plain JS, no build step. All server data is written with
+/* PRIME Control dashboard. Plain JS, no build step. All server data is written with
    textContent / attributes (never innerHTML), so channel and server names can't inject markup. */
 (function () {
   "use strict";
@@ -507,7 +507,7 @@
   function renderInbox() {
     document.body.classList.remove("menu"); S.mod = null; renderHeader();
     var list = h("div", { class: "inbox" }, h("div", { class: "skel", style: "height:120px" }));
-    var parts = [h("div", { class: "page-head rv" }, h("p", { class: "eyebrow", text: "Messages from the PRIME BOT team" }), h("h1", { text: "Drop box" }),
+    var parts = [h("div", { class: "page-head rv" }, h("p", { class: "eyebrow", text: "Messages from the PRIME platform team" }), h("h1", { text: "Drop box" }),
       h("div", null, h("a", { class: "btn sm ghost", href: "#/", text: "Back to servers" }), " ",
         h("button", { class: "btn sm ghost", text: "Mark all read", onclick: function () {
           api("dropbox_read", {}, {}).then(function () { setUnread(0); load(); }).catch(function (e) { toast(e.message, "bad"); });
@@ -1450,9 +1450,9 @@
   function meBoard(main) {
     var box = h("div", { class: "lbx" }, h("p", { class: "muted", text: "Loading\u2026" })), page = 0, top3 = null, seq = 0;
     add(main, [h("section", { class: "lbx-hero rv" },
-      h("p", { class: "lbx-eyebrow", text: "PRIME BOT COMMUNITY" }),
+      h("p", { class: "lbx-eyebrow", text: "PRIME COMMUNITY" }),
       h("h1", { text: "Global XP Leaderboard" }),
-      h("p", { class: "lbx-intro", text: "The top players across every PRIME BOT community, ranked by total XP." })), box]);
+      h("p", { class: "lbx-intro", text: "The top players across PRIME communities, ranked by total XP." })), box]);
     function fmt(n) { return (+n || 0).toLocaleString("en-US"); }
     function okAvatar(u) { return typeof u === "string" && /^https:\/\/(cdn|media)\.discordapp\.(com|net)\//.test(u); }
     function av(e, size) {
