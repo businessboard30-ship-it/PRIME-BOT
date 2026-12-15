@@ -27,7 +27,8 @@ def data(own, monkeypatch):
     # Other test modules drop/re-import modules.admin_*; resolve them now so we patch the live ones.
     ai = importlib.import_module("modules.admin_inspect")
     am = importlib.import_module("modules.admin_money")
-    async def _empty_xp(): return {}\n    async def ping(): return 3.21
+    async def _empty_xp(uid): return {}
+    async def ping(): return 3.21
     async def counts(): return {"main": 5, "clones": 2}
     async def beats(): return [{"clone_id": 9, "bot_username": "c", "last_heartbeat": None}]
     async def slist(query="", clone=None, active_only=True, page=0, per_page=25):
