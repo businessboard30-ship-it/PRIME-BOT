@@ -1988,7 +1988,7 @@ class AIToolsCog(commands.Cog):
                                                          privileged=self._is_privileged(message.author))
         if quick:
             return quick  # fixed answer (premium button / invite link), no AI call, costs no cap
-        owner_warns = None if (peer_turn or message.author.bot) else await ai_owner_warns.quick_answer(content, message.author.id)
+        owner_warns = None if (peer_turn or getattr(message.author, "bot", False)) else await ai_owner_warns.quick_answer(content, message.author.id)
         if owner_warns:
             return owner_warns   # "remove my warns": owner clears their warns in every server; anyone else is told no. No AI call, no cap
         pref = None if (peer_turn or private) else await self._prefs_quick_answer(content, message.author.id)
