@@ -63,7 +63,7 @@ PRODUCTS = {
         "description": "Premium for one whole Discord server, 365 days. One-time payment, every current and future premium feature included.",
     },
     "premium_ten_year": {
-        "name": "Bot Premium 10 Year", "legacy": [], "kind": "one_time",
+        "name": "Server Premium - 10 Year", "legacy": [], "kind": "one_time",
         "price": lambda: float(config.PREMIUM_TEN_YEAR_FEE_USD),
         "description": "Premium for one whole Discord server for 10 years (3650 days). One-time payment; includes all current and future Premium features during the paid period.",
     },
