@@ -117,15 +117,17 @@
   menuBtn.addEventListener("click", function () { document.body.classList.toggle("menu"); });
 
   /* ---------- loading screen: logo with rotating rings ---------- */
-  function bootEl(label) {
+  function bootEl(label, mini) {
     var c = function (cls, r, w, dash) { return svg("circle", { "class": "br " + cls, cx: 60, cy: 60, r: r, fill: "none", stroke: "currentColor", "stroke-width": w, "stroke-dasharray": dash }); };
-    return h("div", { class: "boot", role: "status" },
+    return h("div", { class: "boot" + (mini ? " mini" : ""), role: "status" },
       svg("svg", { "class": "boot-rings", viewBox: "0 0 120 120", "aria-hidden": "true" },
         svg("polygon", { "class": "bh", points: "115,60 87.5,107.6 32.5,107.6 5,60 32.5,12.4 87.5,12.4", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
         c("r1", 46, 3, "70 18 30 14 110 20"), c("r2 rev", 35, 2, "20 6 6 6 90 8"), c("r3", 24, 4, "60 30 40 21"),
         svg("circle", { "class": "bc", cx: 60, cy: 60, r: 6, fill: "currentColor" })),
       h("span", { class: "boot-txt" }, label, h("span", { class: "dots" })));
   }
+
+  function loadEl(label) { return bootEl(label || "Loading", true); }
 
   /* ---------- login ---------- */
   function ringsArt() {
@@ -561,7 +563,7 @@
   /* ---------- welcome card designer (live preview) ---------- */
   function makeWelcomePreview(gid) {
     var img = h("img", { alt: "Welcome card preview", class: "pv-img" });
-    var note = h("p", { class: "muted pv-note", text: "Loading preview…" });
+    var note = h("p", { class: "muted pv-note" }, loadEl("Loading preview"));
     var box = h("div", { class: "card preview rv" },
       h("div", { class: "pv-head" }, h("h2", { text: "Live preview" }), h("small", { text: "Rendered with your name and avatar" })),
       h("div", { class: "pv-stage" }, img), note);
@@ -1144,7 +1146,7 @@
   function loadOwner() {
     if (window.DashOwner) return Promise.resolve();
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
-      window.DashOwnerHost = { S: S, api: api, h: h, app: app, toast: toast, icon: icon };
+      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon };
       var el = document.createElement("script");
       el.src = "assets/owner.js?v=20261213"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
@@ -1399,7 +1401,7 @@
   }
 
   function mePlans(main) {
-    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, h("p", { class: "muted", text: "Loading…" }));
+    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, loadEl());
     add(main, [pageHead("Plans & billing", "Plans & purchases"), active, h("h2", { text: "Subscriptions" }),
       h("p", { class: "muted", text: "Subscriptions renew automatically until cancelled. Access starts after payment is confirmed." }), shop,
       h("h2", { text: "One-time purchases" }), h("p", { class: "muted", text: "These are the same add-ons and server upgrades sold inside the Discord bot. Select the server they should unlock on." }),
@@ -1434,7 +1436,7 @@
   }
 
   function meServers(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My servers", "Your levels"), box]);
     api("member_servers").then(function (j) {
       box.textContent = "";
@@ -1459,7 +1461,7 @@
   }
 
   function meBoard(main) {
-    var box = h("div", { class: "lbx" }, h("p", { class: "muted", text: "Loading\u2026" })), page = 0, top3 = null, seq = 0;
+    var box = h("div", { class: "lbx" }, loadEl()), page = 0, top3 = null, seq = 0;
     add(main, [h("section", { class: "lbx-hero rv" },
       h("p", { class: "lbx-eyebrow", text: "PRIME COMMUNITY" }),
       h("h1", { text: "Global XP Leaderboard" }),
@@ -1529,7 +1531,7 @@
   }
 
   function meRank(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My rank", "Where you stand"), box]);
     api("member_rank").then(function (j) {
       box.textContent = "";
@@ -1549,7 +1551,7 @@
   }
 
   function meClan(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My clan", "Your clan in each server"), box]);
     api("member_clans").then(function (j) {
       box.textContent = "";
@@ -2100,7 +2102,7 @@
 
   function renderDev() {
     var main = renderMemberShell("dev");
-    var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var body = h("div", null, loadEl());
     add(main, [pageHead("For builders", "Developer mode"), body]);
     api("dev_status").then(function (st) {
       body.textContent = "";
@@ -2292,7 +2294,7 @@
   }
   function renderBots() {
     var main = renderMemberShell("bots");
-    var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var body = h("div", null, loadEl());
     add(main, [pageHead("For builders", "My bots"), body]);
     api("builds_list").then(function (j) {
       body.textContent = "";
