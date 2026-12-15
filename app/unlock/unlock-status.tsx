@@ -4,6 +4,7 @@
 
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import { RingsLoader } from '@/components/RingsLoader'
 
 // Served by api_server.py (Railway), same convention app/dashboard/[guildId]/page.tsx
 // already uses — NOT a Next.js API route. This frontend has no direct DB
@@ -184,9 +185,11 @@ export function UnlockStatus() {
                     Sign in with the same Discord account you used in the bot, so we know whose payment to check.
                   </p>
                   {identityError && <p className="mt-3 text-sm" style={{ color: 'var(--pb-danger)' }}>{identityError}</p>}
-                  <a href={signInUrl()} className="pb-btn-primary mt-6 inline-flex">
-                    {loadingIdentity ? 'Signing in…' : 'Sign in with Discord'}
-                  </a>
+                  {loadingIdentity ? (
+                    <RingsLoader size={72} label="Signing in…" />
+                  ) : (
+                    <a href={signInUrl()} className="pb-btn-primary mt-6 inline-flex">Sign in with Discord</a>
+                  )}
                 </>
               ) : (
                 <>
