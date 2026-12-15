@@ -308,7 +308,7 @@ register_agent(Agent(
                 "user's history' or 'timeout this user'.",
     instructions="You help moderators. Read moderation history first when asked about a person. Only apply or remove a "
                  "timeout when the task explicitly asks for it. Never warn, ban or kick.",
-    tools=("modlogs", "automod_status", "automod_bannedword_list", "timeout", "untimeout"),
+    tools=("warns", "modlogs", "automod_status", "automod_bannedword_list", "timeout", "untimeout"),
     needs_perms=("moderate_members",), max_tool_calls=3))
 
 register_agent(Agent(
