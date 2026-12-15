@@ -222,6 +222,14 @@ async def check_real_permission(interaction: discord.Interaction, command: disco
     return True, None
 
 
+def _owner_only_denied(interaction, spec) -> bool:
+    """True when the spec is owner_only and the asker is not the bot owner on the main bot."""
+    if not getattr(spec, "owner_only", False):
+        return False
+    from modules.ai_server_ops import is_bot_owner_asker
+    return not is_bot_owner_asker(interaction)
+
+
 def _test_harness_denial(interaction) -> Optional[str]:
     """None iff the test harness may be offered/run for this interaction (see modules/test_harness.check_gates)."""
     from modules import test_harness
@@ -368,6 +376,11 @@ async def resolve_and_check(interaction: discord.Interaction, command_name: str,
         await db.log_ai_command(interaction.guild_id, interaction.user.id, command_name, args, allowed=False, denial_reason=reason)
         return None, None, reason, False
 
+    if _owner_only_denied(interaction, spec):
+        reason = f"'{command_name}' isn't something I'm able to run."
+        await db.log_ai_command(interaction.guild_id, interaction.user.id, command_name, args, allowed=False, denial_reason=reason)
+        return None, None, reason, False
+
     command = _resolve_command(interaction.client, spec.command_path)
     if command is None:
         reason = f"'{command_name}' is allowlisted but I couldn't find the live command — probably a naming drift, tell the bot owner."
@@ -429,6 +442,8 @@ async def get_qualifying_commands(interaction: discord.Interaction, ignore_cap: 
     for spec in AI_COMMANDS:
         if getattr(spec, "test_guild_only", False) and _test_harness_denial(interaction) is not None:
             continue  # offer gate: the tool never reaches the model outside the test guild / for non-owners / on clones
+        if _owner_only_denied(interaction, spec):
+            continue  # offer gate: owner-only tools are invisible to everyone else
         command = _resolve_command(interaction.client, spec.command_path)
         if command is None:
             continue
