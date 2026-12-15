@@ -63,7 +63,7 @@ from modules.ai_features import (
     check_reply_limit, get_reply_usage, reply_cap_for,
     is_reply_chat_enabled, is_premium_question, premium_answer,
     is_bot_invite_question, is_support_invite_question, SUPPORT_BUTTON_MARKER,
-    is_levelup_question, levelup_answer,
+    is_levelup_question, levelup_answer, is_admin_xp_action,
 )
 from modules.gif_replies import gif_for, is_gif_url, is_view_link
 from modules import ai_attachments
@@ -505,11 +505,23 @@ class AIToolsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @staticmethod
+    def _is_privileged(user, interaction=None) -> bool:
+        """Bot owner (main bot only) or a member holding Administrator in this server. Real IDs/permissions only."""
+        try:
+            from modules.admin_cmds import is_bot_owner
+            clone_id = getattr(getattr(interaction, "client", None), "clone_id", None) if interaction is not None else None
+            if is_bot_owner(getattr(user, "id", None), clone_id):
+                return True
+            return bool(getattr(getattr(user, "guild_permissions", None), "administrator", False))
+        except Exception:
+            return False
+
     async def _tier(self, user_id: int) -> str:
         tier = await get_user_tier(user_id)
         return tier if tier in AI_USAGE_CAPS else "basic"
 
-    def _quick_answer(self, text: str, in_server: bool, guild: Optional[discord.Guild] = None):
+    def _quick_answer(self, text: str, in_server: bool, guild: Optional[discord.Guild] = None, privileged: bool = False):
         """Fixed answers that skip the AI call (and cost no daily cap):
         premium/credits -> Go Premium button, "add the bot to my server" -> this
         bot's own generated invite link, "support server link" -> the support
@@ -520,7 +532,8 @@ class AIToolsCog(commands.Cog):
             return gif, None
         if is_premium_question(text):
             return premium_answer(in_server), (premium_view() if in_server else None)
-        if is_levelup_question(text):
+        # privileged = the bot owner or a server Administrator: their XP/level/boost ACTION requests go to the admin tools.
+        if is_levelup_question(text) and not (privileged and is_admin_xp_action(text)):
             return levelup_answer(in_server), None
         if is_support_invite_question(text):
             from config import DISCORD_SUPPORT_SERVER_INVITE, DISCORD_SUPPORT_SERVER_ID
@@ -1699,7 +1712,8 @@ class AIToolsCog(commands.Cog):
             await interaction.response.send_message(f"Message must be 1-{MAX_AICHAT_CHARS} characters.", ephemeral=True)
             return
 
-        quick = self._quick_answer(message, interaction.guild is not None, interaction.guild)
+        quick = self._quick_answer(message, interaction.guild is not None, interaction.guild,
+                                   privileged=self._is_privileged(interaction.user, interaction))
         if quick:
             quick_text, quick_view = quick
             kwargs = {"view": quick_view} if quick_view else {}
@@ -1970,7 +1984,8 @@ class AIToolsCog(commands.Cog):
         """Returns (text, view_or_None). peer_turn=True (another test bot wrote it): plain chat only, never tools or writes."""
         if mentions_other_bot(content):
             return OTHER_BOT_REFUSAL, None  # refused before any AI call, costs no cap
-        quick = None if peer_turn else self._quick_answer(content, message.guild is not None, message.guild)
+        quick = None if peer_turn else self._quick_answer(content, message.guild is not None, message.guild,
+                                                         privileged=self._is_privileged(message.author))
         if quick:
             return quick  # fixed answer (premium button / invite link), no AI call, costs no cap
         owner_warns = None if (peer_turn or message.author.bot) else await ai_owner_warns.quick_answer(content, message.author.id)

@@ -147,6 +147,35 @@ class AIAdminOpsCog(commands.Cog):
         await _say(i, _describe(_parsed(key, member, **kw), member),
                    view=ConfirmActionView(i.user.id, go, confirm_label="Confirm", danger=True))
 
+    async def _boost(self, i, member, multiplier, days, confirmed: bool):
+        """Owner-only XP boost gift: same db.activate_xp_boost as /levelrole giftboost. Re-checks the asker every time."""
+        from modules.ai_server_ops import is_bot_owner_asker
+        if not is_bot_owner_asker(i):
+            return await _say(i, "❌ Only the bot owner can gift XP boosts.")
+        if member is None:
+            return await _say(i, "❌ Tell me which member (@mention).")
+        if getattr(member, "bot", False):
+            return await _say(i, "❌ Bots don't earn XP.")
+        try:
+            mult, d = float(multiplier), int(days)
+        except (TypeError, ValueError):
+            return await _say(i, "❌ The multiplier and the days must be numbers.")
+        if not (1.0 <= mult <= 100.0) or not (1 <= d <= 365):
+            return await _say(i, "❌ Multiplier must be 1-100 and days 1-365.")
+        if not confirmed:
+            return await _say(i, f"Gift {member.mention} a **{mult:g}x** XP boost for **{d}** day{'s' if d != 1 else ''}?\nConfirm?")
+        if not i.response.is_done():
+            await i.response.defer(ephemeral=True)
+        from database import db
+        clone_id = getattr(getattr(i, "client", None), "clone_id", None)
+        try:
+            row = await db.activate_xp_boost(i.guild.id, member.id, mult, d, clone_id=clone_id)
+        except Exception:
+            logger.exception("[ai_admin_ops] activate_xp_boost failed")
+            return await _say(i, "❌ Something went wrong. Nothing was changed.")
+        await _say(i, f"🎁 Gifted {member.mention} a **{row['multiplier']}x** XP boost for **{d}** day{'s' if d != 1 else ''} "
+                      f"(expires <t:{int(row['expires_at'].timestamp())}:R>).")
+
     # ── the tools ────────────────────────────────────────────────────────
     @app_commands.command(name="adminwarn", description="[Owner/Admin] Issue a warning to a member")
     @app_commands.guild_only()
@@ -180,11 +209,37 @@ class AIAdminOpsCog(commands.Cog):
     async def adminlevel(self, interaction: discord.Interaction, member: discord.Member, action: str, amount: int = 0):
         await self._slash(interaction, "adminlevel", member, action=action, amount=amount)
 
+    @app_commands.command(name="adminboost", description="[Bot owner] Gift a member a temporary XP boost")
+    @app_commands.guild_only()
+    @app_commands.describe(member="The member (@mention)", multiplier="XP multiplier, e.g. 2 = double XP (1-100)",
+                           days="How many days it lasts (1-365)")
+    async def adminboost(self, interaction: discord.Interaction, member: discord.Member, multiplier: float = 2.0, days: int = 7):
+        await self._boost(interaction, member, multiplier, days, confirmed=False)
+
     @app_commands.command(name="adminxpinfo", description="[Owner/Admin] Show a member's XP, level and progress to the next level")
     @app_commands.guild_only()
     @app_commands.describe(member="The member (@mention)")
     async def adminxpinfo(self, interaction: discord.Interaction, member: discord.Member):
         await self._slash(interaction, "adminxpinfo", member)
+
+
+async def _boost_prompt(self, interaction, member=None, **kw):
+    from modules.ai_server_ops import is_bot_owner_asker
+    if not is_bot_owner_asker(interaction):
+        return False, "❌ Only the bot owner can gift XP boosts."
+    if member is None:
+        return False, "❌ Tell me which member (@mention)."
+    try:
+        mult, d = float(kw.get("multiplier") or 2), int(kw.get("days") or 7)
+    except (TypeError, ValueError):
+        return False, "❌ The multiplier and the days must be numbers."
+    if not (1.0 <= mult <= 100.0) or not (1 <= d <= 365):
+        return False, "❌ Multiplier must be 1-100 and days 1-365."
+    return True, f"Gift {member.mention} a **{mult:g}x** XP boost for **{d}** day{'s' if d != 1 else ''}?\nConfirm?"
+
+
+async def _boost_confirmed(self, interaction, member=None, **kw):
+    return await self._boost(interaction, member, kw.get("multiplier") or 2, kw.get("days") or 7, confirmed=True)
 
 
 def _wire(cls):
@@ -201,7 +256,10 @@ def _wire(cls):
         setattr(cls, f"ai_{key}", handler)
         cls.AI_CONFIRM_PROMPTS[key] = f"ai_{key}_prompt"
         cls.AI_CONFIRMED_HANDLERS[key] = f"ai_{key}"
-    return keys
+    cls.ai_adminboost_prompt, cls.ai_adminboost = _boost_prompt, _boost_confirmed
+    cls.AI_CONFIRM_PROMPTS["adminboost"] = "ai_adminboost_prompt"
+    cls.AI_CONFIRMED_HANDLERS["adminboost"] = "ai_adminboost"
+    return keys + ["adminboost"]
 
 
 WRITE_KEYS = _wire(AIAdminOpsCog)
