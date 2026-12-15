@@ -139,11 +139,16 @@ async def server(q) -> dict:
 
 
 async def user(q) -> dict:
-    uid = _snowflake(q("user_id"))
-    if uid is None:
-        return {"_error": (422, "That doesn't look like a user id.")}
+    raw = (q("user_id") or "").strip()
     from modules import admin_inspect as ai
-    return await ai.user_card(uid)
+    if raw and not raw.isdigit():                      # a username: return matches to pick from
+        return {"matches": await ai.find_users(raw)}
+    uid = _snowflake(raw)
+    if uid is None:
+        return {"_error": (422, "That doesn't look like a user id or a username.")}
+    card = await ai.user_card(uid)
+    card["xp_all"] = await ai.user_xp_all(uid)
+    return card
 
 
 async def payments(q) -> dict:
@@ -317,15 +322,15 @@ async def prep_xp_set(sess, body) -> dict:
     amount = xa.parse_amount(str(body.get("amount") or ""))
     if uid is None or gid is None or not ok:
         return {"_error": (422, "Give a full user id and server id (and a clone number, or leave it empty for the main bot).")}
-    if mode not in ("level", "xp"):
-        return {"_error": (422, "Pick level or XP.")}
+    if mode not in xa.MODES:
+        return {"_error": (422, "Pick what to do first.")}
     err = xa.validate_amount(mode, amount)
     if err:
         return {"_error": (422, err)}
     async def fn():
-        return await ai.set_member_xp(uid, gid, clone, mode, amount)
+        return await ai.change_member_xp(uid, gid, clone, mode, amount)
     return {"target": f"{uid}@{gid}/{clone or 'main'}", "detail": {"mode": mode, "amount": amount}, "fn": fn,
-            "fresh": True, "confirm": "SET"}
+            "fresh": True, "confirm": "RESET" if mode == "reset" else "SET"}
 
 
 # ───────────────────────── Phase 3: money (database-only actions) ─────────────────────────

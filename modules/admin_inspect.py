@@ -301,21 +301,100 @@ async def reset_xp(user_id: int, guild_id: int, clone_id: Optional[int]) -> bool
     return not result.endswith(" 0")
 
 
-async def set_member_xp(user_id: int, guild_id: int, clone_id: Optional[int], mode: str, amount: Optional[int]) -> Dict[str, int]:
-    """Owner override: set a person's level or total XP in one server (mode 'level' or 'xp').
-    Level lands on that level's first XP. Returns old/new xp and level. Raises ValueError on bad input."""
+async def sync_roles_rest(user_id: int, guild_id: int, clone_id: Optional[int], new_level: int) -> Optional[Dict[str, int]]:
+    """Gives/removes level-reward roles over Discord REST (works from the web process too). Main bot only:
+    a clone's token isn't available here, so clone servers return None and sync on the member's next level-up."""
+    import aiohttp
+    from config import DISCORD_BOT_TOKEN
     from database import db
     from modules import xp_admin as xa
-    if mode not in ("level", "xp"):
-        raise ValueError("Pick level or XP.")
+    if clone_id is not None or not DISCORD_BOT_TOKEN:
+        return None
+    base = f"https://discord.com/api/v10/guilds/{guild_id}"
+    hdr = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    try:
+        rows = await db.get_level_roles(guild_id, clone_id=None)
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15), headers=hdr) as ses:
+            async with ses.get(f"{base}/members/{user_id}") as r:
+                if r.status != 200:
+                    return None            # not in the server (or bot can't see them)
+                have = [int(x) for x in (await r.json()).get("roles", [])]
+            async with ses.get(f"{base}/roles") as r:
+                existing = {int(x["id"]) for x in (await r.json())} if r.status == 200 else None
+            add, remove = xa.roles_to_change(rows, have, new_level, existing)
+            done = {"added": 0, "removed": 0, "failed": 0}
+            for rid, adding in [(i, False) for i in remove] + [(i, True) for i in add]:
+                async with ses.request("PUT" if adding else "DELETE", f"{base}/members/{user_id}/roles/{rid}",
+                                       headers={"X-Audit-Log-Reason": "owner level/XP change"}) as r:
+                    if r.status in (200, 204):
+                        done["added" if adding else "removed"] += 1
+                    else:
+                        done["failed"] += 1
+            return done
+    except Exception:
+        logger.exception("role sync over REST failed")
+        return None
+
+
+async def change_member_xp(user_id: int, guild_id: int, clone_id: Optional[int], mode: str,
+                           amount: Optional[int]) -> Dict[str, Any]:
+    """Owner override of one person's XP in one server. mode: level | xp | add | reduce | reset.
+    Level lands on that level's first XP. Syncs level-reward roles afterwards (main bot). Raises ValueError on bad input."""
+    from database import db
+    from modules import xp_admin as xa
+    from modules.leveling import compute_level
     err = xa.validate_amount(mode, amount)
     if err:
         raise ValueError(err)
     before = await db.get_xp(guild_id, user_id, clone_id=clone_id)
     old_xp = int(before["total_xp"]) if before else 0
-    new_xp, new_level = xa.plan_change(old_xp, mode, int(amount))
-    prev = await db.set_xp(guild_id, user_id, new_xp, new_level, clone_id=clone_id)
-    return {"old_xp": prev["total_xp"], "old_level": prev["level"], "new_xp": new_xp, "new_level": new_level}
+    new_xp, new_level = xa.plan_change(old_xp, mode, int(amount or 0))
+    if mode == "add":
+        row = await db.add_xp(guild_id, user_id, int(amount), new_level, clone_id=clone_id, count_nice=False)
+        new_xp = int(row["total_xp"])
+        new_level = compute_level(new_xp)
+        old_xp = new_xp - int(amount)
+        old_level = compute_level(old_xp)
+    else:
+        prev = await db.set_xp(guild_id, user_id, new_xp, new_level, clone_id=clone_id)
+        old_xp, old_level = prev["total_xp"], prev["level"]
+    roles = await sync_roles_rest(user_id, guild_id, clone_id, new_level)
+    return {"old_xp": old_xp, "old_level": old_level, "new_xp": new_xp, "new_level": new_level, "roles": roles}
+
+
+async def set_member_xp(user_id: int, guild_id: int, clone_id: Optional[int], mode: str, amount: Optional[int]) -> Dict[str, Any]:
+    """Kept for the Discord panel modal (level / xp only)."""
+    if mode not in ("level", "xp"):
+        raise ValueError("Pick level or XP.")
+    return await change_member_xp(user_id, guild_id, clone_id, mode, amount)
+
+
+async def user_xp_all(user_id: int) -> List[dict]:
+    """Every server this person has XP in (all bots), highest first."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT x.guild_id, x.clone_id, x.level, x.total_xp, g.guild_name
+            FROM discord_xp x
+            LEFT JOIN LATERAL (SELECT guild_name FROM discord_guilds g
+                               WHERE g.guild_id = x.guild_id AND g.clone_id IS NOT DISTINCT FROM x.clone_id LIMIT 1) g ON TRUE
+            WHERE x.user_id = $1 ORDER BY x.total_xp DESC LIMIT 50
+            """, user_id)
+    return [dict(r) for r in rows]
+
+
+async def find_users(text: str, limit: int = 10) -> List[dict]:
+    """Username search over the cache (case-insensitive contains)."""
+    text = (text or "").strip()
+    if len(text) < 2:
+        return []
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT user_id, username FROM discord_username_cache WHERE username ILIKE $1 ORDER BY username LIMIT $2",
+            "%" + text.replace("%", "").replace("_", "\\_") + "%", limit)
+    return [dict(r) for r in rows]
 
 
 # ── input parsing shared by the modals ───────────────────────────────────

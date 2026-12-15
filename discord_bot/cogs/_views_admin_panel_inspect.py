@@ -700,7 +700,10 @@ class SetXpModal(discord.ui.Modal, title="Set level or XP"):
               mode=mode, amount=amount)
         v = self.view
         v.notice = (f"✅ `{guild_id}`: level {r['old_level']} → **{r['new_level']}**, "
-                    f"XP {r['old_xp']:,} → **{r['new_xp']:,}**.")
+                    f"XP {r['old_xp']:,} → **{r['new_xp']:,}**."
+                    + (f" Roles: +{r['roles']['added']} / -{r['roles']['removed']}"
+                       + (f" ({r['roles']['failed']} failed)" if r['roles']['failed'] else "") + "."
+                       if r.get("roles") else " Roles sync on their next level-up."))
         await v.load()
         await interaction.response.edit_message(view=v)
 
