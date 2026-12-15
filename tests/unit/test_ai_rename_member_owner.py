@@ -28,7 +28,7 @@ def test_only_the_expected_commands_opt_in_to_the_owner_override():
     # `member nickname` (original), plus the owner/Administrator warn + XP + level tools (discord_bot/cogs/ai_admin_ops.py),
     # which the owner explicitly asked to be runnable by the bot owner. Anything added here is a deliberate decision.
     assert [s.command_path for s in AI_COMMANDS if s.bot_owner_ok] == [
-        "member nickname", "adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo"]
+        "member nickname", "adminwarn", "adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo"]
 
 
 def test_guard_lets_the_bot_owner_through_without_the_permission(monkeypatch):
