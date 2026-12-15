@@ -124,7 +124,19 @@
         svg("polygon", { "class": "bh", points: "115,60 87.5,107.6 32.5,107.6 5,60 32.5,12.4 87.5,12.4", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
         c("r1", 46, 3, "70 18 30 14 110 20"), c("r2 rev", 35, 2, "20 6 6 6 90 8"), c("r3", 24, 4, "60 30 40 21"),
         svg("circle", { "class": "bc", cx: 60, cy: 60, r: 6, fill: "currentColor" })),
-      h("span", { class: "boot-txt" }, label, h("span", { class: "dots" })));
+      h("span", { class: "boot-txt" }, label, h("span", { class: "dots" })),
+      mini ? null : bootTip());
+  }
+  var TIPS = ["Tip: Level cards can be customised in Leveling.", "Tip: Auto-mod can ignore trusted roles.", "Tip: Set a log channel to see every mod action.",
+    "Tip: Premium unlocks every current and future package.", "Tip: Your changes are saved to an audit trail."];
+  function bootTip() {
+    var i = Math.floor(Math.random() * TIPS.length), el = h("span", { class: "boot-tip", text: TIPS[i] });
+    var t = setInterval(function () {
+      if (!el.isConnected) { clearInterval(t); return; }
+      el.classList.add("out");
+      setTimeout(function () { i = (i + 1) % TIPS.length; el.textContent = TIPS[i]; el.classList.remove("out"); }, 250);
+    }, 3200);
+    return el;
   }
 
   function loadEl(label) { return bootEl(label || "Loading", true); }
