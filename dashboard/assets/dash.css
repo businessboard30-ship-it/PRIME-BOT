@@ -114,6 +114,9 @@ code{font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:3p
 .boot-rings .bh{opacity:.55}
 .boot-rings .bc{transform-box:view-box;transform-origin:60px 60px;animation:bootpulse 1.6s ease-in-out infinite}
 .boot-txt{letter-spacing:.04em;font-size:14px}
+.boot.mini{flex-direction:row;justify-content:center;gap:12px;padding:28px 0;width:100%}
+.boot.mini .boot-rings{width:44px;height:44px;filter:none}
+.boot.mini .boot-txt{font-size:13px}
 @keyframes bootspin{to{transform:rotate(360deg)}}
 @keyframes bootpulse{50%{transform:scale(1.5);opacity:.55}}
 .dots::after{content:"";animation:dots 1.2s steps(4) infinite}

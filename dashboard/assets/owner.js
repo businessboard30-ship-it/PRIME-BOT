@@ -3,7 +3,7 @@
    Server data is only ever written with textContent (via h(..., {text}) or string children). */
 (function () {
   "use strict";
-  var H = window.DashOwnerHost, S = H.S, api = H.api, h = H.h, app = H.app, toast = H.toast, icon = H.icon;
+  var H = window.DashOwnerHost, S = H.S, api = H.api, h = H.h, app = H.app, toast = H.toast, icon = H.icon, loadEl = H.loadEl;
 
   // Every page: group (sidebar heading), icon, one-line description. `need` is the server-side section.
   var PAGES = [
@@ -213,7 +213,7 @@
   }
   function rowBtn(label, fn) { return h("button", { class: "btn sm ghost", text: label, onclick: fn }); }
   function loadInto(box, action, params, draw) {
-    box.textContent = ""; box.appendChild(h("p", { class: "muted", text: "Loading" }));
+    box.textContent = ""; box.appendChild(loadEl());
     api(action, params || {}).then(function (j) { box.textContent = ""; draw(j); })
       .catch(function (e) { if (e.message !== "401") { box.textContent = ""; box.appendChild(h("p", { class: "muted", text: e.message })); } });
   }
@@ -412,7 +412,7 @@
   }
 
   function audit() {
-    var box = h("div", { class: "card" }, h("p", { class: "muted", text: "Loading" }));
+    var box = h("div", { class: "card" }, loadEl());
     shell("audit", box);
     api("owner_audit").then(function (j) {
       box.textContent = "";
