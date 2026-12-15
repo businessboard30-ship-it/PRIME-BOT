@@ -14,7 +14,12 @@ DEFAULT = 1541141079913660446
 
 
 def run(c):
-    return asyncio.run(c)
+    # api_server wraps asyncio.run onto a shared loop; these unit tests need a private loop.
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(c)
+    finally:
+        loop.close()
 
 
 def http(exc, status):
