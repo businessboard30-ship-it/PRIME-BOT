@@ -41,7 +41,7 @@ def data(own, monkeypatch):
     async def rev(period, n, now=None): rev.args = (period, n); return {"GHS": [], "USD": []}
     async def expiries(days, limit=40): return []
     for mod, pairs in ((ai, dict(db_ping=ping, guild_counts=counts, clone_heartbeats=beats, server_list=slist,
-                                 server_rows=srows, server_extras=sextra, user_card=ucard, user_xp_all=lambda uid: _empty_xp())),
+                                 server_rows=srows, server_extras=sextra, user_card=ucard, user_xp_all=_empty_xp)),
                        (am, dict(list_pending=pending, list_failures=failures, revenue_series=rev, upcoming_expiries=expiries))):
         for k, v in pairs.items():
             monkeypatch.setattr(mod, k, v)
