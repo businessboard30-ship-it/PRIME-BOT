@@ -37,6 +37,7 @@ Routes (all on /api/dash):
   POST {action: checkout, guild_id, plan} -> {url}: existing /pay redirect bound to this server
   GET  ?action=audit&guild_id[&before][&module] -> change history for a server (newest first)
   GET  ?action=moderation&guild_id=&user_id=&kind=&before= -> cases from moderation_logs (+ that user's warns and count)
+  GET/POST server tools (api/dash_server.py): xp_member|xp_board|level_roles|server_health / xp_change|xp_reset_server|level_role_add|level_role_remove|warn_add|warns_clear|timeout_set (all need Manage Server; warns/timeouts also Timeout Members; audited)
   POST {action: warn_remove, guild_id, user_id, warn_id} -> removes ONE warn (needs Timeout Members like /unwarn; audited; logged as an unwarn case). "Clear all" stays on Discord (/unwarn)
   GET  ?action=analytics&guild_id[&days=7|30|90] -> joins/leaves per day, active members, top XP members and inviters; read-only, no schema change (30 reads/min)
   GET  ?action=giveaways&guild_id=&status=&before= -> giveaways for this server (prize, status, entrant count, winners)
@@ -1559,6 +1560,14 @@ async def _route(method: str, query: dict, headers, body: dict):
     if method == "GET" and action == "raid_review":
         gid = await _authorised_guild(sess, q("guild_id"))
         raise _Reply(200, await _raid_review(gid))
+
+    from api import dash_server as _DS
+    _h = _DS.HANDLERS.get(action)
+    if _h and _h[0] == method:
+        import sys as _sys
+        gid = await _authorised_guild(sess, q("guild_id") if method == "GET" else body.get("guild_id"))
+        _owner_rate(sess, action, _h[1], 60)
+        raise _Reply(200, await _h[2](_sys.modules[__name__], sess, gid, q if method == "GET" else body))
 
     if method == "POST" and action == "warn_remove":
         gid = await _authorised_guild(sess, body.get("guild_id"))
