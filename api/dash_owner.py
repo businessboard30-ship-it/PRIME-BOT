@@ -308,6 +308,26 @@ async def prep_premium_grant(sess, body) -> dict:
     return {"target": f"{gid}/{clone or 'main'}", "detail": {"days": n}, "fn": fn, "fresh": True, "confirm": "GRANT"}
 
 
+async def prep_xp_set(sess, body) -> dict:
+    from modules import admin_inspect as ai, xp_admin as xa
+    uid = _snowflake(str(body.get("user_id") or ""))
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    ok, clone = ai.parse_clone(str(body.get("clone") or ""))
+    mode = body.get("mode")
+    amount = xa.parse_amount(str(body.get("amount") or ""))
+    if uid is None or gid is None or not ok:
+        return {"_error": (422, "Give a full user id and server id (and a clone number, or leave it empty for the main bot).")}
+    if mode not in ("level", "xp"):
+        return {"_error": (422, "Pick level or XP.")}
+    err = xa.validate_amount(mode, amount)
+    if err:
+        return {"_error": (422, err)}
+    async def fn():
+        return await ai.set_member_xp(uid, gid, clone, mode, amount)
+    return {"target": f"{uid}@{gid}/{clone or 'main'}", "detail": {"mode": mode, "amount": amount}, "fn": fn,
+            "fresh": True, "confirm": "SET"}
+
+
 # ───────────────────────── Phase 3: money (database-only actions) ─────────────────────────
 # Approve / reject of manual payments is NOT here: it runs unlock handlers and DMs the buyer through the
 # live bot, so it needs the owner_jobs queue (schema 62) and the real-payment test first.
@@ -450,6 +470,7 @@ WRITES = {
     "owner_blacklist_remove": ("blacklist", 20, prep_blacklist_remove),
     "owner_premium_revoke": ("premium", 10, prep_premium_revoke),
     "owner_premium_grant": ("premium", 10, prep_premium_grant),
+    "owner_xp_set": ("inspect", 10, prep_xp_set),
     "owner_payment_reverse": ("money", 5, prep_payment_reverse),
     "owner_coupon_create": ("money", 10, prep_coupon_create),
     "owner_coupon_toggle": ("money", 20, prep_coupon_toggle),

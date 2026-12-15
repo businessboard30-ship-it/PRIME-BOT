@@ -301,6 +301,23 @@ async def reset_xp(user_id: int, guild_id: int, clone_id: Optional[int]) -> bool
     return not result.endswith(" 0")
 
 
+async def set_member_xp(user_id: int, guild_id: int, clone_id: Optional[int], mode: str, amount: Optional[int]) -> Dict[str, int]:
+    """Owner override: set a person's level or total XP in one server (mode 'level' or 'xp').
+    Level lands on that level's first XP. Returns old/new xp and level. Raises ValueError on bad input."""
+    from database import db
+    from modules import xp_admin as xa
+    if mode not in ("level", "xp"):
+        raise ValueError("Pick level or XP.")
+    err = xa.validate_amount(mode, amount)
+    if err:
+        raise ValueError(err)
+    before = await db.get_xp(guild_id, user_id, clone_id=clone_id)
+    old_xp = int(before["total_xp"]) if before else 0
+    new_xp, new_level = xa.plan_change(old_xp, mode, int(amount))
+    prev = await db.set_xp(guild_id, user_id, new_xp, new_level, clone_id=clone_id)
+    return {"old_xp": prev["total_xp"], "old_level": prev["level"], "new_xp": new_xp, "new_level": new_level}
+
+
 # ── input parsing shared by the modals ───────────────────────────────────
 
 def parse_snowflake(raw: str) -> Optional[int]:

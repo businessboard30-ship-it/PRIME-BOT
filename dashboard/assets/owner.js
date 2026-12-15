@@ -306,7 +306,23 @@
       });
     }
     out.appendChild(h("p", { class: "muted", text: "Look up a user by id." }));
-    shell("users", h("div", null, h("div", { class: "owner-bar" }, id, h("button", { class: "btn sm", text: "Look up", onclick: look })), out));
+    var xg = h("input", { type: "text", placeholder: "Server id", inputmode: "numeric", autocomplete: "off" });
+    var xc = h("input", { type: "text", placeholder: "Blank = main bot", inputmode: "numeric", autocomplete: "off" });
+    var xm = h("select", { "aria-label": "Set what" }, h("option", { value: "level", text: "Level" }), h("option", { value: "xp", text: "Total XP" }));
+    var xa = h("input", { type: "text", placeholder: "e.g. 25", inputmode: "numeric", autocomplete: "off" });
+    var xform = h("div", { class: "card" }, h("h3", { text: "Set level or XP" }),
+      h("p", { class: "muted", text: "Uses the user id above. Setting a level puts them at the start of that level." }),
+      h("div", { class: "form-grid" }, field("Server id", xg), field("Clone number", xc, "Only for clone bots."), field("Set", xm), field("Value", xa)),
+      h("div", { class: "form-actions" }, h("button", { class: "btn primary", text: "Apply", onclick: function () {
+        if (!/^\d{10,20}$/.test(id.value.trim()) || !/^\d{10,20}$/.test(xg.value.trim())) { toast("Need a full user id and server id.", "bad"); return; }
+        if (!/^[\d,]+$/.test(xa.value.trim())) { toast("Enter a whole number.", "bad"); return; }
+        askConfirm({ title: "Set " + (xm.value === "level" ? "level" : "total XP") + " to " + xa.value.trim() + "?", body: "User " + id.value.trim() + " in server " + xg.value.trim() + ".", word: "SET", confirmText: "Apply" }).then(function (c) {
+          if (c === null) return;
+          api("owner_xp_set", {}, { user_id: id.value.trim(), guild_id: xg.value.trim(), clone: xc.value.trim(), mode: xm.value, amount: xa.value.trim(), confirm: c })
+            .then(function (r) { toast("Level " + r.old_level + " to " + r.new_level + ", XP " + r.old_xp + " to " + r.new_xp + ".", "ok"); look(); }).catch(fail);
+        });
+      } })));
+    shell("users", h("div", null, h("div", { class: "owner-bar" }, id, h("button", { class: "btn sm", text: "Look up", onclick: look })), xform, out));
     var pre = takePrefill("users"); if (pre) { id.value = pre; look(); }
   }
 
