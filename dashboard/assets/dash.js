@@ -116,6 +116,17 @@
   }
   menuBtn.addEventListener("click", function () { document.body.classList.toggle("menu"); });
 
+  /* ---------- loading screen: logo with rotating rings ---------- */
+  function bootEl(label) {
+    var c = function (cls, r, w, dash) { return svg("circle", { "class": "br " + cls, cx: 60, cy: 60, r: r, fill: "none", stroke: "currentColor", "stroke-width": w, "stroke-dasharray": dash }); };
+    return h("div", { class: "boot", role: "status" },
+      svg("svg", { "class": "boot-rings", viewBox: "0 0 120 120", "aria-hidden": "true" },
+        svg("polygon", { "class": "bh", points: "115,60 87.5,107.6 32.5,107.6 5,60 32.5,12.4 87.5,12.4", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
+        c("r1", 46, 3, "70 18 30 14 110 20"), c("r2 rev", 35, 2, "20 6 6 6 90 8"), c("r3", 24, 4, "60 30 40 21"),
+        svg("circle", { "class": "bc", cx: 60, cy: 60, r: 6, fill: "currentColor" })),
+      h("span", { class: "boot-txt" }, label, h("span", { class: "dots" })));
+  }
+
   /* ---------- login ---------- */
   function ringsArt() {
     var c = function (cls, r, w, dash, s) { return svg("circle", { "class": cls, cx: 180, cy: 180, r: r, fill: "none", stroke: "currentColor", "stroke-width": w, "stroke-dasharray": dash, style: "--s:" + s }); };
@@ -2316,7 +2327,7 @@
     var clone = m[1] || null;
     if (clone !== S.clone) { S.clone = clone; S.guild = null; S.meta = null; }
     var gid = m[2], modId = m[3];
-    app.textContent = ""; app.appendChild(h("main", { id: "main", class: "center" }, h("div", { class: "boot", role: "status" }, "Loading server", h("span", { class: "dots" }))));
+    app.textContent = ""; app.appendChild(h("main", { id: "main", class: "center" }, bootEl("Loading server")));
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
