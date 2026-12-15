@@ -655,6 +655,56 @@ class ResetXpModal(discord.ui.Modal, title="Reset XP in one server"):
         await interaction.response.edit_message(view=v)
 
 
+class SetXpModal(discord.ui.Modal, title="Set level or XP"):
+    def __init__(self, view: "UserInspectView"):
+        super().__init__(timeout=PANEL_TIMEOUT)
+        self.view = view
+        self.guild = discord.ui.TextInput(label="Server (guild) ID", max_length=25)
+        self.level = discord.ui.TextInput(label="Level (leave empty to set XP)", required=False, max_length=4)
+        self.xp = discord.ui.TextInput(label="Total XP (leave empty to set level)", required=False, max_length=12)
+        self.clone = discord.ui.TextInput(label="Clone ID (leave empty for the main bot)", required=False,
+                                          max_length=10)
+        for it in (self.guild, self.level, self.xp, self.clone):
+            self.add_item(it)
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if INSPECT not in allowed_sections(interaction.user.id):
+            await _denied(interaction)
+            return
+        from modules import xp_admin as xa
+        guild_id = ai.parse_snowflake(self.guild.value)
+        ok, clone_id = ai.parse_clone(self.clone.value)
+        lv, xp = xa.parse_amount(self.level.value), xa.parse_amount(self.xp.value)
+        if guild_id is None:
+            await interaction.response.send_message("That doesn't look like a server ID.", ephemeral=True)
+            return
+        if not ok:
+            await interaction.response.send_message("Clone ID must be a number, or empty for the main bot.",
+                                                    ephemeral=True)
+            return
+        if (lv is None) == (xp is None):
+            await interaction.response.send_message("Fill in exactly one: Level OR Total XP.", ephemeral=True)
+            return
+        mode, amount = ("level", lv) if lv is not None else ("xp", xp)
+        try:
+            r = await ai.set_member_xp(self.view.user_id, guild_id, clone_id, mode, amount)
+        except ValueError as e:
+            await interaction.response.send_message(str(e), ephemeral=True)
+            return
+        except Exception:
+            logger.exception("[admin-panel] couldn't set xp")
+            await interaction.response.send_message("Couldn't change that (database problem). Nothing was changed.",
+                                                    ephemeral=True)
+            return
+        audit(interaction, "user.set_xp", user=self.view.user_id, guild=guild_id, clone=clone_id,
+              mode=mode, amount=amount)
+        v = self.view
+        v.notice = (f"✅ `{guild_id}`: level {r['old_level']} → **{r['new_level']}**, "
+                    f"XP {r['old_xp']:,} → **{r['new_xp']:,}**.")
+        await v.load()
+        await interaction.response.edit_message(view=v)
+
+
 class UserInspectView(PanelView):
     title = "🧑 User inspector"
 
@@ -736,6 +786,7 @@ class UserInspectView(PanelView):
             _btn("Unblock" if blocked else "Block", S if blocked else D, self._block, "🚫",
                  disabled=is_owner and not blocked),
             _btn("Give / take coins", S, self._coins, "🪙"),
+            _btn("Set level / XP", S, self._setxp, "🎚️"),
             _btn("Confirm XP reset" if self.pending_reset else "Reset XP", D, self._reset, "♻️"),
         ]
         if self.pending_reset:
@@ -777,6 +828,9 @@ class UserInspectView(PanelView):
 
     async def _coins(self, i: discord.Interaction):
         await i.response.send_modal(CoinsModal(self))
+
+    async def _setxp(self, i: discord.Interaction):
+        await i.response.send_modal(SetXpModal(self))
 
     async def _reset(self, i: discord.Interaction):
         if not self.pending_reset:
