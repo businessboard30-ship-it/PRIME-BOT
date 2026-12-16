@@ -170,6 +170,33 @@ async def clone_timeline(q) -> dict:
     return {"events": await au.timeline(200), "kinds": au.LABELS}
 
 
+async def main_bot_status(q) -> dict:
+    from modules import main_bot_guard as mb
+    return await mb.status()
+
+
+async def prep_main_bot_authorize(sess, body) -> dict:
+    """Separate, short-lived main-bot authorization. Needs fresh sign-in, the typed phrase AND a second acknowledgement.
+    It unlocks nothing in the ordinary clone controls; it only records the authorization."""
+    if str(body.get("acknowledge") or "").strip() != "THE MAIN BOT IS LIVE":
+        return {"_error": (422, "Type THE MAIN BOT IS LIVE in the second box to acknowledge the risk.")}
+
+    async def fn():
+        from modules import main_bot_guard as mb
+        r = await mb.authorize(_actor(sess))
+        return {"expires_at": r["expires_at"], "message": f"Main-bot operations authorized for {mb.MAIN_AUTH_MINUTES} minutes. "
+                "Ordinary clone controls still refuse the main bot."}
+    return {"target": "main_bot:authorize", "fn": fn, "fresh": True, "confirm": "MAIN BOT"}
+
+
+async def prep_main_bot_revoke(sess, body) -> dict:
+    async def fn():
+        from modules import main_bot_guard as mb
+        await mb.revoke(_actor(sess))
+        return {"message": "Main-bot authorization removed."}
+    return {"target": "main_bot:revoke", "fn": fn}
+
+
 async def prep_clone_replacement(sess, body) -> dict:
     """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
     raw = str(body.get("clone") or "").strip()
@@ -178,8 +205,10 @@ async def prep_clone_replacement(sess, body) -> dict:
         return {"_error": (422, "Give a clone number.")}
 
     async def fn():
-        from modules import admin_clones as acl, clone_takeover as tk
+        from modules import admin_clones as acl, clone_takeover as tk, main_bot_guard as mb
         if cid is not None:
+            if mb.is_main(cid):
+                _refuse(409, mb.MAIN_MSG)
             row = await acl._db().get_discord_clone(cid)
             if not row:
                 _refuse(404, "No clone with that id.")
@@ -303,6 +332,8 @@ WRITES = {
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
     "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
+    "owner_main_bot_authorize": ("servers", 3, prep_main_bot_authorize),
+    "owner_main_bot_revoke": ("servers", 10, prep_main_bot_revoke),
     "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
     "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
     "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),
@@ -316,4 +347,5 @@ ROUTES = {
     "owner_clone_overview": ("servers", clone_overview),
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
     "owner_clone_timeline": ("servers", clone_timeline),
+    "owner_main_bot_status": ("servers", main_bot_status),
 }

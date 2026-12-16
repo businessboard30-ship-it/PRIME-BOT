@@ -40,6 +40,9 @@ async def get_selection() -> Optional[Dict[str, Any]]:
 
 async def set_selection(clone_id: Optional[int], by_user: int) -> None:
     """Store (or with None, clear) the proposal. Writes this one table and nothing else."""
+    from modules import main_bot_guard as mb
+    if clone_id is not None and mb.is_main(clone_id):
+        raise ValueError(mb.MAIN_MSG)
     pool = await _pool()
     async with pool.acquire() as conn:
         await _ensure(conn)

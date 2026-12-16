@@ -58,3 +58,11 @@ Activity timeline on the Clones page (`owner_clone_timeline`, `modules/clone_aud
 approvals reset/revoked, pause/resume, transfer started/finished/refused/error, departure ready/refused; filter by event, clone or server. Access is the owner
 dashboard section only (same gate as the rest of Clone Management). Not recorded, so not shown: a bot actually leaving a server, cancelled operations,
 retries as such (a re-run appears as a new "Transfer started"). Next: phase 9 main-bot protection, departure executor, gate legacy auto_migrate_on_join.
+
+## Takeover control center, phase 9 (main-bot protection)
+`modules/main_bot_guard.py` is the single rule: the main bot (clone_id None / not a positive number) is refused as replacement, transfer source,
+departing bot and redirect target (`set_selection`, the replacement endpoint, `source_refusal`, `departure_gate`; redirect was already off for it).
+A separate main-bot authorization exists (`owner_main_bot_authorize`: fresh sign-in + typed MAIN BOT + second acknowledgement THE MAIN BOT IS LIVE;
+expires after 15 minutes; revocable; logged in the timeline). It is only a record: no clone-retirement code reads it, so it does not unlock the ordinary
+controls. Not built: any actual main-bot operation, and a dashboard button for the authorization (endpoints only). Next: phase 10 test sweep, departure
+executor, gate legacy auto_migrate_on_join.
