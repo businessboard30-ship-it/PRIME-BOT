@@ -126,10 +126,17 @@ async def backup_guild(conn, tables: Dict[str, int], guild_id: int, old: int, ne
             continue
         res = await conn.execute(
             f'INSERT INTO clone_transfer_backup (run_key, guild_id, table_name, from_clone, to_clone, row_data) '
-            f'SELECT $1, $2, $3, $4, $5, to_jsonb(x) FROM "{t}" x WHERE guild_id = $2 AND clone_id = $4',
+            f'SELECT $1, $2::bigint, $3, $4::integer, $5, to_jsonb(x) FROM "{t}" x WHERE guild_id = $2::bigint AND clone_id = $4::integer',
             run_key, guild_id, t, old, new)
         done[t] = int((res or "INSERT 0 0").split()[-1])
     return done
+
+
+async def generated_columns(conn, table: str) -> List[str]:
+    """Computed columns (e.g. clone_key from clone_id) change with the move, so row matching must ignore them."""
+    return [r["column_name"] for r in await conn.fetch(
+        "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 "
+        "AND is_generated = 'ALWAYS'", table)]
 
 
 # ───────────────────────── database side ─────────────────────────
@@ -324,10 +331,11 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
                     continue
                 try:
                     async with conn.transaction():
+                        skip = await generated_columns(conn, t)
                         res = await conn.execute(
                             f'UPDATE "{t}" x SET clone_id = $2 WHERE x.ctid IN (SELECT y.ctid FROM "{t}" y JOIN clone_transfer_backup bk '
-                            f'ON bk.run_key = $1 AND bk.table_name = $3 AND to_jsonb(y) = (bk.row_data || jsonb_build_object(\'clone_id\', bk.to_clone)))',
-                            run_key, old, t)
+                            f'ON bk.run_key = $1 AND bk.table_name = $3 AND to_jsonb(y) - $4::text[] = (bk.row_data - $4::text[]) || jsonb_build_object(\'clone_id\', bk.to_clone))',
+                            run_key, old, t, skip)
                     restored[t] = int((res or "UPDATE 0").split()[-1])
                 except Exception:
                     logger.exception("[takeover] rollback of %s failed for guild %s", t, guild_id)

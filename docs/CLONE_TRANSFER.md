@@ -108,5 +108,7 @@ All four are owner-dashboard only, need a fresh sign-in and a typed word (except
 - Live progress while a transfer is running (progress is shown after each run).
 - Recovering rows that changed after migration (rollback leaves them on the replacement).
 - Main-bot migration (not supported).
-- Full production-schema migration test: `database._create_tables` currently fails on an empty database because some statements run before the
-  tables they depend on exist.
+
+## Full-schema test
+`tests/integration/test_clone_full_schema_postgres.py` builds the real schema on an empty Postgres and runs backup, transfer and the rollback row
+match over every movable table it can seed with generic values (at least 90%). Tables needing special values or parent rows are printed as not seeded.
