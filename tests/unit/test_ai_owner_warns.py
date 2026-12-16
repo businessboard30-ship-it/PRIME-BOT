@@ -80,6 +80,6 @@ def test_adapter_deletes_across_every_server(monkeypatch):
 def test_chat_wiring_runs_before_the_ai_and_never_for_other_bots():
     from pathlib import Path
     src = Path("discord_bot/cogs/ai_tools.py").read_text(encoding="utf-8")
-    i = src.index("owner_warns = None if (peer_turn or getattr(message.author, "bot", False))")
+    i = src.index('owner_warns = None if (peer_turn or getattr(message.author, "bot", False))')
     assert i < src.index("pref = None if (peer_turn or private)")
     assert "check_reply_limit(user_id, guild_id, premium, plus)" in src[i:]
