@@ -4,8 +4,6 @@ aiohttp>=3.8.0
 httpx>=0.24.0
 asyncpg>=0.29.0
 pytest-asyncio>=0.23.0
-# Test-only PostgreSQL parser used to validate SQL in unit tests.
-pglast>=8.0
 python-dotenv>=0.19.0
 requests>=2.28.0
 yfinance>=0.2.32

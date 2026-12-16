@@ -520,6 +520,11 @@ class AnimeBotDiscord(commands.Bot):
         # discord_bot/cogs/_perm_guard.py — same self.tree.X = ... pattern
         # as on_error above, runs before every command in every guild.
         self.tree.interaction_check = global_interaction_check
+        try:                                       # takeover phase 4: off unless the dashboard approvals are on
+            from modules import clone_redirect
+            clone_redirect.install(self)
+        except Exception:
+            logger.exception("Clone redirect could not start")
 
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError):
         # This bot has no legacy prefix commands at all — everything is a

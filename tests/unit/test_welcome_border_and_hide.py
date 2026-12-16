@@ -19,13 +19,6 @@ def _bg():
     return out.getvalue()
 
 
-@pytest.fixture(autouse=True)
-def _theme_art(monkeypatch, tmp_path):
-    background = tmp_path / "theme.png"
-    Image.new("RGBA", (1536, 1024), (30, 60, 90, 255)).save(background)
-    monkeypatch.setattr(wc, "resolve_art", lambda _path, _folder: str(background))
-
-
 def _render(opts=None, custom=False, theme="wolf"):
     data, fmt = wc.render_welcome_card(
         _avatar(), "Tester", "Member #5", guild_name="My Server", use_template=True, theme=theme,
