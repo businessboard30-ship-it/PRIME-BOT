@@ -66,11 +66,11 @@ def test_music_command_lives_outside_the_banned_music_cog_and_ai_can_run_it():
 def test_featured_track_is_first_everywhere_and_highlighted():
     data = json.loads((ROOT / "website/music/tracks.json").read_text(encoding="utf-8"))
     first = data["tracks"][0]
-    assert first["id"] == "heaven-pull-up" and first["featured"] is True and first["soundcloud_id"] == "2454912132"
-    assert first["soundcloud_page"] == "https://soundcloud.com/jay-brown-986992244/heaven-pull-up" and not first.get("download")
+    assert first["id"] == "no-reply" and first["featured"] is True and first["soundcloud_id"] == "2456523399"
+    assert first["soundcloud_page"] == "https://soundcloud.com/jay-brown-986992244/no-reply" and not first.get("download")
     out = sm.clean_tracks({"tracks": [{"id": "a", "title": "A", "url": "https://x.test/a.mp3"}, {"id": "f", "title": "F", "url": "https://x.test/f.mp3", "featured": True}, {"id": "g", "title": "G", "url": "https://x.test/g.mp3", "featured": "yes"}]})
     assert [t["id"] for t in out] == ["f", "a", "g"] and [t["featured"] for t in out] == [True, False, False]
-    assert sm.clean_tracks(data)[0]["id"] == "heaven-pull-up"            # the bot's /music and the dashboard get it first too
+    assert sm.clean_tracks(data)[0]["id"] == "no-reply"                  # the newest featured track is first for /music and the dashboard
     js = (ROOT / "website/assets/music.js").read_text(encoding="utf-8")
     assert 'track-badge' in js and "featured" in js
     assert "New banger" in (ROOT / "dashboard/assets/dash.js").read_text(encoding="utf-8")
