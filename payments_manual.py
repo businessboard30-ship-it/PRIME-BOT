@@ -431,6 +431,12 @@ async def _unlock_custom_role(reference: str, buyer_id: int, guild_id: Optional[
     await db.grant_custom_role_entitlement(guild_id, buyer_id, clone_id=clone_id)
 
 
+async def _unlock_keep_clone(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
+    """One server pays to keep using a clone that has moved (modules/clone_redirect.py)."""
+    from modules import clone_redirect
+    await clone_redirect.mark_paid(guild_id, clone_id)
+
+
 async def _unlock_music_pro(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
     """Replaces the old manual /activate-pro command (discord_bot/cogs/
     music.py) as the thing that actually flips db.discord_pro_guilds — the
@@ -648,6 +654,7 @@ UNLOCK_HANDLERS = {
     "discord_clone": _unlock_discord_clone,
     "discord_clone_monetization": _unlock_discord_clone_monetization,
     "custom_role": _unlock_custom_role,
+    "keep_clone": _unlock_keep_clone,
     "music_pro": _unlock_music_pro,
     "premium": _unlock_premium,
     "premium_yearly": _unlock_premium_yearly,

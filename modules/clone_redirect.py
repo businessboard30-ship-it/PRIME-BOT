@@ -70,13 +70,90 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
         row = await db.get_discord_clone(st["selected"])
         app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
     _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
+    if _state["commands"] or _state["interactions"]:
+        await load_paid(my_clone_id)
     _at = time.monotonic()
     return _state
 
 
-def current(kind: str) -> Optional[str]:
+# Servers that added a moved clone AFTER the move: they choose between the new bot and paying to keep this one.
+# Servers that were already using it are never listed here and keep the plain redirect message.
+_paid: set = set()
+_paying: Dict[tuple, float] = {}
+PAY_PREFIX = "keepclone:"
+PAY_WINDOW_SECONDS = 900
+
+
+async def _table(conn) -> None:
+    await conn.execute("CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                       "paid BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (guild_id, clone_id))")
+
+
+async def load_paid(my_clone_id: int) -> None:
+    global _paid
+    async with (await tk._pool()).acquire() as conn:
+        await _table(conn)
+        _paid = {r["guild_id"] for r in await conn.fetch(
+            "SELECT guild_id FROM clone_moved_guilds WHERE clone_id = $1 AND paid", my_clone_id)}
+
+
+async def mark_paid(guild_id: int, clone_id: int) -> None:
+    async with (await tk._pool()).acquire() as conn:
+        await _table(conn)
+        await conn.execute("INSERT INTO clone_moved_guilds (guild_id, clone_id, paid) VALUES ($1, $2, TRUE) "
+                           "ON CONFLICT (guild_id, clone_id) DO UPDATE SET paid = TRUE", guild_id, clone_id)
+    _paid.add(guild_id)
+
+
+def choice_view(guild_id: int):
+    import discord
+    import config
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Add the new bot (free)", url=_state["invite"]))
+    view.add_item(discord.ui.Button(label=f"Keep using this bot (${config.KEEP_CLONE_FEE_USD:g})",
+                                    style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
+    return view
+
+
+async def on_join(bot, guild) -> bool:
+    """True if this clone has moved and the join card replaced the normal welcome."""
+    my_id = getattr(bot, "clone_id", None)
+    if my_id is None:
+        return False
+    await refresh(my_id)
+    if not (_state["commands"] or _state["interactions"]) or guild.id in _paid:
+        return False
+    text = ("**This bot has moved.**\nAdd the new bot for free, or pay once to keep using this one in this server.")
+    targets = [guild.system_channel] + list(guild.text_channels)
+    for channel in targets:
+        if channel and channel.permissions_for(guild.me).send_messages:
+            await channel.send(text, view=choice_view(guild.id))
+            break
+    return True
+
+
+async def pay(interaction) -> None:
+    import config
+    from payments_manual import start_dual_mode_payment
+    guild_id = interaction.guild.id
+    _paying[(interaction.user.id, guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    price = config.KEEP_CLONE_FEE_USD
+    await start_dual_mode_payment(
+        interaction, payment_type="keep_clone", price_usd=price, product_title="Keep this bot",
+        product_description="Keep using this bot in this server.", amount_display_manual=f"${price:g}",
+        guild_id=guild_id)
+
+
+def is_paying(user_id: int, guild_id) -> bool:
+    return _paying.get((user_id, guild_id), 0) > time.monotonic()
+
+
+def current(kind: str, guild_id: Optional[int] = None) -> Optional[str]:
     """Sync and cheap. Returns the redirect message for "commands" or "interactions", or None."""
     if time.monotonic() - _at > STALE_SECONDS:
+        return None
+    if guild_id in _paid:
         return None
     return message(_state["invite"]) if _state.get(kind) and _state.get("invite") else None
 
@@ -112,7 +189,13 @@ def install(bot) -> None:
         def make(orig):
             def wrapped(*args, **kwargs):
                 interaction = args[-1]
-                text = current("interactions")
+                custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
+                if custom_id.startswith(PAY_PREFIX):
+                    asyncio.get_running_loop().create_task(pay(interaction))
+                    return
+                gid = getattr(interaction, "guild_id", None)
+                paying = gid is not None and is_paying(interaction.user.id, gid)
+                text = None if paying else current("interactions", gid)
                 if text:
                     asyncio.get_running_loop().create_task(_reply(interaction, text))
                     return

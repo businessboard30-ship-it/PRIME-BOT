@@ -504,6 +504,8 @@ PREMIUM_PLUS_SCAM_OPENAI_DAILY = 10          # backup-scan checks per server per
 # rationale in that cog's module docstring for why this price sits between
 # ULTRA_PACK_FEE_USD and WELCOME_CARD_PACK_FEE_USD.
 CUSTOM_ROLE_FEE_USD = 2.99
+# One-time price for a server to keep using a clone that has moved to a new bot.
+KEEP_CLONE_FEE_USD = 2.99
 
 # Per-user paid XP boost (discord_bot/cogs/leveling.py's "⚡ Boost XP"
 # button — see leveling-boost-build-prompt.md §2): 2x XP for 7 days, flat

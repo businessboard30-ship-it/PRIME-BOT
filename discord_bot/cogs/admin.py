@@ -365,6 +365,7 @@ class AdminCog(commands.Cog):
         "welcome_card_pack": "Welcome card pack",
         "ultra_welcome_pack": "Ultra welcome pack",
         "custom_role": "Custom role",
+        "keep_clone": "Keep moved clone",
         "music_pro": "Music Pro activations",
         "xp_boost": "XP boosts",
         "level_pass": "Level Passes",
