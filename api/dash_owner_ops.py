@@ -155,6 +155,32 @@ async def prep_clone_stop(sess, body) -> dict:
     return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "STOP"}
 
 
+async def clone_overview(q) -> dict:
+    from modules import clone_takeover as tk
+    return await tk.overview(CLONE_LIMIT)
+
+
+async def prep_clone_replacement(sess, body) -> dict:
+    """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
+    raw = str(body.get("clone") or "").strip()
+    cid = _int(raw) if raw else None
+    if raw and cid is None:
+        return {"_error": (422, "Give a clone number.")}
+
+    async def fn():
+        from modules import admin_clones as acl, clone_takeover as tk
+        if cid is not None:
+            row = await acl._db().get_discord_clone(cid)
+            if not row:
+                _refuse(404, "No clone with that id.")
+            if row.get("status") != "active":
+                _refuse(409, "Only an active clone can be the replacement.")
+        await tk.set_selection(cid, _actor(sess))
+        return {"clone_id": cid, "message": "Selection cleared." if cid is None else
+                f"Clone #{cid} is now the proposed replacement. Nothing has been executed."}
+    return {"target": f"clone:{cid}" if cid else "clone:none", "fn": fn}
+
+
 # ───────────────────────── named database cleanup ─────────────────────────
 
 async def prep_db_cleanup_stale(sess, body) -> dict:
@@ -172,6 +198,7 @@ WRITES = {
     "owner_clone_register": ("servers", 3, prep_clone_register),
     "owner_clone_relink": ("servers", 3, prep_clone_relink),
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
+    "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }
 
@@ -179,4 +206,5 @@ ROUTES = {
     "owner_helpers": ("access", helpers),
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
+    "owner_clone_overview": ("servers", clone_overview),
 }
