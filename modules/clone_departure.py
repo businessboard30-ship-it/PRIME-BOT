@@ -94,7 +94,14 @@ async def run_once(bot) -> Dict[str, int]:
             c = await sv._replacement_context(conn, int(r["guild_id"]), st["selected"])
             ctxs.append({"replacement_state": c["state"], "installed": c["installed"], "db_ok": c["db_ok"],
                          "approvals": st["approvals"], "selected": st["selected"], "paused": st["paused"]})
+    # A server that paid to keep this clone is never left.
+    from modules import clone_redirect
+    async with pool.acquire() as conn:
+        await clone_redirect._table(conn)
+        kept = {r["guild_id"] for r in await conn.fetch("SELECT guild_id FROM clone_moved_guilds WHERE clone_id = $1 AND paid", my)}
     for r, ctx in zip(rows, ctxs):
+        if r["guild_id"] in kept:
+            continue
         out[await act(bot, r, ctx)] += 1
     return out
 

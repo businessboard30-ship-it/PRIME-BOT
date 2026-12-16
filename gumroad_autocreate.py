@@ -57,6 +57,11 @@ def _plan_price(product):
 # kind "membership" = recurring; Gumroad's API cannot create those, so the bot adopts one by name or DMs the owner
 # the exact name/price/period to create by hand (once).
 PRODUCTS = {
+    "keep_clone": {
+        "name": "Server Keep Pass", "legacy": [], "kind": "one_time",
+        "price": lambda: float(config.KEEP_CLONE_FEE_USD),
+        "description": "Keep the previous app in one server after a move. One-time payment.",
+    },
     "premium_yearly": {
         "name": "Bot Premium Yearly", "legacy": ["Server Premium - Yearly", "PRIME-BOT Premium - Yearly", "PRIME BOT PREMIUM YEARLY", "PRIME-BOT PREMIUM YEARLY"], "kind": "one_time",
         "price": lambda: float(config.PREMIUM_YEARLY_FEE_USD),

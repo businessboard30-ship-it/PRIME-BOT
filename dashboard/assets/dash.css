@@ -551,3 +551,6 @@ body.paying{overflow:hidden}
 .clone-registry-form{flex-wrap:wrap;gap:12px;margin-top:18px}.clone-registry-form input{flex:1 1 220px}
 .clone-registry-row{padding:18px 20px}
 @media(max-width:480px){.clone-card,.clone-section,.clone-transfer-card{padding:16px}.clone-card-stats{gap:8px}.clone-card-stats>div{padding:10px}.clone-registry-form input{flex:none}}
+.clone-safety-note svg{width:20px;height:20px;flex:0 0 20px}
+.clone-safety-note p{flex:1;min-width:0}
+.owner-page .card .clone-identity h3,.owner-page .card .clone-section-head h3{border-top:0;padding-top:0;margin-top:4px}

@@ -836,6 +836,13 @@ class AnimeBotDiscord(commands.Bot):
         await db.upsert_discord_guild(guild.id, guild.name, guild.member_count, self.clone_id, invite_url,
                                        owner_id=guild.owner_id)
         await self._alert_owners_of_join(guild)
+        # A moved clone added to a new server shows "new bot or pay" instead of the normal welcome.
+        from modules import clone_redirect
+        try:
+            if await clone_redirect.on_join(self, guild):
+                return
+        except Exception:
+            logger.exception(f"[join] moved-clone card failed for guild {guild.id}")
         # Auto-listing offer + registry-invite consent used to fire as
         # their own separate owner DM(s) here (first as two separate
         # messages, then combined into one via offer_combined_join_dm) —
