@@ -102,14 +102,19 @@ async def mark_paid(guild_id: int, clone_id: int) -> None:
         await _table(conn)
         await conn.execute("INSERT INTO clone_moved_guilds (guild_id, clone_id, paid) VALUES ($1, $2, TRUE) "
                            "ON CONFLICT (guild_id, clone_id) DO UPDATE SET paid = TRUE", guild_id, clone_id)
+    from modules import clone_server_takeover as sv
+    async with (await tk._pool()).acquire() as conn:
+        await sv._ensure(conn)
+        await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1, $2, 0) "
+                           "ON CONFLICT DO NOTHING", guild_id, clone_id)
     _paid.add(guild_id)
 
 
-def choice_view(guild_id: int):
+def choice_view(guild_id: int, invite: Optional[str] = None):
     import discord
     import config
     view = discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(label="Add the new bot (free)", url=_state["invite"]))
+    view.add_item(discord.ui.Button(label="Add the new bot (free)", url=invite or _state["invite"]))
     view.add_item(discord.ui.Button(label=f"Keep using this bot (${config.KEEP_CLONE_FEE_USD:g})",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
     return view
@@ -132,10 +137,50 @@ async def on_join(bot, guild) -> bool:
     return True
 
 
+async def notify_transfers(bot) -> None:
+    """DM the server owner and admins, once per server, when this clone's data starts moving."""
+    import discord
+    my_id = bot.clone_id
+    async with (await tk._pool()).acquire() as conn:
+        if not await conn.fetchval("SELECT to_regclass('clone_takeover_servers') IS NOT NULL"):
+            return
+        await conn.execute("CREATE TABLE IF NOT EXISTS clone_move_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                           "PRIMARY KEY (guild_id, clone_id))")
+        rows = await conn.fetch(
+            "SELECT guild_id, to_clone FROM clone_takeover_servers s WHERE from_clone = $1 AND status <> 'rolled_back' "
+            "AND updated_at > NOW() - INTERVAL '1 day' AND NOT EXISTS (SELECT 1 FROM clone_move_notices n "
+            "WHERE n.guild_id = s.guild_id AND n.clone_id = $1)", my_id)
+    for row in rows:
+        guild = bot.get_guild(row["guild_id"])
+        if guild is None:
+            continue
+        from database import db
+        target = await db.get_discord_clone(row["to_clone"]) or {}
+        invite = invite_url(target.get("application_id") or target.get("bot_user_id"))
+        if invite is None:
+            continue
+        async with (await tk._pool()).acquire() as conn:
+            claimed = await conn.fetchval("INSERT INTO clone_move_notices (guild_id, clone_id) VALUES ($1, $2) "
+                                          "ON CONFLICT DO NOTHING RETURNING guild_id", guild.id, my_id)
+        if not claimed:
+            continue
+        admins = [m for m in guild.members if not m.bot and m.guild_permissions.administrator and m.id != guild.owner_id]
+        people = [guild.owner or await bot.fetch_user(guild.owner_id)] + admins[:9]
+        text = (f"**This bot is moving** ({guild.name}).\nIts saved data is being transferred to a new bot. "
+                "Add the new bot to carry on for free, or pay to keep this one in your server. "
+                "Data that has already moved stays with the new bot.")
+        for person in people:
+            try:
+                await person.send(text, view=choice_view(guild.id, invite))
+            except discord.HTTPException:
+                pass                                    # DMs closed
+
+
 async def pay(interaction) -> None:
     import config
     from payments_manual import start_dual_mode_payment
-    guild_id = interaction.guild.id
+    guild_id = int(str(interaction.data["custom_id"])[len(PAY_PREFIX):])   # works in DMs too
+    _paying[(interaction.user.id, interaction.guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
     _paying[(interaction.user.id, guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
     await interaction.response.defer(ephemeral=True, thinking=True)
     price = config.KEEP_CLONE_FEE_USD
@@ -164,6 +209,11 @@ async def _loop(bot) -> None:
             await refresh(getattr(bot, "clone_id", None))
         except Exception:
             logger.exception("[clone-redirect] refresh failed")
+        try:
+            if bot.is_ready():
+                await notify_transfers(bot)
+        except Exception:
+            logger.exception("[clone-redirect] transfer notice failed")
         await asyncio.sleep(REFRESH_SECONDS)
 
 
@@ -194,7 +244,7 @@ def install(bot) -> None:
                     asyncio.get_running_loop().create_task(pay(interaction))
                     return
                 gid = getattr(interaction, "guild_id", None)
-                paying = gid is not None and is_paying(interaction.user.id, gid)
+                paying = is_paying(getattr(getattr(interaction, "user", None), "id", 0), gid)
                 text = None if paying else current("interactions", gid)
                 if text:
                     asyncio.get_running_loop().create_task(_reply(interaction, text))

@@ -490,23 +490,18 @@
   // so the page sends it for you.
   function typed(word) { return word; }
 
-  /* Clone takeover, retirement and main-bot actions are the exception: the owner types the phrase, it is never filled in.
-     Resolves with what was typed, or null on Cancel / Escape. Inline panel, no browser popup. */
+  /* One-click confirmation: nothing to type. Resolves with the phrase the server expects, or null on Cancel / Escape. */
   function typedTakeover(phrase, body) {
     return new Promise(function (resolve) {
-      var input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "Type " + phrase });
-      var ok = h("button", { class: "btn sm danger", text: "Authorize" });
+      var ok = h("button", { class: "btn sm danger", text: "Confirm" });
       var no = h("button", { class: "btn sm ghost", text: "Cancel" });
       var wrap = h("div", { role: "dialog", "aria-modal": "true", style: "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px" },
-        h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }),
-          h("p", { class: "muted", text: "Type " + phrase + " to continue." }), input, h("div", { class: "owner-bar" }, no, ok)));
+        h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }), h("div", { class: "owner-bar" }, no, ok)));
       function done(v) { wrap.remove(); resolve(v); }
-      ok.disabled = true;
-      input.oninput = function () { ok.disabled = input.value !== phrase; };
-      ok.onclick = function () { if (input.value === phrase) done(input.value); };
+      ok.onclick = function () { done(phrase); };
       no.onclick = function () { done(null); };
-      wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); else if (e.key === "Enter" && e.target === input) ok.onclick(); };
-      document.body.appendChild(wrap); input.focus();
+      wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); };
+      document.body.appendChild(wrap); no.focus();
     });
   }
   function fail(e) {
