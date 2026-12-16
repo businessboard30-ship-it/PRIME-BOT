@@ -1194,7 +1194,7 @@
     });
   }
 
-    function cloneOverview(box) {
+    function cloneOverview(box, registry) {
     var na = "Unavailable";
     box.classList.add("clone-center");
     var q = h("input", { type: "search", placeholder: "Search by bot name, clone number or ID", "aria-label": "Search clones" });
@@ -1203,7 +1203,8 @@
     var sort = pick("Sort clones", [["clone_id","Clone number"],["servers","Most servers"],["members","Most members"],["last_heartbeat","Latest heartbeat"]]);
     var list = h("div", { class: "clone-grid" }), top = h("div", { class: "clone-overview-content" }), data = null;
     var tools = h("div", { class: "clone-toolbar" }, h("div", { class: "clone-search" }, icon("search"), q), filt, sort);
-    box.appendChild(tools); box.appendChild(top); box.appendChild(list);
+    var tab = "clones";
+    box.appendChild(top);
     function choose(id) {
       api("owner_clone_replacement_set", {}, { clone: id }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
     }
@@ -1277,11 +1278,26 @@
         if (j.selection) top.appendChild(h("div", { class: "clone-selected-banner" },
           h("div", null, h("span", { class: "clone-eyebrow", text: "CURRENT PROPOSAL" }), h("strong", { text: "Clone #" + j.selection.clone_id + " is the proposed replacement." })),
           h("button", { class: "btn sm ghost", text: "Clear proposal", onclick: function () { choose(""); } })));
-        approvalsPanel(top, j.takeover, load);
-        transferMonitor(top);
-        backupsPanel(top);
-        timelinePanel(top);
-        mainBotPanel(top);
+        var bar = h("div", { class: "clone-tabs", role: "group", "aria-label": "Clone management sections" }), panes = {}, buttons = {};
+        function show(id) {
+          tab = id;
+          Object.keys(panes).forEach(function (k) { panes[k].hidden = k !== id; buttons[k].setAttribute("aria-pressed", String(k === id)); });
+        }
+        top.appendChild(bar);
+        [["clones","Clones"],["transfers","Transfers"],["approvals","Approvals"],["register","Add or relink"],["history","History"]].forEach(function (x) {
+          buttons[x[0]] = h("button", { type: "button", class: "clone-tab", text: x[1], onclick: function () { show(x[0]); } });
+          panes[x[0]] = h("div", { class: "clone-pane" });
+          bar.appendChild(buttons[x[0]]); top.appendChild(panes[x[0]]);
+        });
+        panes.clones.appendChild(tools); panes.clones.appendChild(list);
+        var moves = h("div"); panes.transfers.appendChild(moves);
+        transferMonitor(moves);
+        backupsPanel(panes.transfers);
+        approvalsPanel(panes.approvals, j.takeover, load);
+        mainBotPanel(panes.approvals);
+        panes.register.appendChild(registry);
+        timelinePanel(panes.history);
+        show(tab);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Legacy Discord approvals exist: " +
           j.approved_transfers.map(function (a) { return "clone #" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Review and revoke these using /admin clonedata status." }));
@@ -1294,7 +1310,7 @@
 
     function clonesPage() {
     var out = h("div", { class: "card clone-registry" }); shell("clones", out);
-    var over = h("div", { class: "card clone-management-panel" }); out.parentNode.insertBefore(over, out); cloneOverview(over);
+    var over = h("div", { class: "card clone-management-panel" }); out.parentNode.insertBefore(over, out); cloneOverview(over, out);
     function tokenInput(label) { return h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: label, "aria-label": label }); }
     function done(r, what) { toast(what + " " + (r.bot_username || "") + ". " + r.note, "ok"); }
     function draw() {
