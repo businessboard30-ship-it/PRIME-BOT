@@ -141,7 +141,10 @@ async def server(q) -> dict:
 async def user(q) -> dict:
     raw = (q("user_id") or "").strip()
     from modules import admin_inspect as ai
-    if raw and not raw.isdigit():                      # a username: return matches to pick from
+    if raw and not raw.isdigit():
+        # A negative integer is a malformed snowflake, not a username search.
+        if raw.startswith("-") and raw[1:].isdigit():
+            return {"_error": (422, "That doesn't look like a user id or a username.")}
         return {"matches": await ai.find_users(raw)}
     uid = _snowflake(raw)
     if uid is None:

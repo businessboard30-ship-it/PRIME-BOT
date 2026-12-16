@@ -130,9 +130,16 @@ def test_http_session_is_replaced_when_the_loop_changes():
     async def grab():
         return dash._http()
 
-    s1 = asyncio.run(grab())
-    s2 = asyncio.run(grab())                        # a different loop: must not reuse s1
-    assert s1 is not s2
+    loop1, loop2 = asyncio.new_event_loop(), asyncio.new_event_loop()
+    try:
+        s1 = loop1.run_until_complete(grab())
+        s2 = loop2.run_until_complete(grab())    # a different loop: must not reuse s1
+        assert s1 is not s2
+    finally:
+        loop1.run_until_complete(s1.close())
+        loop2.run_until_complete(s2.close())
+        loop1.close()
+        loop2.close()
 
 
 # ───────────────────────── anime feed page ─────────────────────────
