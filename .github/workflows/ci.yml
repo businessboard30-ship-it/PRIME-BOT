@@ -17,13 +17,6 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -48,10 +41,14 @@ jobs:
           ruff check --select F,E9 modules/catch_*.py discord_bot/cogs/catch.py discord_bot/cogs/_views_catch_collection.py discord_bot/cogs/_views_catch_items.py discord_bot/cogs/_views_catch_shop.py discord_bot/cogs/_views_catch_sell.py discord_bot/cogs/_views_catch_wild.py discord_bot/cogs/_views_catch_status.py discord_bot/cogs/_views_catch_guide.py discord_bot/cogs/_views_catch_rules.py discord_bot/cogs/_views_catch_creature.py discord_bot/cogs/_views_catch_levelup.py discord_bot/cogs/_views_catch_profile.py scripts/import_catch_assets.py tests/unit/test_catch_*.py tests/integration/test_catch_*.py
       - name: Compile Python sources
         run: python -m compileall -q .
+      - name: Start the runner's Postgres (no Docker pull)
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'postgres'"
       - name: Run tests
         env:
           # Disposable service database, used only by the clone maintenance integration test.
-          CLONE_TEST_DSN: postgresql://postgres@127.0.0.1:5432/postgres
+          CLONE_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: python -m pytest -q
 
   web:
