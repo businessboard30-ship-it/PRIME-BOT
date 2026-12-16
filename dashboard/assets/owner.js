@@ -960,6 +960,32 @@
     draw();
   }
 
+  function approvalsPanel(box, t, reload) {
+    if (!t) return;
+    var card = h("div", { class: "card" }, h("h3", { text: "Takeover approvals" }),
+      h("p", { class: "muted", text: "Every switch is off until you turn it on, and each one is tied to the clone proposed right now. Changing the proposal switches them all off. Switching one on records your permission only; later phases do the work." }));
+    if (t.paused) card.appendChild(h("p", { class: "notice", text: "All approved operations are PAUSED." }));
+    function act(body, okMsg) { api(body.action, {}, body).then(function (r) { toast(r.message || okMsg, "ok"); reload(); }).catch(fail); }
+    t.items.forEach(function (it) {
+      card.appendChild(h("div", { class: "owner-bar" },
+        h("div", null, h("strong", { text: it.title }), h("p", { class: "muted", text: it.effect }),
+          it.enabled ? h("p", { class: "muted", text: "Approved for clone #" + it.for_clone + (it.approved_at ? " on " + fmt(it.approved_at) : "") + (it.active ? "" : " (not active right now)") }) : null),
+        it.enabled
+          ? h("button", { class: "btn sm ghost", text: "Withdraw", onclick: function () { act({ action: "owner_clone_approval_set", key: it.key, enable: false }); } })
+          : h("button", { class: "btn sm", text: "Approve", disabled: t.selected == null, onclick: function () {
+              var c = typed("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + "."); if (c === null) return;
+              act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: c });
+            } })));
+    });
+    card.appendChild(h("div", { class: "owner-bar" },
+      h("button", { class: "btn sm ghost", text: t.paused ? "Resume approved operations" : "Pause all operations", onclick: function () { act({ action: "owner_clone_takeover_pause", paused: !t.paused }); } }),
+      h("button", { class: "btn sm ghost", text: "Revoke all authorization", onclick: function () {
+        if (!window.confirm("Switch every takeover approval off?")) return;
+        act({ action: "owner_clone_approvals_revoke" });
+      } })));
+    box.appendChild(card);
+  }
+
   function cloneOverview(box) {
     var na = "unavailable";
     var q = h("input", { type: "search", placeholder: "Search name, number or id", "aria-label": "Search clones" });
@@ -1003,6 +1029,7 @@
         top.appendChild(h("p", { class: "muted", text: "PRIME BOT (main) is protected and cannot be selected here. Proposing a replacement is preparation only: it moves no data, redirects nothing and stops nothing." }));
         if (j.selection) top.appendChild(h("p", null, "Proposed replacement: clone #" + j.selection.clone_id + " ",
           h("button", { class: "btn sm ghost", text: "Clear", onclick: function () { choose(""); } })));
+        approvalsPanel(top, j.takeover, load);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
           j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));

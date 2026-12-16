@@ -181,6 +181,46 @@ async def prep_clone_replacement(sess, body) -> dict:
     return {"target": f"clone:{cid}" if cid else "clone:none", "fn": fn}
 
 
+async def prep_clone_approval(sess, body) -> dict:
+    """Turn one takeover approval on or off. Records permission only; nothing is executed here."""
+    from modules import clone_takeover as tk
+    key = str(body.get("key") or "")
+    if key not in tk.APPROVALS:
+        return {"_error": (422, "Unknown approval.")}
+    enable = body.get("enable") is True
+
+    async def fn():
+        problem = await tk.set_approval(key, enable, _actor(sess))
+        if problem:
+            _refuse(409, problem)
+        return {"key": key, "enabled": enable,
+                "message": f"{tk.APPROVALS[key]['title']}: {'approved' if enable else 'withdrawn'}. Nothing has been executed."}
+    plan = {"target": f"clone_approval:{key}", "fn": fn}
+    if enable:                       # granting needs a fresh sign-in and the typed word; withdrawing never blocks the owner
+        plan.update({"fresh": True, "confirm": "APPROVE"})
+    return plan
+
+
+async def prep_clone_pause(sess, body) -> dict:
+    from modules import clone_takeover as tk
+    pause = body.get("paused") is True
+
+    async def fn():
+        await tk.set_paused(pause, _actor(sess))
+        return {"paused": pause, "message": "All approved operations are paused." if pause else
+                "Pause lifted. Only approvals that are still switched on can act."}
+    return {"target": "clone_takeover:pause", "fn": fn}
+
+
+async def prep_clone_revoke(sess, body) -> dict:
+    from modules import clone_takeover as tk
+
+    async def fn():
+        n = await tk.revoke_all(_actor(sess))
+        return {"revoked": n, "message": f"Replacement authorization revoked ({n} approval(s) switched off)."}
+    return {"target": "clone_takeover:revoke", "fn": fn}
+
+
 # ───────────────────────── named database cleanup ─────────────────────────
 
 async def prep_db_cleanup_stale(sess, body) -> dict:
@@ -199,6 +239,9 @@ WRITES = {
     "owner_clone_relink": ("servers", 3, prep_clone_relink),
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
+    "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
+    "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
+    "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }
 
