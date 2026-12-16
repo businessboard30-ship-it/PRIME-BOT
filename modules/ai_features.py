@@ -280,8 +280,13 @@ def render_support_link(text: str, in_support_server: bool = False) -> str:
 
 # Questions about moving to the new bot: the facts are added to the prompt only when asked, to keep every other chat short.
 _TRANSFER_Q = re.compile(
-    r"\b(transfer(?:r?ed|ring|s)?|migrat\w+|(?:new|old|previous|replacement)\s+bot|(?:bot|this)\s+(?:is\s+)?(?:mov(?:ed|ing)|retir\w+|replac\w+|leav\w+)"
-    r"|keep\s+(?:this|the\s+old)\s+bot|why\s+(?:is|are)\s+(?:you|the\s+bot)\s+(?:moving|leaving))\b", re.IGNORECASE)
+    r"\$\s?10\b|\b(?:migrat\w+|transferr?(?:ed|ing|s)?"
+    r"|(?:new|old|previous|replacement|other|this)\s+(?:bot|one)\b"
+    r"|(?:bot|you|it)\b[^.?!]{0,30}\b(?:mov(?:e|ed|ing)|retir\w+|replac\w+|leav(?:e|ing)|left|gone|went|quiet|switch\w*)"
+    r"|(?:why|where)\b[^.?!]{0,30}\b(?:moving|leaving|quiet)"
+    r"|(?:keep|lose|losing|carry|carried|safe)\b[^.?!]{0,40}\b(?:data|xp|levels?|settings?|progress|move|over|bot)"
+    r"|(?:data|xp|levels?|settings?|progress)\b[^.?!]{0,40}\b(?:carry|carried|move[ds]?|lost|safe|switch)"
+    r"|(?:pay|cost|price|much)\b[^.?!]{0,30}\b(?:keep|stay))", re.IGNORECASE)
 
 
 def transfer_prompt(text: str) -> str:
@@ -790,7 +795,9 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
 
         # Build conversation with context
         system_content = SYSTEM_PROMPT_ANIME if is_anime_question else SYSTEM_PROMPT_GENERAL
-        system_content += transfer_prompt(message)
+        # the last question too, so a short follow-up ("and how much?") still has the facts
+        earlier = [m.get("content") or "" for m in (history_override or history) if m.get("role") == "user"]
+        system_content += transfer_prompt(message) or transfer_prompt(earlier[-1] if earlier else "")
         try:
             from config import DISCORD_SUPPORT_SERVER_ID
         except Exception:

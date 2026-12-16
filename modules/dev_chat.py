@@ -52,11 +52,19 @@ def clean_messages(raw):
     return out, None
 
 
+def _transfer(messages) -> str:
+    """The move facts when either of the last two questions is about it (website chat has no support-button markers)."""
+    from modules import ai_features
+    asked = [m.get("content") or "" for m in messages if m.get("role") == "user"][-2:]
+    facts = next((p for p in (ai_features.transfer_prompt(q) for q in reversed(asked)) if p), "")
+    return facts.replace(ai_features.SUPPORT_TOKEN, "the support server")
+
+
 async def ask(messages, system=None) -> str:
     """One call to the bot's own model. Raises RuntimeError with a SAFE message on any failure."""
     from modules import ai_features
     payload = {"model": ai_features.AI_CHAT_MODEL,
-               "messages": [{"role": "system", "content": (system or SYSTEM_PROMPT) + "\n" + ai_features.BOT_RULES + RULE_OVERRIDE}] + messages,
+               "messages": [{"role": "system", "content": (system or SYSTEM_PROMPT) + "\n" + ai_features.BOT_RULES + RULE_OVERRIDE + _transfer(messages)}] + messages,
                "temperature": 0.7, "max_completion_tokens": 1200, "reasoning_effort": "low", "top_p": 1.0}
     status, data, err = await ai_features._groq_post(payload, timeout_seconds=45)
     if status != 200 or not data:
