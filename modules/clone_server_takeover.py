@@ -54,10 +54,13 @@ def preflight_passed(checks: List[Dict[str, str]]) -> bool:
 
 def source_refusal(old: Optional[int], replacement: Optional[int], source_state: str, replacement_row: Optional[dict]) -> str:
     """Pure. Why this old clone may not be a source ('' = allowed)."""
-    if old is None:
-        return "The main bot is protected and cannot be a takeover source."
+    from modules import main_bot_guard as mb
+    if mb.is_main(old):
+        return mb.MAIN_MSG
     if replacement is None:
         return "Propose a replacement clone first."
+    if mb.is_main(replacement):
+        return mb.MAIN_MSG
     ok, why = ct.check_pair(old, replacement, source_state, replacement_row)
     return "" if ok else why
 
@@ -80,8 +83,9 @@ def departure_gate(*, verification: Optional[dict], replacement_state: str, appr
                    selected: Optional[int], paused: bool, old: Optional[int], auto: bool) -> Dict[str, Any]:
     """Pure. May this old clone leave this server? `auto` asks about the automatic path (needs the auto_departure switch);
     otherwise the owner is asking by hand, which still needs replacement mode and a verified transfer."""
-    if old is None:
-        return {"allowed": False, "why": "The main bot never leaves through clone retirement."}
+    from modules import main_bot_guard as mb
+    if mb.is_main(old):
+        return {"allowed": False, "why": mb.MAIN_MSG}
     if not verification or not verification.get("verified"):
         return {"allowed": False, "why": "Transfer is missing, failed, partial or not verified."}
     if replacement_state != ct.LIVE:
