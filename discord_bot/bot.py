@@ -523,6 +523,8 @@ class AnimeBotDiscord(commands.Bot):
         try:                                       # takeover phase 4: off unless the dashboard approvals are on
             from modules import clone_redirect
             clone_redirect.install(self)
+            from modules import clone_quiet
+            clone_quiet.install(self)
         except Exception:
             logger.exception("Clone redirect could not start")
         try:                                       # takeover: clones only; leaves a server only after verification + dashboard approval

@@ -184,7 +184,12 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
         ctx = await _replacement_context(conn, guild_id, sel)
         checks = preflight_checks(replacement_row=ctx["row"], replacement_state=ctx["state"],
                                   installed=ctx["installed"], db_ok=ctx["db_ok"])
-        why = source_refusal(old, sel, await ct.source_state(old), ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
+        # a server the old clone has gone quiet in may be moved while that clone stays online for its other servers
+        from modules import clone_quiet as cq
+        state = await ct.source_state(old) if old is not None else ""
+        if state == ct.LIVE and await cq.is_quiet(conn, guild_id, old):
+            state = ct.INACTIVE
+        why = source_refusal(old, sel, state, ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
         tables, skipped = await ct.discover_tables(conn)
         rows = await ct.plan_guild(conn, tables, guild_id, old) if old is not None else {}
         held = bool(old is not None and await conn.fetchval(
@@ -327,12 +332,18 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
         if why:
             return {"ok": False, "why": why}
         new, run_key = row["to_clone"], row["run_key"]
+        from modules import clone_quiet as cq
+        # hold first so automatic transfer does not redo it, then let the old clone work here again
+        await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+                           guild_id, old, by_user)
+        await cq.unquiet(conn, guild_id, old)
         restored: Dict[str, int] = {}
         not_restored: Dict[str, int] = {}
         groups = await conn.fetch("SELECT table_name, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = $1 GROUP BY table_name", run_key)
         if not groups and row.get("moved"):
             return {"ok": False, "why": "The backup for this transfer has been purged, so it cannot be rolled back."}
         async with conn.transaction():
+            await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
             for b in groups:
                 t = b["table_name"]
                 if not ct.is_movable(t):

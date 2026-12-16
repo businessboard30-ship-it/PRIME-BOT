@@ -160,7 +160,7 @@ async def discover_tables(conn) -> Tuple[List[str], Dict[str, str]]:
         why = deny_reason(name)
         if why:
             skip[name] = why
-        elif not name.startswith("clone_transfer_"):
+        elif not name.startswith("clone_transfer_") and name not in ("clone_quiet_servers", "clone_moved_guilds", "clone_leave_notices", "clone_move_notices"):
             move.append(name)
     return move, skip
 
@@ -199,6 +199,7 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
     """Moves one server's rows from `old` to `new` in one transaction (savepoint per table). Returns {moved, skipped, failed}."""
     moved, skipped, failed = {}, {}, {}
     async with conn.transaction():
+        await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
         tables = list(tables)
         for i, t in enumerate(tables):
             if on_table:
