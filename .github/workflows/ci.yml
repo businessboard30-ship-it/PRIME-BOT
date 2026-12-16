@@ -17,6 +17,13 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -42,6 +49,9 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q .
       - name: Run tests
+        env:
+          # Disposable service database, used only by the clone maintenance integration test.
+          CLONE_TEST_DSN: postgresql://postgres@127.0.0.1:5432/postgres
         run: python -m pytest -q
 
   web:

@@ -314,8 +314,11 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
         new, run_key = row["to_clone"], row["run_key"]
         restored: Dict[str, int] = {}
         not_restored: Dict[str, int] = {}
+        groups = await conn.fetch("SELECT table_name, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = $1 GROUP BY table_name", run_key)
+        if not groups and row.get("moved"):
+            return {"ok": False, "why": "The backup for this transfer has been purged, so it cannot be rolled back."}
         async with conn.transaction():
-            for b in await conn.fetch("SELECT table_name, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = $1 GROUP BY table_name", run_key):
+            for b in groups:
                 t = b["table_name"]
                 if not ct.is_movable(t):
                     continue
