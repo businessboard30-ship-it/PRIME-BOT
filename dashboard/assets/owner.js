@@ -1203,7 +1203,28 @@
     var sort = pick("Sort clones", [["clone_id","Clone number"],["servers","Most servers"],["members","Most members"],["last_heartbeat","Latest heartbeat"]]);
     var list = h("div", { class: "clone-grid" }), top = h("div", { class: "clone-overview-content" }), data = null;
     var tools = h("div", { class: "clone-toolbar" }, h("div", { class: "clone-search" }, icon("search"), q), filt, sort);
-    box.appendChild(tools); box.appendChild(top); box.appendChild(list);
+    var TABS = [["clones", "Clones"], ["moves", "Server moves"], ["allow", "Permissions"], ["backups", "Backups"], ["history", "History"], ["setup", "Add or relink"]];
+    var panes = {}, buttons = {};
+    var bar = h("div", { class: "cm-tabs", role: "tablist", "aria-label": "Clone management sections" });
+    function open(key) {
+      TABS.forEach(function (t) {
+        var on = t[0] === key; panes[t[0]].hidden = !on;
+        buttons[t[0]].setAttribute("aria-selected", on ? "true" : "false"); buttons[t[0]].tabIndex = on ? 0 : -1;
+      });
+    }
+    box.appendChild(top); box.appendChild(bar);
+    TABS.forEach(function (t, i) {
+      buttons[t[0]] = h("button", { class: "cm-tab", type: "button", role: "tab", id: "cm-tab-" + t[0], "aria-controls": "cm-pane-" + t[0], text: t[1], onclick: function () { open(t[0]); } });
+      buttons[t[0]].onkeydown = function (e) {
+        var step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (!step) return;
+        var next = TABS[(i + step + TABS.length) % TABS.length][0]; open(next); buttons[next].focus(); e.preventDefault();
+      };
+      bar.appendChild(buttons[t[0]]);
+      panes[t[0]] = h("div", { class: "cm-pane", role: "tabpanel", id: "cm-pane-" + t[0], "aria-labelledby": "cm-tab-" + t[0] });
+      box.appendChild(panes[t[0]]);
+    });
+    panes.clones.appendChild(tools); panes.clones.appendChild(list);
+    open("clones");
     function choose(id) {
       api("owner_clone_replacement_set", {}, { clone: id }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
     }
@@ -1262,26 +1283,21 @@
         var cards = j.cards || [], online = cards.filter(function (c) { return c.state === "online"; }).length;
         var offline = cards.filter(function (c) { return c.state === "offline"; }).length;
         var selected = j.selection ? "Clone #" + j.selection.clone_id : "None selected";
-        top.appendChild(h("div", { class: "clone-hero" },
-          h("div", { class: "clone-hero-copy" }, h("span", { class: "clone-eyebrow", text: "INFRASTRUCTURE CONTROL" }),
-            h("h2", { text: "Clone management" }),
-            h("p", { text: "Monitor every bot instance, choose a replacement and control each migration step from one place." })),
-          h("div", { class: "clone-hero-state" }, h("span", { text: "MAIN BOT" }), h("b", { text: "PRIME BOT" }), pill("Protected","ok"))));
-        var stats = h("div", { class: "clone-summary" });
-        [[cards.length,"Registered clones"],[online,"Online"],[offline,"Offline"],[selected,"Proposed replacement"]].forEach(function (x) {
-          stats.appendChild(h("div", { class: "clone-summary-card" }, h("span", { text: x[1] }), h("b", { text: String(x[0]) })));
-        });
-        top.appendChild(stats);
-        top.appendChild(h("div", { class: "clone-safety-note" }, icon("shield-check"),
-          h("p", { text: "No action happens just because a clone is selected. Selection is preparation only. Transfers, redirects, departures and retirement remain separately controlled by your explicit approvals." })));
-        if (j.selection) top.appendChild(h("div", { class: "clone-selected-banner" },
-          h("div", null, h("span", { class: "clone-eyebrow", text: "CURRENT PROPOSAL" }), h("strong", { text: "Clone #" + j.selection.clone_id + " is the proposed replacement." })),
-          h("button", { class: "btn sm ghost", text: "Clear proposal", onclick: function () { choose(""); } })));
-        approvalsPanel(top, j.takeover, load);
-        transferMonitor(top);
-        backupsPanel(top);
-        timelinePanel(top);
-        mainBotPanel(top);
+        var items = (j.takeover && j.takeover.items) || [], on = items.filter(function (it) { return it.enabled; }).length;
+        function end(label, name, note) { return h("div", { class: "cm-end" }, h("small", { text: label }), h("b", { text: name }), h("span", { class: "muted", text: note })); }
+        top.appendChild(h("div", { class: "cm-head" }, h("h2", { text: "Clone management" }),
+          h("p", { class: "muted", text: cards.length + " registered, " + online + " online, " + offline + " offline. Nothing moves or leaves until you authorize it." })));
+        top.appendChild(h("div", { class: "cm-strip" },
+          end("Replacement", j.selection ? "Clone #" + j.selection.clone_id : "Not chosen", j.selection ? "Proposed, nothing moved by choosing it" : "Pick one in the Clones tab"),
+          end("Permissions", j.takeover ? on + " of " + items.length + " on" : "Unavailable", j.takeover && j.takeover.paused ? "All operations paused" : "Each is granted separately"),
+          end("Main bot", "PRIME BOT", "Protected from clone controls"),
+          j.selection ? h("button", { class: "btn sm ghost", text: "Clear replacement", onclick: function () { choose(""); } }) : null));
+        ["moves", "allow", "backups", "history"].forEach(function (k) { panes[k].textContent = ""; });
+        approvalsPanel(panes.allow, j.takeover, load);
+        mainBotPanel(panes.allow);
+        transferMonitor(panes.moves);
+        backupsPanel(panes.backups);
+        timelinePanel(panes.history);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Legacy Discord approvals exist: " +
           j.approved_transfers.map(function (a) { return "clone #" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Review and revoke these using /admin clonedata status." }));
@@ -1290,11 +1306,12 @@
     }
     q.oninput = filt.onchange = sort.onchange = function () { if (data) render(); };
     load();
+    return panes;
   }
 
     function clonesPage() {
     var out = h("div", { class: "card clone-registry" }); shell("clones", out);
-    var over = h("div", { class: "card clone-management-panel" }); out.parentNode.insertBefore(over, out); cloneOverview(over);
+    var over = h("div", { class: "card clone-management-panel" }); out.parentNode.insertBefore(over, out); var panes = cloneOverview(over); panes.setup.appendChild(out);
     function tokenInput(label) { return h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: label, "aria-label": label }); }
     function done(r, what) { toast(what + " " + (r.bot_username || "") + ". " + r.note, "ok"); }
     function draw() {
