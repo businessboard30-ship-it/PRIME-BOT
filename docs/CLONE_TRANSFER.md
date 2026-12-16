@@ -95,3 +95,18 @@ unverified; never the main bot or the replacement. It reuses `admin_clones.stop(
   transaction and cannot be interrupted midway; the hold applies before it starts.
 - **Retry / Transfer / Mark ready to leave / Roll back / Cancel** buttons on each row of the transfer monitor; **Main bot authorization** card (two typed confirmations).
 - Still not built: live percent while a transfer runs, restoring rows that changed after the move, backup expiry, a result screen listing every table's rows.
+
+## Backups, table results, unretire and rejoin
+All four are owner-dashboard only, need a fresh sign-in and a typed word (except viewing), and are written to the activity timeline.
+- **Retention:** default 30 days (7 to 365). Nothing is deleted on a timer. "Purge expired backups" deletes only expired backups of verified or
+  rolled-back transfers. A purged transfer can no longer be rolled back, and rollback refuses rather than reporting success.
+- **Table results:** per table backed-up, moved, skipped and failed for the latest takeover transfer of a server.
+- **Unretire:** reactivates a retired clone. All takeover approvals and its pending departure marks are switched off first.
+- **Rejoin:** invite the departed clone back in Discord, then confirm. It only clears the departed mark; no data moves (use Roll back).
+
+## Known gaps (not built yet)
+- Live progress while a transfer is running (progress is shown after each run).
+- Recovering rows that changed after migration (rollback leaves them on the replacement).
+- Main-bot migration (not supported).
+- Full production-schema migration test: `database._create_tables` currently fails on an empty database because some statements run before the
+  tables they depend on exist.

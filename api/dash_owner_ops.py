@@ -365,6 +365,68 @@ async def prep_clone_server_departure(sess, body) -> dict:
     return {"target": f"clone_departure:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "DEPART"}
 
 
+async def clone_backups(q) -> dict:
+    from modules import clone_maintenance as cm
+    return await cm.backups()
+
+
+async def clone_results(q) -> dict:
+    from modules import clone_maintenance as cm
+    gid, old = _int(q("guild")), _int(q("old"))
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+    return await cm.results(gid, old)
+
+
+async def prep_backup_retention(sess, body) -> dict:
+    from modules import clone_maintenance as cm
+    days = _int(body.get("days"))
+    why = cm.retention_refusal(days)
+    if why:
+        return {"_error": (422, why)}
+
+    async def fn():
+        await cm.set_retention(days, _actor(sess))
+        return {"message": f"Backups now expire after {days} days. Nothing is deleted until you purge."}
+    return {"target": "clone_backups:retention", "fn": fn, "fresh": True, "confirm": "RETENTION"}
+
+
+async def prep_backup_purge(sess, body) -> dict:
+    async def fn():
+        from modules import clone_maintenance as cm
+        n = await cm.purge_expired(_actor(sess))
+        return {"purged": n, "message": f"{n} expired backup row(s) deleted."}
+    return {"target": "clone_backups:purge", "fn": fn, "fresh": True, "confirm": "PURGE"}
+
+
+async def prep_clone_unretire(sess, body) -> dict:
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+
+    async def fn():
+        from modules import clone_maintenance as cm
+        r = await cm.unretire(cid, _actor(sess))
+        if not r["ok"]:
+            _refuse(409, r["why"])
+        return r
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNRETIRE"}
+
+
+async def prep_clone_server_rejoin(sess, body) -> dict:
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_maintenance as cm
+        r = await cm.rejoin(gid, old, _actor(sess))
+        if not r["ok"]:
+            _refuse(409, r["why"])
+        return r
+    return {"target": f"clone_rejoin:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "REJOIN"}
+
+
 # ───────────────────────── named database cleanup ─────────────────────────
 
 async def prep_db_cleanup_stale(sess, body) -> dict:
@@ -395,6 +457,10 @@ WRITES = {
     "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
     "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
     "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),
+    "owner_clone_backup_retention": ("servers", 5, prep_backup_retention),
+    "owner_clone_backup_purge": ("servers", 3, prep_backup_purge),
+    "owner_clone_unretire": ("servers", 3, prep_clone_unretire),
+    "owner_clone_server_rejoin": ("servers", 5, prep_clone_server_rejoin),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }
 
@@ -406,4 +472,6 @@ ROUTES = {
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
     "owner_clone_timeline": ("servers", clone_timeline),
     "owner_main_bot_status": ("servers", main_bot_status),
+    "owner_clone_backups": ("servers", clone_backups),
+    "owner_clone_results": ("servers", clone_results),
 }

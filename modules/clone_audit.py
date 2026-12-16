@@ -17,7 +17,8 @@ LABELS = {
     "transfer_refused": "Transfer refused", "transfer_error": "Transfer error",
     "main_auth_on": "Main-bot operation authorized (separate, time-limited)", "main_auth_off": "Main-bot authorization removed",
     "server_held": "Server transfer cancelled (on hold)", "server_released": "Server transfer resumed", "rolled_back": "Transfer rolled back",
-    "clone_retired": "Clone retired", "retirement_refused": "Retirement refused",
+    "clone_retired": "Clone retired", "clone_unretired": "Clone unretired", "clone_rejoined": "Departed clone rejoined",
+    "backup_retention": "Backup retention changed", "backups_purged": "Expired backups purged", "retirement_refused": "Retirement refused",
     "left_server": "Old clone left the server", "departure_error": "Old clone could not leave",
     "pending_cancelled": "Pending operations cancelled", "departure_ready": "Marked ready for departure", "departure_refused": "Departure refused",
 }
@@ -37,7 +38,7 @@ def describe(kind: str, detail: Optional[dict]) -> str:
         return f"{base}: server {d.get('guild_id')}, clone #{d.get('from')}"
     if kind == "rolled_back":
         return f"{base}: server {d.get('guild_id')}, clone #{d.get('to')} back to #{d.get('from')}, restored {d.get('restored')}, left {d.get('not_restored')}"
-    if kind in ("clone_retired", "retirement_refused"):
+    if kind in ("clone_retired", "clone_unretired", "retirement_refused"):
         tail = f" ({d['why']})" if d.get("why") else ""
         return f"{base}: clone #{d.get('clone_id')}{tail}"
     if kind in ("left_server", "departure_error"):

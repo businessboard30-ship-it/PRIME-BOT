@@ -1009,6 +1009,41 @@
 
   var transferMonitorReload = function () {};
 
+  function backupsPanel(box) {
+    var card = h("section", { class: "card clone-section" }); box.appendChild(card);
+    function draw() {
+      loadInto(card, "owner_clone_backups", {}, function (j) {
+        card.textContent = "";
+        var days = h("input", { type: "number", min: String(j.min_days), max: String(j.max_days), value: String(j.retention_days), "aria-label": "Retention days" });
+        function send(action, word, text, body) {
+          typedTakeover(word, text).then(function (c) {
+            if (c === null) return; body.confirm = c;
+            api(action, {}, body).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
+          });
+        }
+        card.appendChild(h("h3", { text: "Transfer backups" }));
+        card.appendChild(h("p", { class: "muted", text: "Nothing is deleted automatically. Purging removes only expired backups of verified or rolled-back transfers; those can then no longer be rolled back." }));
+        card.appendChild(h("div", { class: "owner-bar" }, days,
+          h("button", { class: "btn sm ghost", text: "Save retention days", onclick: function () { send("owner_clone_backup_retention", "RETENTION", "Keep backups for " + days.value + " days.", { days: days.value }); } }),
+          h("button", { class: "btn sm danger ghost", text: "Purge expired backups", onclick: function () { send("owner_clone_backup_purge", "PURGE", "Permanently delete expired backups.", {}); } })));
+        card.appendChild(table(["Server", "Clones", "Rows", "Expires", "Purgeable"], j.runs.map(function (r) {
+          return [r.guild_id, "#" + r.from_clone + " to #" + r.to_clone, String(r.rows), fmt(r.expires_at), r.purgeable ? "Yes" : "No"];
+        })));
+      });
+    }
+    draw();
+  }
+
+  function showResults(card, s) {
+    api("owner_clone_results", { guild: s.guild_id, old: String(s.from_clone) }).then(function (j) {
+      var old = card.querySelector(".clone-results"); if (old) old.remove();
+      card.appendChild(h("div", { class: "clone-results", style: "overflow-x:auto" },
+        j.tables.length ? table(["Table", "Backed up", "Moved", "Skipped", "Result"], j.tables.map(function (t) {
+          return [t.table, t.backed_up == null ? "Unavailable" : String(t.backed_up), String(t.moved), String(t.skipped), t.error ? t.status + " (" + t.error + ")" : t.status];
+        })) : h("p", { class: "muted", text: "No per-table results recorded for this server." })));
+    }).catch(fail);
+  }
+
   function mainBotPanel(box) {
     var card = h("div", { class: "card" }, h("h3", { text: "Main bot authorization" }));
     box.appendChild(card);
@@ -1073,6 +1108,8 @@
         if (s.status === "waiting" || s.status === "approved" || s.held) acts.appendChild(go("owner_clone_server_hold", "", s.held ? "Resume" : "Hold"));
         if (s.rollback_available) acts.appendChild(go("owner_clone_server_rollback", "ROLLBACK", "Roll back", "Only unchanged rows are restored."));
         if (s.verified && !s.departed && !s.departure_ready) acts.appendChild(go("owner_clone_server_departure", "DEPART", "Mark ready to leave", "The clone re-checks all conditions before leaving."));
+        if (s.departed) acts.appendChild(go("owner_clone_server_rejoin", "REJOIN", "Confirm rejoin", "Invite the old clone back in Discord first. No data is moved."));
+        acts.appendChild(h("button", { class: "btn sm ghost", text: "Table results", onclick: function () { showResults(acts.parentNode, s); } }));
         var bad = Object.keys(s.failed_tables || {}).concat(Object.keys(s.skipped_tables || {}));
         var statusTone = s.verified ? "ok" : (s.records_failed || bad.length ? "bad" : "warn");
         var metrics = [
@@ -1170,6 +1207,12 @@
             h("dt", { text: "Application ID" }), h("dd", { text: val(c.application_id) }),
             h("dt", { text: "Role" }), h("dd", { text: c.role || "Clone" })));
         var actions = h("div", { class: "clone-card-actions" });
+        if (c.role === "Retired") actions.appendChild(h("button", { class: "btn sm ghost", text: "Unretire", onclick: function () {
+          typedTakeover("UNRETIRE", "Make clone #" + c.clone_id + " active again. All takeover approvals are switched off.").then(function (w) {
+            if (w === null) return;
+            api("owner_clone_unretire", {}, { clone: String(c.clone_id), confirm: w }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+          });
+        } }));
         if (isSelected) actions.appendChild(h("button", { class: "btn sm ghost", text: "Clear replacement", onclick: function () { choose(""); } }));
         else if (c.eligible && c.role !== "Retired") actions.appendChild(h("button", { class: "btn sm", text: "Set as replacement", onclick: function () { choose(String(c.clone_id)); } }));
         if (c.eligible && !isSelected && c.role !== "Retired" && data.selection) actions.appendChild(h("button", { class: "btn sm danger ghost", text: "Retire clone", onclick: function () {
@@ -1213,6 +1256,7 @@
           h("button", { class: "btn sm ghost", text: "Clear proposal", onclick: function () { choose(""); } })));
         approvalsPanel(top, j.takeover, load);
         transferMonitor(top);
+        backupsPanel(top);
         timelinePanel(top);
         mainBotPanel(top);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
