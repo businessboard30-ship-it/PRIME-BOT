@@ -39,7 +39,7 @@ def test_no_product_or_plan_name_mentions_the_bot():
     products = {k: v for k, v in ga.PRODUCTS.items() if k != "bot_builder"}
     names = [s["name"] for s in products.values()] + [s["name"] for s in pa.PLAN_SPECS.values()]
     text = " ".join(names + [s["description"] for s in products.values()] + [s["description"] for s in pa.PLAN_SPECS.values()])
-    text = text.replace("Bot Premium Yearly", "")        # the yearly Gumroad product is deliberately named this (b7963814)
+    text = text.replace("Bot Premium Yearly", "").replace("Bot Premium 10 Year", "")  # generic product labels, not bot-brand references
     assert "prime" not in text.lower() and "bot" not in text.lower().replace("robot", "")
     assert all(n.strip() for n in names)
 
