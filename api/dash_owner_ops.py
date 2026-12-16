@@ -160,6 +160,43 @@ async def clone_overview(q) -> dict:
     return await tk.overview(CLONE_LIMIT)
 
 
+async def clone_transfer_monitor(q) -> dict:
+    from modules import clone_transfer_monitor as mon
+    return await mon.monitor()
+
+
+async def clone_timeline(q) -> dict:
+    from modules import clone_audit as au
+    return {"events": await au.timeline(200), "kinds": au.LABELS}
+
+
+async def main_bot_status(q) -> dict:
+    from modules import main_bot_guard as mb
+    return await mb.status()
+
+
+async def prep_main_bot_authorize(sess, body) -> dict:
+    """Separate, short-lived main-bot authorization. Needs fresh sign-in, the typed phrase AND a second acknowledgement.
+    It unlocks nothing in the ordinary clone controls; it only records the authorization."""
+    if str(body.get("acknowledge") or "").strip() != "THE MAIN BOT IS LIVE":
+        return {"_error": (422, "Type THE MAIN BOT IS LIVE in the second box to acknowledge the risk.")}
+
+    async def fn():
+        from modules import main_bot_guard as mb
+        r = await mb.authorize(_actor(sess))
+        return {"expires_at": r["expires_at"], "message": f"Main-bot operations authorized for {mb.MAIN_AUTH_MINUTES} minutes. "
+                "Ordinary clone controls still refuse the main bot."}
+    return {"target": "main_bot:authorize", "fn": fn, "fresh": True, "confirm": "MAIN BOT"}
+
+
+async def prep_main_bot_revoke(sess, body) -> dict:
+    async def fn():
+        from modules import main_bot_guard as mb
+        await mb.revoke(_actor(sess))
+        return {"message": "Main-bot authorization removed."}
+    return {"target": "main_bot:revoke", "fn": fn}
+
+
 async def prep_clone_replacement(sess, body) -> dict:
     """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
     raw = str(body.get("clone") or "").strip()
@@ -168,8 +205,10 @@ async def prep_clone_replacement(sess, body) -> dict:
         return {"_error": (422, "Give a clone number.")}
 
     async def fn():
-        from modules import admin_clones as acl, clone_takeover as tk
+        from modules import admin_clones as acl, clone_takeover as tk, main_bot_guard as mb
         if cid is not None:
+            if mb.is_main(cid):
+                _refuse(409, mb.MAIN_MSG)
             row = await acl._db().get_discord_clone(cid)
             if not row:
                 _refuse(404, "No clone with that id.")
@@ -201,6 +240,29 @@ async def prep_clone_approval(sess, body) -> dict:
     return plan
 
 
+async def prep_clone_retire(sess, body) -> dict:
+    """Final retirement of one old clone. Refused unless every gate in modules/clone_retirement.py passes."""
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+
+    async def fn():
+        from modules import clone_retirement as cr
+        r = await cr.retire(cid, _actor(sess))
+        if not r["ok"]:
+            _refuse(409, r["why"])
+        return {"clone_id": cid, "message": r["message"]}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "RETIRE"}
+
+
+async def prep_clone_pending_cancel(sess, body) -> dict:
+    async def fn():
+        from modules import clone_server_takeover as sv
+        n = await sv.cancel_pending(_actor(sess))
+        return {"cancelled": n, "message": f"{n} pending departure mark(s) cancelled. Nothing else was changed."}
+    return {"target": "clone_takeover:cancel_pending", "fn": fn}
+
+
 async def prep_clone_pause(sess, body) -> dict:
     from modules import clone_takeover as tk
     pause = body.get("paused") is True
@@ -219,6 +281,88 @@ async def prep_clone_revoke(sess, body) -> dict:
         n = await tk.revoke_all(_actor(sess))
         return {"revoked": n, "message": f"Replacement authorization revoked ({n} approval(s) switched off)."}
     return {"target": "clone_takeover:revoke", "fn": fn}
+
+
+# ───────────────────────── takeover phase 5: one server at a time ─────────────────────────
+
+def _server_args(body):
+    gid, old = _snowflake(body.get("guild")), _int(body.get("old"))
+    return gid, old
+
+
+async def prep_clone_server_plan(sess, body) -> dict:
+    """Show the preflight checks and the data plan for one server. Read-only: moves nothing."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        return await st.plan(gid, old)
+    return {"target": f"clone_server_plan:{gid}", "fn": fn}
+
+
+async def prep_clone_server_transfer(sess, body) -> dict:
+    """Move ONE server's data to the proposed replacement. Needs the server_transfer approval, passing preflight,
+    a fresh sign-in and the typed word. Never makes a clone leave."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        r = await st.execute_server(gid, old, _actor(sess))
+        if not r["ok"] and "verification" not in r:
+            _refuse(409, r["why"])
+        return {"ok": r["ok"], "verification": r.get("verification"), "panels": r.get("panels", []),
+                "message": "Transfer verified." if r["ok"] else "Transfer did not fully verify. The old clone was not touched further."}
+    return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
+
+
+async def prep_clone_server_hold(sess, body) -> dict:
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+    hold = body.get("hold") is True
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        try:
+            await st.set_hold(gid, old, hold, _actor(sess))
+        except ValueError as e:
+            _refuse(409, str(e))
+        return {"message": "Server transfer cancelled (on hold)." if hold else "Server transfer resumed."}
+    return {"target": f"clone_hold:{gid}:{old}", "fn": fn}
+
+
+async def prep_clone_server_rollback(sess, body) -> dict:
+    """Roll one server's transfer back from its backup. Fresh sign-in and typed ROLLBACK."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        r = await st.rollback(gid, old, _actor(sess))
+        if "why" in r:
+            _refuse(409, r["why"])
+        return r
+    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "ROLLBACK"}
+
+
+async def prep_clone_server_departure(sess, body) -> dict:
+    """Mark a verified server as ready for the old clone to leave. Does not make it leave."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        g = await st.request_departure(gid, old, _actor(sess))
+        if not g["allowed"]:
+            _refuse(409, g["why"])
+        return {"message": "Marked ready for departure. Nothing has left yet."}
+    return {"target": f"clone_departure:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "DEPART"}
 
 
 # ───────────────────────── named database cleanup ─────────────────────────
@@ -240,8 +384,17 @@ WRITES = {
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
+    "owner_clone_retire": ("servers", 3, prep_clone_retire),
+    "owner_clone_pending_cancel": ("servers", 10, prep_clone_pending_cancel),
     "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
+    "owner_main_bot_authorize": ("servers", 3, prep_main_bot_authorize),
+    "owner_main_bot_revoke": ("servers", 10, prep_main_bot_revoke),
+    "owner_clone_server_hold": ("servers", 30, prep_clone_server_hold),
+    "owner_clone_server_rollback": ("servers", 5, prep_clone_server_rollback),
+    "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
+    "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
+    "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }
 
@@ -250,4 +403,7 @@ ROUTES = {
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
     "owner_clone_overview": ("servers", clone_overview),
+    "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
+    "owner_clone_timeline": ("servers", clone_timeline),
+    "owner_main_bot_status": ("servers", main_bot_status),
 }

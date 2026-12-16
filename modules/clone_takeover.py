@@ -40,6 +40,9 @@ async def get_selection() -> Optional[Dict[str, Any]]:
 
 async def set_selection(clone_id: Optional[int], by_user: int) -> None:
     """Store (or with None, clear) the proposal. Writes this one table and nothing else."""
+    from modules import main_bot_guard as mb
+    if clone_id is not None and mb.is_main(clone_id):
+        raise ValueError(mb.MAIN_MSG)
     pool = await _pool()
     async with pool.acquire() as conn:
         await _ensure(conn)
@@ -60,7 +63,7 @@ async def set_selection(clone_id: Optional[int], by_user: int) -> None:
 
 
 def build_cards(rows: List[dict], health: Optional[List[dict]], selected: Optional[int],
-                now: Optional[datetime] = None) -> List[Dict[str, Any]]:
+                now: Optional[datetime] = None, retired: Optional[set] = None, retiring: Optional[set] = None) -> List[Dict[str, Any]]:
     """Pure: merge clone rows with server/member counts. health=None means the counts could not be read."""
     now = now or datetime.now(timezone.utc)
     by_id = {h["clone_id"]: h for h in (health or [])}
@@ -85,7 +88,8 @@ def build_cards(rows: List[dict], health: Optional[List[dict]], selected: Option
             "last_heartbeat": r.get("last_heartbeat"),
             "servers": None if h is None else int(h.get("servers") or 0),
             "members": None if h is None else int(h.get("members") or 0),
-            "role": "Proposed Replacement" if is_selected else "Active Clone" if r.get("status") == "active" else "Stopped",
+            "role": ("Proposed Replacement" if is_selected else "Retired" if cid in (retired or ()) else
+                     "Retiring" if cid in (retiring or ()) else "Active Clone" if r.get("status") == "active" else "Stopped"),
             "eligible": r.get("status") == "active",
             "warnings": warnings,
         })
@@ -107,8 +111,19 @@ async def overview(limit: int = 100) -> Dict[str, Any]:
     except Exception:
         logger.exception("[clone-takeover] transfer approvals unavailable")
         approved = None
+    retired, retiring = set(), set()
+    try:
+        from modules import clone_retirement as cr
+        retired = await cr.retired_ids()
+        pool = await _pool()
+        async with pool.acquire() as conn:
+            retiring = {r["from_clone"] for r in await conn.fetch(
+                "SELECT DISTINCT from_clone FROM clone_takeover_servers") } if await conn.fetchval(
+                "SELECT to_regclass('clone_takeover_servers') IS NOT NULL") else set()
+    except Exception:
+        logger.exception("[clone-takeover] retirement roles unavailable")
     return {
-        "cards": build_cards(rows, health, selection["clone_id"] if selection else None),
+        "cards": build_cards(rows, health, selection["clone_id"] if selection else None, retired=retired, retiring=retiring),
         "selection": selection,
         "approved_transfers": approved,
         "takeover": await approval_view(),

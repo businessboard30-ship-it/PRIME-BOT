@@ -31,3 +31,67 @@ so confirm before that.
 - Per-person data keyed by (user, clone) that is not tied to a server (e.g. some wallets) stays with the old clone.
 - Moving to/from the main bot (clone_id NULL) is not supported.
 - Tested against a real Postgres with representative tables and constraints, not against the full production schema.
+
+## Takeover control center, phase 5 (controlled server takeover)
+Built: per-server preflight (replacement active, installed in the server, online, DB reachable; permissions and setup completeness are shown as
+"unavailable" because the bot does not record them), a data plan with row counts, a gated transfer (needs the `server_transfer` dashboard approval for
+the CURRENT proposed clone, a fresh sign-in and the typed word TRANSFER), verification, and a departure gate that records "ready to depart" only after a
+verified transfer with the replacement online (`modules/clone_server_takeover.py`, `owner_clone_server_*` endpoints).
+Not built yet / next: dashboard UI for these three endpoints (phase 6 transfer monitor), actually making the old clone leave, backups before
+migration (phase 7), gating the older `auto_migrate_on_join` path behind the `auto_transfer_new` approval, main-bot separate path (phase 9).
+
+## Takeover control center, phase 6 (transfer monitor)
+Read-only monitor on the Clones page (`owner_clone_transfer_monitor`, `modules/clone_transfer_monitor.py`): per server source/destination, status, tables, records
+identified/moved/skipped/failed, real progress (handled / planned), verification, failed and skipped tables, retry availability, plus the event timeline.
+Not built: live stage/percent during a run (a server moves in one transaction), per-server pause/cancel (the global pause stops new transfers), start/finish
+timestamps beyond last update, per-row log viewer, retry button. Built next: phase 7 backups.
+
+## Takeover control center, phase 7 (data safety)
+Before each takeover transfer the rows about to move are copied into `clone_transfer_backup` (JSON per row, keyed by run). If the backup fails or is
+incomplete nothing moves. The clone registry/bot-token table (`discord_cloned_bots`) joins the never-moved list. Re-running is safe: moved rows no longer
+match the old clone, and destination rows still win collisions (skipped, reported, never overwritten). The result carries a post-migration checklist.
+Not built: an automatic rollback from the backup (backup rows are kept for a manual restore), backup of the legacy `/admin clonedata` path, backup expiry.
+Next: phase 8 audit timeline additions, phase 9 main-bot separate path, departure executor, gating `auto_migrate_on_join`.
+
+## Takeover control center, phase 8 (audit timeline)
+Activity timeline on the Clones page (`owner_clone_timeline`, `modules/clone_audit.py`): approvals granted/withdrawn and by whom, replacement proposed or cleared,
+approvals reset/revoked, pause/resume, transfer started/finished/refused/error, departure ready/refused; filter by event, clone or server. Access is the owner
+dashboard section only (same gate as the rest of Clone Management). Not recorded, so not shown: a bot actually leaving a server, cancelled operations,
+retries as such (a re-run appears as a new "Transfer started"). Next: phase 9 main-bot protection, departure executor, gate legacy auto_migrate_on_join.
+
+## Takeover control center, phase 9 (main-bot protection)
+`modules/main_bot_guard.py` is the single rule: the main bot (clone_id None / not a positive number) is refused as replacement, transfer source,
+departing bot and redirect target (`set_selection`, the replacement endpoint, `source_refusal`, `departure_gate`; redirect was already off for it).
+A separate main-bot authorization exists (`owner_main_bot_authorize`: fresh sign-in + typed MAIN BOT + second acknowledgement THE MAIN BOT IS LIVE;
+expires after 15 minutes; revocable; logged in the timeline). It is only a record: no clone-retirement code reads it, so it does not unlock the ordinary
+controls. Not built: any actual main-bot operation, and a dashboard button for the authorization (endpoints only). Next: phase 10 test sweep, departure
+executor, gate legacy auto_migrate_on_join.
+
+## Takeover control center, phase 10 (sweep)
+The older automatic step (`auto_migrate_on_join`) now also requires the dashboard approval "automatic transfer for newly joining replacement servers" for the
+clone currently proposed (and not paused); the earlier Discord `/admin clonedata` confirmation is still needed too. "Cancel pending operations" clears
+unactioned ready-for-departure marks. Acceptance status: 1 to 6 built (monitor shows no live percent); 7 holds because nothing makes a clone leave yet;
+8 and 9 built; 10 depends on CI.
+Still NOT built: the executor that makes an old clone leave a server, rollback from backup, per-server pause/cancel of a running transfer, a dashboard
+button for the main-bot authorization, the dedicated replacement selector wording ("final retirement" has no executor).
+
+## Takeover departure executor
+`modules/clone_departure.py` runs in each clone's own process (never the main bot), every 60 s. A clone leaves a server only if the takeover was verified, the
+dashboard still has replacement mode on for the same proposed clone and is not paused, the replacement is online, installed there and the DB reachable, and the
+owner either marked the server ready for departure or the separate auto-departure switch is on. All re-checked at the moment of acting. Logged as
+"Old clone left the server" / "could not leave"; `departed_at` is stored. Not built: final retirement (stopping/removing the clone itself), re-joining.
+
+## Takeover final retirement
+`modules/clone_retirement.py` + `owner_clone_retire` (fresh sign-in, typed RETIRE, button "Retire this clone" on each card). Refused unless final retirement is
+approved for the current proposed replacement and not paused, the replacement is online, the clone is in no server and none of its takeover transfers is
+unverified; never the main bot or the replacement. It reuses `admin_clones.stop()` (marks inactive; supervisor shuts the process down) and records
+`clone_retired`. Nothing is deleted. Card roles now include Retiring and Retired. Not built: un-retiring (relink an owned clone to bring it back).
+
+## Takeover: the rest (rollback, cancel, retry, main-bot button)
+- **Rollback** (`owner_clone_server_rollback`, fresh sign-in + typed ROLLBACK): puts rows back from `clone_transfer_backup` for the recorded run. Only rows still
+  exactly as they were moved are restored; changed or colliding rows stay and are reported. Refused if the old clone already left, if there is no backup, or for
+  the main bot. Marks the server "Rolled back" (not verified, so it cannot depart).
+- **Cancel (hold)** per server (`owner_clone_server_hold`): a held server is refused by the plan and transfer until resumed. A transfer already running is a single
+  transaction and cannot be interrupted midway; the hold applies before it starts.
+- **Retry / Transfer / Mark ready to leave / Roll back / Cancel** buttons on each row of the transfer monitor; **Main bot authorization** card (two typed confirmations).
+- Still not built: live percent while a transfer runs, restoring rows that changed after the move, backup expiry, a result screen listing every table's rows.

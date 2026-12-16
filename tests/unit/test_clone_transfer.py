@@ -228,11 +228,14 @@ def test_servers_to_move_only_lists_servers_where_the_new_clone_is_present_now()
     with_db(body)
 
 
-def _gate(monkeypatch, pool, state):
+def _gate(monkeypatch, pool, state, dashboard_ok=True):
     async def p():
         return pool
     async def st(old):
         return state
+    async def ok(new):
+        return dashboard_ok                                  # the dashboard approval is tested in test_clone_takeover_acceptance.py
+    monkeypatch.setattr(ct, "_takeover_allows", ok)
     monkeypatch.setattr(ct, "_pool", p)
     monkeypatch.setattr(ct, "source_state", st)
 

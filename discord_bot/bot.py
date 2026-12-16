@@ -525,6 +525,11 @@ class AnimeBotDiscord(commands.Bot):
             clone_redirect.install(self)
         except Exception:
             logger.exception("Clone redirect could not start")
+        try:                                       # takeover: clones only; leaves a server only after verification + dashboard approval
+            from modules import clone_departure
+            clone_departure.install(self)
+        except Exception:
+            logger.exception("Clone departure could not start")
 
     async def on_command_error(self, ctx: commands.Context, error: commands.CommandError):
         # This bot has no legacy prefix commands at all — everything is a

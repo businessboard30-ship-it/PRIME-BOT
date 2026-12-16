@@ -40,6 +40,7 @@ DENY_EXACT = {
     "verification_purchases": "billing / entitlements",
     "verification_qualifications": "billing / entitlements",
     "discord_guilds": "each bot keeps its own server registry row",
+    "discord_cloned_bots": "clone registry and encrypted bot tokens",
     "discord_new_guild_claims": "join bookkeeping of the old bot",
     "discord_dashboard_tokens": "login tokens",
     "discord_invite_cache": "cache, the new bot rebuilds it",
@@ -277,10 +278,25 @@ async def source_state(old: int) -> str:
 
 # ---- the automatic step when the new clone joins a server (replaces the old unconditional migration) ------------------------
 
+async def _takeover_allows(new_clone: int) -> bool:
+    """The owner's dashboard approval for automatic transfer: switched on, for THIS clone as the proposed replacement, not paused.
+    Anything unreadable counts as not approved."""
+    try:
+        from modules import clone_takeover as tk
+        st = await tk.get_approval_state()
+        return st["selected"] == new_clone and tk.usable("auto_transfer_new", st["approvals"], new_clone, st["paused"])
+    except Exception:
+        logger.exception("[clone-transfer] couldn't read the dashboard approval; treating as NOT approved")
+        return False
+
+
 async def auto_migrate_on_join(guild_id: int, new_clone: int) -> List[int]:
     """Called when a clone newly joins a server. Moves data from an earlier clone ONLY if the owner confirmed that pair and that
     clone is not live. Otherwise records a 'blocked' line (visible to the owner) and moves nothing. Returns the clone ids migrated from."""
     done: List[int] = []
+    if not await _takeover_allows(new_clone):
+        logger.info("[clone-transfer] automatic transfer for clone #%s is not approved on the dashboard: nothing moved for guild %s", new_clone, guild_id)
+        return done
     try:
         pool = await _pool()
         async with pool.acquire() as conn:

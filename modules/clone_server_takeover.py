@@ -1,0 +1,342 @@
+# path: modules/clone_server_takeover.py
+"""
+Clone takeover phase 5: controlled, one-server-at-a-time takeover. Reuses modules/clone_transfer.py for the
+actual row moving and modules/clone_takeover.py for the dashboard approvals.
+
+Hard rules (pure functions, unit tested):
+  * nothing runs unless the owner switched on "server_transfer" for the CURRENT proposed replacement (tk.usable);
+  * the main bot (clone_id None) is never a source, and the replacement is never its own source;
+  * a LIVE source is refused (clone_transfer.check_pair), the replacement must be installed in the server, online
+    and its database reachable, otherwise nothing is moved;
+  * every transfer is verified afterwards; only a verified, fully moved server can ever be eligible to depart;
+  * a failed, partial or unverified transfer never makes a clone eligible to leave;
+  * this module never makes a bot leave. It only answers "may it?" and records a ready-to-depart request that the
+    owner (or the separately enabled auto-departure switch) acts on in a later phase.
+Checks we cannot read (bot permissions, setup completeness) are reported as "unavailable", never guessed.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Dict, List, Optional
+
+from modules import clone_takeover as tk
+from modules import clone_transfer as ct
+
+logger = logging.getLogger(__name__)
+
+OK, FAIL, UNAVAILABLE = "ok", "fail", "unavailable"
+
+
+def _check(name: str, status: str, detail: str = "") -> Dict[str, str]:
+    return {"name": name, "status": status, "detail": detail}
+
+
+def preflight_checks(*, replacement_row: Optional[dict], replacement_state: str, installed: bool,
+                     db_ok: bool, permissions_ok: Optional[bool] = None,
+                     setup_ok: Optional[bool] = None) -> List[Dict[str, str]]:
+    """Pure. permissions_ok / setup_ok None = we have no way to read it = unavailable (not a pass, not a fail)."""
+    out = [
+        _check("Replacement is an active clone", OK if replacement_row and replacement_row.get("status") == "active" else FAIL),
+        _check("Replacement is installed in this server", OK if installed else FAIL),
+        _check("Replacement is online", OK if replacement_state == ct.LIVE else FAIL,
+               "" if replacement_state == ct.LIVE else f"state: {replacement_state}"),
+        _check("Database is reachable", OK if db_ok else FAIL),
+    ]
+    for label, v in (("Replacement has the needed permissions", permissions_ok), ("Replacement setup is complete", setup_ok)):
+        out.append(_check(label, UNAVAILABLE if v is None else OK if v else FAIL))
+    return out
+
+
+def preflight_passed(checks: List[Dict[str, str]]) -> bool:
+    """No FAIL. Unavailable checks do not block but are shown to the owner on the confirmation screen."""
+    return not any(c["status"] == FAIL for c in checks)
+
+
+def source_refusal(old: Optional[int], replacement: Optional[int], source_state: str, replacement_row: Optional[dict]) -> str:
+    """Pure. Why this old clone may not be a source ('' = allowed)."""
+    from modules import main_bot_guard as mb
+    if mb.is_main(old):
+        return mb.MAIN_MSG
+    if replacement is None:
+        return "Propose a replacement clone first."
+    if mb.is_main(replacement):
+        return mb.MAIN_MSG
+    ok, why = ct.check_pair(old, replacement, source_state, replacement_row)
+    return "" if ok else why
+
+
+def verify_transfer(before: Dict[str, int], result: Dict[str, dict], remaining: Dict[str, int]) -> Dict[str, Any]:
+    """Pure. before = rows planned per table, result = transfer_guild output, remaining = rows still under the old clone.
+    Verified only if nothing failed, nothing was skipped (skips are conflicts the owner must look at) and nothing remains."""
+    moved = sum(result.get("moved", {}).values())
+    skipped = sum(result.get("skipped", {}).values())
+    failed = len(result.get("failed", {}))
+    left = sum(remaining.values())
+    planned = sum(before.values())
+    verified = failed == 0 and skipped == 0 and left == 0 and moved == planned
+    status = "completed" if verified else ("failed" if moved == 0 and (failed or left) else "partial")
+    return {"verified": verified, "status": status, "planned": planned, "moved": moved, "skipped": skipped,
+            "failed": failed, "remaining": left}
+
+
+def departure_gate(*, verification: Optional[dict], replacement_state: str, approvals: Dict[str, dict],
+                   selected: Optional[int], paused: bool, old: Optional[int], auto: bool) -> Dict[str, Any]:
+    """Pure. May this old clone leave this server? `auto` asks about the automatic path (needs the auto_departure switch);
+    otherwise the owner is asking by hand, which still needs replacement mode and a verified transfer."""
+    from modules import main_bot_guard as mb
+    if mb.is_main(old):
+        return {"allowed": False, "why": mb.MAIN_MSG}
+    if not verification or not verification.get("verified"):
+        return {"allowed": False, "why": "Transfer is missing, failed, partial or not verified."}
+    if replacement_state != ct.LIVE:
+        return {"allowed": False, "why": "Replacement is offline."}
+    if not tk.usable("replacement_mode", approvals, selected, paused):
+        return {"allowed": False, "why": "Replacement mode is not approved (or operations are paused)."}
+    if auto and not tk.usable("auto_departure", approvals, selected, paused):
+        return {"allowed": False, "why": "Automatic departure is not approved."}
+    return {"allowed": True, "why": ""}
+
+
+# ───────────────────────── phase 7: backup and checklist ─────────────────────────
+
+NOT_TRANSFERABLE = ("Discord messages, buttons, menus and panels belong to the old bot and cannot be moved or edited by the "
+                    "replacement. Anything that was posted by the old clone must be posted again from the replacement.")
+
+
+def backup_complete(planned: Dict[str, int], backed_up: Dict[str, int]) -> bool:
+    """Pure. The transfer may start only if every planned table has at least as many backed-up rows as planned."""
+    return all(backed_up.get(t, 0) >= n for t, n in planned.items())
+
+
+def post_migration_checklist(moved_tables) -> List[str]:
+    """Pure. Fixed note about old-bot messages plus the per-feature steps for the tables that actually moved."""
+    return [NOT_TRANSFERABLE] + ct.panel_checklist(moved_tables)
+
+
+async def backup_guild(conn, tables: Dict[str, int], guild_id: int, old: int, new: int, run_key: str) -> Dict[str, int]:
+    """Copy the rows about to move into clone_transfer_backup (committed on its own, so it survives a failed transfer)."""
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS clone_transfer_backup (id BIGSERIAL PRIMARY KEY, run_key TEXT NOT NULL, guild_id BIGINT NOT NULL, "
+        "table_name TEXT NOT NULL, from_clone INTEGER NOT NULL, to_clone INTEGER NOT NULL, row_data JSONB NOT NULL, "
+        "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    await conn.execute("CREATE INDEX IF NOT EXISTS idx_clone_transfer_backup_run ON clone_transfer_backup (run_key)")
+    done: Dict[str, int] = {}
+    for t in tables:
+        if not ct.is_movable(t):
+            continue
+        res = await conn.execute(
+            f'INSERT INTO clone_transfer_backup (run_key, guild_id, table_name, from_clone, to_clone, row_data) '
+            f'SELECT $1, $2, $3, $4, $5, to_jsonb(x) FROM "{t}" x WHERE guild_id = $2 AND clone_id = $4',
+            run_key, guild_id, t, old, new)
+        done[t] = int((res or "INSERT 0 0").split()[-1])
+    return done
+
+
+# ───────────────────────── database side ─────────────────────────
+
+async def _pool():
+    from database import get_pool
+    return await get_pool()
+
+
+async def _ensure(conn) -> None:
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS clone_takeover_servers (guild_id BIGINT NOT NULL, from_clone INTEGER NOT NULL, "
+        "to_clone INTEGER NOT NULL, status TEXT NOT NULL, planned INTEGER, moved INTEGER, skipped INTEGER, failed INTEGER, "
+        "verified BOOLEAN NOT NULL DEFAULT FALSE, departure_ready BOOLEAN NOT NULL DEFAULT FALSE, by_user BIGINT, "
+        "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone, to_clone))")
+    await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ")
+    await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS run_key TEXT")
+    await conn.execute("CREATE TABLE IF NOT EXISTS clone_takeover_holds (guild_id BIGINT NOT NULL, from_clone INTEGER NOT NULL, "
+                       "held_by BIGINT, held_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone))")
+
+
+async def _replacement_context(conn, guild_id: int, replacement: int) -> Dict[str, Any]:
+    from database import db
+    row = await db.get_discord_clone(replacement)
+    state = ct.classify_source(row, await db.get_discord_clone_heartbeat(replacement)) if row else ct.REMOVED
+    installed = bool(await conn.fetchval(
+        "SELECT 1 FROM discord_guilds WHERE guild_id = $1 AND clone_id = $2 AND left_at IS NULL", guild_id, replacement))
+    try:
+        db_ok = (await conn.fetchval("SELECT 1")) == 1
+    except Exception:
+        db_ok = False
+    return {"row": row, "state": state, "installed": installed, "db_ok": db_ok}
+
+
+async def plan(guild_id: int, old: int) -> Dict[str, Any]:
+    """Read-only: preflight checks + the data-transfer plan (rows per table) for one server. Moves nothing."""
+    st = await tk.get_approval_state()
+    sel = st["selected"]
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        if sel is None:
+            return {"allowed": False, "why": "Propose a replacement clone first.", "checks": [], "tables": {}, "records": 0}
+        ctx = await _replacement_context(conn, guild_id, sel)
+        checks = preflight_checks(replacement_row=ctx["row"], replacement_state=ctx["state"],
+                                  installed=ctx["installed"], db_ok=ctx["db_ok"])
+        why = source_refusal(old, sel, await ct.source_state(old), ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
+        tables, skipped = await ct.discover_tables(conn)
+        rows = await ct.plan_guild(conn, tables, guild_id, old) if old is not None else {}
+        held = bool(old is not None and await conn.fetchval(
+            "SELECT 1 FROM clone_takeover_holds WHERE guild_id = $1 AND from_clone = $2", guild_id, old))
+        if held:
+            why = "This server's transfer is cancelled (on hold). Resume it first."
+    approved = tk.usable("server_transfer", st["approvals"], sel, st["paused"])
+    return {"replacement": sel, "old": old, "guild_id": guild_id, "checks": checks, "tables": rows,
+            "records": sum(rows.values()), "never_moved": skipped, "source_refusal": why,
+            "approved": approved, "held": held,
+            "allowed": approved and not why and preflight_passed(checks) and bool(rows),
+            "why": why or ("" if approved else "Server transfer is not approved on the dashboard.")}
+
+
+async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
+    """Move ONE server's data old -> replacement. Refuses unless every gate passes. Never makes a clone leave."""
+    p = await plan(guild_id, old)
+    pool = await _pool()
+    if not p.get("allowed"):
+        why = p.get("why") or "Preflight failed or there is nothing to move."
+        async with pool.acquire() as conn:
+            await tk._ensure_approvals(conn)
+            await tk._log(conn, "transfer_refused", by_user, {"guild_id": guild_id, "from": old, "to": p.get("replacement"), "why": why})
+        return {"ok": False, "why": why, "plan": p}
+    new = p["replacement"]
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "transfer_started", by_user, {"guild_id": guild_id, "from": old, "to": new, "planned": p["records"]})
+        tables, _ = await ct.discover_tables(conn)
+        import time
+        run_key = f"{guild_id}-{old}-{new}-{int(time.time())}"
+        try:
+            backed = await backup_guild(conn, p["tables"], guild_id, old, new, run_key)
+        except Exception:
+            logger.exception("[takeover] backup failed for guild %s; nothing moved", guild_id)
+            await tk._log(conn, "transfer_error", by_user, {"guild_id": guild_id, "from": old, "to": new, "why": "backup failed"})
+            return {"ok": False, "why": "Backup failed, so nothing was moved.", "plan": p}
+        if not backup_complete(p["tables"], backed):
+            return {"ok": False, "why": "Backup was incomplete, so nothing was moved.", "plan": p}
+        result = await ct.transfer_guild(conn, tables, guild_id, old, new)
+        remaining = await ct.plan_guild(conn, tables, guild_id, old)
+        v = verify_transfer(p["tables"], result, remaining)
+        await ct.log_run(conn, guild_id, old, new, "moved" if v["verified"] else "partial", result, "takeover phase 5", by_user)
+        await conn.execute(
+            "INSERT INTO clone_takeover_servers (guild_id, from_clone, to_clone, status, planned, moved, skipped, failed, verified, by_user, run_key) "
+            "VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (guild_id, from_clone, to_clone) DO UPDATE SET status = EXCLUDED.status, "
+            "planned = EXCLUDED.planned, moved = EXCLUDED.moved, skipped = EXCLUDED.skipped, failed = EXCLUDED.failed, "
+            "verified = EXCLUDED.verified, departure_ready = FALSE, by_user = EXCLUDED.by_user, run_key = EXCLUDED.run_key, updated_at = NOW()",
+            guild_id, old, new, v["status"], v["planned"], v["moved"], v["skipped"], v["failed"], v["verified"], by_user, run_key)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "server_transfer", by_user, {"guild_id": guild_id, "from": old, "to": new, **v})
+    return {"ok": v["verified"], "verification": v, "panels": post_migration_checklist(result["moved"]),
+            "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p}
+
+
+async def request_departure(guild_id: int, old: int, by_user: int, auto: bool = False) -> Dict[str, Any]:
+    """Mark a verified server as ready for the old clone to leave. Does NOT make it leave."""
+    st = await tk.get_approval_state()
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        sel = st["selected"]
+        row = await conn.fetchrow("SELECT verified, to_clone FROM clone_takeover_servers WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3",
+                                  guild_id, old, sel if sel is not None else -1)
+        ctx = await _replacement_context(conn, guild_id, sel) if sel is not None else {"state": ct.REMOVED}
+        gate = departure_gate(verification={"verified": bool(row and row["verified"])} if row else None,
+                              replacement_state=ctx["state"], approvals=st["approvals"], selected=sel,
+                              paused=st["paused"], old=old, auto=auto)
+        if gate["allowed"]:
+            await conn.execute("UPDATE clone_takeover_servers SET departure_ready = TRUE, updated_at = NOW() "
+                               "WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3", guild_id, old, sel)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "departure_ready" if gate["allowed"] else "departure_refused", by_user,
+                      {"guild_id": guild_id, "from": old, "to": sel, "why": gate["why"]})
+    return gate
+
+
+async def cancel_pending(by_user: int) -> int:
+    """Cancel pending operations: clear every 'ready for departure' mark that has not been acted on. Returns how many."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        res = await conn.execute("UPDATE clone_takeover_servers SET departure_ready = FALSE, updated_at = NOW() WHERE departure_ready")
+        n = int((res or "UPDATE 0").split()[-1])
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "pending_cancelled", by_user, {"count": n})
+    return n
+
+
+async def set_hold(guild_id: int, old: int, hold: bool, by_user: int) -> None:
+    """Per-server cancel: a held server is refused by plan()/execute_server() until released. Moves nothing."""
+    from modules import main_bot_guard as mb
+    if mb.is_main(old):
+        raise ValueError(mb.MAIN_MSG)
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        if hold:
+            await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+                               guild_id, old, by_user)
+        else:
+            await conn.execute("DELETE FROM clone_takeover_holds WHERE guild_id = $1 AND from_clone = $2", guild_id, old)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "server_held" if hold else "server_released", by_user, {"guild_id": guild_id, "from": old})
+
+
+def rollback_refusal(row: Optional[dict], main_old) -> str:
+    """Pure. Why this server cannot be rolled back ('' = it can)."""
+    from modules import main_bot_guard as mb
+    if mb.is_main(main_old):
+        return mb.MAIN_MSG
+    if not row or not row.get("run_key"):
+        return "No recorded transfer with a backup for this server."
+    if row.get("departed_at"):
+        return "The old clone has already left this server; its data cannot be rolled back to it."
+    if row.get("status") == "rolled_back":
+        return "Already rolled back."
+    return ""
+
+
+async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
+    """Undo a takeover transfer from clone_transfer_backup: rows still exactly as they were moved go back to the old clone.
+    Rows changed since the move, or colliding with new rows under the old clone, are reported and left where they are."""
+    pool = await _pool()
+    st = await tk.get_approval_state()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        row = await conn.fetchrow("SELECT * FROM clone_takeover_servers WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3 "
+                                  "ORDER BY updated_at DESC LIMIT 1", guild_id, old, st["selected"] if st["selected"] is not None else -1)
+        row = dict(row) if row else None
+        why = rollback_refusal(row, old)
+        if why:
+            return {"ok": False, "why": why}
+        new, run_key = row["to_clone"], row["run_key"]
+        restored: Dict[str, int] = {}
+        not_restored: Dict[str, int] = {}
+        async with conn.transaction():
+            for b in await conn.fetch("SELECT table_name, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = $1 GROUP BY table_name", run_key):
+                t = b["table_name"]
+                if not ct.is_movable(t):
+                    continue
+                try:
+                    async with conn.transaction():
+                        res = await conn.execute(
+                            f'UPDATE "{t}" x SET clone_id = $2 WHERE x.ctid IN (SELECT y.ctid FROM "{t}" y JOIN clone_transfer_backup bk '
+                            f'ON bk.run_key = $1 AND bk.table_name = $3 AND to_jsonb(y) = (bk.row_data || jsonb_build_object(\'clone_id\', bk.to_clone)))',
+                            run_key, old, t)
+                    restored[t] = int((res or "UPDATE 0").split()[-1])
+                except Exception:
+                    logger.exception("[takeover] rollback of %s failed for guild %s", t, guild_id)
+                    restored[t] = 0
+                if restored[t] < int(b["n"]):
+                    not_restored[t] = int(b["n"]) - restored[t]
+            await conn.execute("UPDATE clone_takeover_servers SET status = 'rolled_back', verified = FALSE, departure_ready = FALSE, "
+                               "updated_at = NOW() WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3", guild_id, old, new)
+            await ct.log_run(conn, guild_id, new, old, "rolled_back", {"moved": restored, "skipped": not_restored, "failed": {}}, "takeover rollback", by_user)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "rolled_back", by_user, {"guild_id": guild_id, "from": old, "to": new, "restored": sum(restored.values()),
+                                                      "not_restored": sum(not_restored.values())})
+    return {"ok": not not_restored, "restored": restored, "not_restored": not_restored,
+            "message": f"Restored {sum(restored.values())} row(s) to clone #{old}." + (
+                f" {sum(not_restored.values())} row(s) changed since the move or collided and were left on clone #{new}." if not_restored else "")}
