@@ -207,11 +207,11 @@ async def prep_clone_source(sess, body) -> dict:
     async def fn():
         from modules import clone_takeover as tk, main_bot_guard as mb
         if cid is not None and mb.is_main(cid):
-            return {"_error": (422, mb.MAIN_MSG)}
-        await tk.set_source(cid, int(sess["u"]))
+            _refuse(409, mb.MAIN_MSG)
+        await tk.set_source(cid, _actor(sess))
         return {"message": ("All clones will move." if cid is None else f"Only clone #{cid} will move.") + " Approvals were switched off."}
 
-    return {"run": fn}
+    return {"target": f"clone:{cid}" if cid else "clone:all", "fn": fn}
 
 
 async def prep_clone_replacement(sess, body) -> dict:
