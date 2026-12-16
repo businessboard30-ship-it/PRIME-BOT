@@ -160,6 +160,11 @@ async def clone_overview(q) -> dict:
     return await tk.overview(CLONE_LIMIT)
 
 
+async def clone_transfer_monitor(q) -> dict:
+    from modules import clone_transfer_monitor as mon
+    return await mon.monitor()
+
+
 async def prep_clone_replacement(sess, body) -> dict:
     """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
     raw = str(body.get("clone") or "").strip()
@@ -304,4 +309,5 @@ ROUTES = {
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
     "owner_clone_overview": ("servers", clone_overview),
+    "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
 }

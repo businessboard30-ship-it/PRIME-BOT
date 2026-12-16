@@ -39,3 +39,9 @@ the CURRENT proposed clone, a fresh sign-in and the typed word TRANSFER), verifi
 verified transfer with the replacement online (`modules/clone_server_takeover.py`, `owner_clone_server_*` endpoints).
 Not built yet / next: dashboard UI for these three endpoints (phase 6 transfer monitor), actually making the old clone leave, backups before
 migration (phase 7), gating the older `auto_migrate_on_join` path behind the `auto_transfer_new` approval, main-bot separate path (phase 9).
+
+## Takeover control center, phase 6 (transfer monitor)
+Read-only monitor on the Clones page (`owner_clone_transfer_monitor`, `modules/clone_transfer_monitor.py`): per server source/destination, status, tables, records
+identified/moved/skipped/failed, real progress (handled / planned), verification, failed and skipped tables, retry availability, plus the event timeline.
+Not built: live stage/percent during a run (a server moves in one transaction), per-server pause/cancel (the global pause stops new transfers), start/finish
+timestamps beyond last update, per-row log viewer, retry button. Built next: phase 7 backups.
