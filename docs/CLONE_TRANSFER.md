@@ -74,3 +74,9 @@ unactioned ready-for-departure marks. Acceptance status: 1 to 6 built (monitor s
 8 and 9 built; 10 depends on CI.
 Still NOT built: the executor that makes an old clone leave a server, rollback from backup, per-server pause/cancel of a running transfer, a dashboard
 button for the main-bot authorization, the dedicated replacement selector wording ("final retirement" has no executor).
+
+## Takeover departure executor
+`modules/clone_departure.py` runs in each clone's own process (never the main bot), every 60 s. A clone leaves a server only if the takeover was verified, the
+dashboard still has replacement mode on for the same proposed clone and is not paused, the replacement is online, installed there and the DB reachable, and the
+owner either marked the server ready for departure or the separate auto-departure switch is on. All re-checked at the moment of acting. Logged as
+"Old clone left the server" / "could not leave"; `departed_at` is stored. Not built: final retirement (stopping/removing the clone itself), re-joining.

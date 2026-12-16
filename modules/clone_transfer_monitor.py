@@ -48,6 +48,7 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
             "records_skipped": skipped if row else None, "records_failed": failed if row else None,
             "progress": progress(planned, moved, skipped, failed) if row else (0.0 if planned else None),
             "verified": bool(row and row.get("verified")), "departure_ready": bool(row and row.get("departure_ready")),
+            "departed": bool(row and row.get("departed_at")),
             "finished_at": row.get("updated_at") if row else None,
             "failed_tables": (log or {}).get("failed") or {}, "skipped_tables": (log or {}).get("skipped") or {},
             "retry_available": st in ("partial", "failed") and approved,
