@@ -197,6 +197,7 @@ DEV_STORAGE_CHANNEL_ID = int(os.getenv("DEV_STORAGE_CHANNEL_ID", "15411410799136
 WEBSITE_URL = os.getenv("WEBSITE_URL", "https://prime-bot-site.pages.dev").rstrip("/")
 # Canonical public global XP leaderboard page (website/leaderboard/). Level-up announcements link here; no network call is made to build it.
 GLOBAL_LEADERBOARD_URL = f"{WEBSITE_URL}/leaderboard/"
+TRANSFER_FAQ_URL = f"{WEBSITE_URL}/transfer-faq/"
 # Version of the Terms a visitor must accept before the website leaderboard shows data. MUST equal the effective date on website/terms/ (YYYY-MM-DD);
 # bump it when the Terms change and everyone is asked to accept again (tests/unit/test_leaderboard_gate.py checks it matches the page).
 LEADERBOARD_TERMS_VERSION = "2026-12-10"
@@ -506,6 +507,8 @@ PREMIUM_PLUS_SCAM_OPENAI_DAILY = 10          # backup-scan checks per server per
 CUSTOM_ROLE_FEE_USD = 2.99
 # One-time price for a server to keep using a clone that has moved to a new bot.
 KEEP_CLONE_FEE_USD = 10.00
+# Why servers are asked to move. Shown on the transfer notice, the website FAQ and by the bot's AI: keep them saying the same.
+TRANSFER_REASON = "We're bringing everything onto one bot, so fixes and new features only ship once and help is quicker."
 
 # Per-user paid XP boost (discord_bot/cogs/leveling.py's "⚡ Boost XP"
 # button — see leveling-boost-build-prompt.md §2): 2x XP for 7 days, flat
