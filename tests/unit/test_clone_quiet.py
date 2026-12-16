@@ -36,3 +36,25 @@ def test_quiet_blocks_old_clone_writes_but_not_the_transfer(tmp_path):
         asyncio.run(run())
     finally:
         server.cleanup()
+
+
+def test_just_joined_defaults_are_replaced_and_restorable(tmp_path):
+    from modules import clone_server_takeover as sv
+    server = pgserver.get_server(tmp_path)
+
+    async def run():
+        conn = await asyncpg.connect(server.get_uri())
+        await conn.execute("CREATE TABLE cfg (guild_id BIGINT, clone_id INTEGER, v TEXT, UNIQUE (guild_id, clone_id))")
+        await conn.execute("INSERT INTO cfg VALUES (1,5,'owner'), (1,9,'default')")
+        result = await ct.transfer_guild(conn, ["cfg"], 1, 5, 9, replace_run_key="k")
+        assert not result["skipped"] and not result["failed"]
+        assert [tuple(r) for r in await conn.fetch("SELECT clone_id, v FROM cfg")] == [(9, "owner")]
+        await conn.execute("UPDATE cfg SET clone_id = 5")          # what rollback does with moved rows
+        await sv.restore_replaced(conn, "k")
+        assert [tuple(r) for r in await conn.fetch("SELECT clone_id, v FROM cfg ORDER BY 1")] == [(5, "owner"), (9, "default")]
+        await conn.close()
+
+    try:
+        asyncio.run(run())
+    finally:
+        server.cleanup()

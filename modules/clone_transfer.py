@@ -195,7 +195,19 @@ async def _move_table(conn, table: str, guild_id: int, old: int, new: int) -> Tu
     return moved, skipped
 
 
-async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, new: int, on_table=None) -> dict:
+async def _replace_new_rows(conn, table: str, guild_id: int, new: int, run_key: str) -> None:
+    """Back up, then remove, what a just-joined clone created for this server so the old clone's data can take its place."""
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS clone_transfer_replaced (run_key TEXT NOT NULL, guild_id BIGINT NOT NULL, table_name TEXT NOT NULL, "
+        "row_data JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    await conn.execute(f'INSERT INTO clone_transfer_replaced (run_key, guild_id, table_name, row_data) '
+                       f'SELECT $1, $2::bigint, $3, to_jsonb(x) FROM "{table}" x WHERE guild_id = $2::bigint AND clone_id = $4::integer',
+                       run_key, guild_id, table, new)
+    await conn.execute(f'DELETE FROM "{table}" WHERE guild_id = $1 AND clone_id = $2', guild_id, new)
+
+
+async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, new: int, on_table=None,
+                         replace_run_key: Optional[str] = None) -> dict:
     """Moves one server's rows from `old` to `new` in one transaction (savepoint per table). Returns {moved, skipped, failed}."""
     moved, skipped, failed = {}, {}, {}
     async with conn.transaction():
@@ -208,7 +220,10 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
             if not has:
                 continue
             try:
-                m, s = await _move_table(conn, t, guild_id, old, new)
+                async with conn.transaction():               # a failed move also undoes the removal below
+                    if replace_run_key:
+                        await _replace_new_rows(conn, t, guild_id, new, replace_run_key)
+                    m, s = await _move_table(conn, t, guild_id, old, new)
             except Exception as e:                           # one broken table must not stop the others
                 logger.exception("[clone-transfer] %s failed for guild %s", t, guild_id)
                 failed[t] = e.__class__.__name__

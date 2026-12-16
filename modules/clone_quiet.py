@@ -109,10 +109,11 @@ async def auto_transfer_once(bot) -> Optional[int]:
         skip = {r["guild_id"] for r in await conn.fetch(
             "SELECT guild_id FROM clone_takeover_servers WHERE from_clone = $1 "
             "UNION SELECT guild_id FROM clone_takeover_holds WHERE from_clone = $1 "
-            "UNION SELECT guild_id FROM clone_moved_guilds WHERE clone_id = $1 AND paid "
-            "UNION SELECT guild_id FROM clone_quiet_servers WHERE clone_id = $1", my)}
+            "UNION SELECT guild_id FROM clone_moved_guilds WHERE clone_id = $1 AND paid", my)}
         target = None
-        for guild in bot.guilds:
+        # a server left quiet with no result (restart or crash mid-move) is finished first
+        stuck = {r["guild_id"] for r in await conn.fetch("SELECT guild_id FROM clone_quiet_servers WHERE clone_id = $1", my)}
+        for guild in sorted(bot.guilds, key=lambda g: g.id not in stuck):
             if guild.id in skip:
                 continue
             ctx = await sv._replacement_context(conn, guild.id, sel)
@@ -124,8 +125,15 @@ async def auto_transfer_once(bot) -> Optional[int]:
         await quiet(conn, target, my, sel)
     await refresh(my)
     await asyncio.sleep(SETTLE_SECONDS)
-    result = await sv.execute_server(target, my, 0)
+    try:
+        result = await sv.execute_server(target, my, 0, replace_fresh=True)
+    except Exception:
+        # it may or may not have committed: stay quiet, and the next pass finishes this server first
+        logger.exception("[clone-quiet] move failed for guild %s; will retry", target)
+        return target
     plan = result.get("plan") or {}
+    if "verification" in result and not result["ok"]:
+        await sv.rollback(target, my, 0)                # undo the part move, hold it, and let the old clone work again
     async with pool.acquire() as conn:
         if "verification" not in result:                # nothing was moved
             if plan and not plan.get("records") and not plan.get("source_refusal"):
