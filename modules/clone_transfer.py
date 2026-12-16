@@ -195,11 +195,14 @@ async def _move_table(conn, table: str, guild_id: int, old: int, new: int) -> Tu
     return moved, skipped
 
 
-async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, new: int) -> dict:
+async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, new: int, on_table=None) -> dict:
     """Moves one server's rows from `old` to `new` in one transaction (savepoint per table). Returns {moved, skipped, failed}."""
     moved, skipped, failed = {}, {}, {}
     async with conn.transaction():
-        for t in tables:
+        tables = list(tables)
+        for i, t in enumerate(tables):
+            if on_table:
+                await on_table(i, len(tables), t)
             has = await conn.fetchval(f'SELECT 1 FROM "{t}" WHERE guild_id = $1 AND clone_id = $2 LIMIT 1', guild_id, old)
             if not has:
                 continue

@@ -154,6 +154,7 @@ async def _ensure(conn) -> None:
         "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone, to_clone))")
     await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ")
     await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS run_key TEXT")
+    await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS changed_left INTEGER NOT NULL DEFAULT 0")
     await conn.execute("CREATE TABLE IF NOT EXISTS clone_takeover_holds (guild_id BIGINT NOT NULL, from_clone INTEGER NOT NULL, "
                        "held_by BIGINT, held_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone))")
 
@@ -224,7 +225,12 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
             return {"ok": False, "why": "Backup failed, so nothing was moved.", "plan": p}
         if not backup_complete(p["tables"], backed):
             return {"ok": False, "why": "Backup was incomplete, so nothing was moved.", "plan": p}
-        result = await ct.transfer_guild(conn, tables, guild_id, old, new)
+        from modules import clone_progress as cp
+
+        async def on_table(done: int, total: int, table: str) -> None:
+            await cp.report(guild_id, old, done, total, table)
+        result = await ct.transfer_guild(conn, tables, guild_id, old, new, on_table=on_table)
+        await cp.report(guild_id, old, len(tables), len(tables))
         remaining = await ct.plan_guild(conn, tables, guild_id, old)
         v = verify_transfer(p["tables"], result, remaining)
         await ct.log_run(conn, guild_id, old, new, "moved" if v["verified"] else "partial", result, "takeover phase 5", by_user)
@@ -343,7 +349,8 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
                 if restored[t] < int(b["n"]):
                     not_restored[t] = int(b["n"]) - restored[t]
             await conn.execute("UPDATE clone_takeover_servers SET status = 'rolled_back', verified = FALSE, departure_ready = FALSE, "
-                               "updated_at = NOW() WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3", guild_id, old, new)
+                               "changed_left = $4, updated_at = NOW() WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3",
+                               guild_id, old, new, sum(not_restored.values()))
             await ct.log_run(conn, guild_id, new, old, "rolled_back", {"moved": restored, "skipped": not_restored, "failed": {}}, "takeover rollback", by_user)
         await tk._ensure_approvals(conn)
         await tk._log(conn, "rolled_back", by_user, {"guild_id": guild_id, "from": old, "to": new, "restored": sum(restored.values()),

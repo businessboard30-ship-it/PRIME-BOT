@@ -1034,6 +1034,18 @@
     draw();
   }
 
+  function watchProgress(card, s) {
+    var line = h("p", { class: "muted", role: "status", text: "Starting transfer..." }), timer = null, over = false;
+    card.appendChild(line);
+    function poll() {
+      api("owner_clone_progress", { guild: s.guild_id, old: String(s.from_clone) }).then(function (p) {
+        if (p.known && !over) line.textContent = "Transferring: " + p.done + " of " + p.total + " tables (" + p.percent + "%)" + (p.table ? ", " + p.table : "");
+      }).catch(function () {}).then(function () { if (!over) timer = setTimeout(poll, 1500); });
+    }
+    timer = setTimeout(poll, 700);
+    return function () { over = true; clearTimeout(timer); line.remove(); };
+  }
+
   function showResults(card, s) {
     api("owner_clone_results", { guild: s.guild_id, old: String(s.from_clone) }).then(function (j) {
       var old = card.querySelector(".clone-results"); if (old) old.remove();
@@ -1099,7 +1111,8 @@
               if (c === null) return;
               var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
               if (act === "owner_clone_server_hold") b.hold = !s.held;
-              api(act, {}, b).then(function (r) { toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(fail);
+                var stop = act === "owner_clone_server_transfer" ? watchProgress(acts.parentNode, s) : function () {};
+              api(act, {}, b).then(function (r) { stop(); toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(function (e) { stop(); fail(e); });
             });
           } });
         }
@@ -1108,6 +1121,16 @@
         if (s.status === "waiting" || s.status === "approved" || s.held) acts.appendChild(go("owner_clone_server_hold", "", s.held ? "Resume" : "Hold"));
         if (s.rollback_available) acts.appendChild(go("owner_clone_server_rollback", "ROLLBACK", "Roll back", "Only unchanged rows are restored."));
         if (s.verified && !s.departed && !s.departure_ready) acts.appendChild(go("owner_clone_server_departure", "DEPART", "Mark ready to leave", "The clone re-checks all conditions before leaving."));
+        if (s.status === "rolled_back" && !s.departed) acts.appendChild(h("button", { class: "btn sm ghost", text: "Recover changed rows", onclick: function () {
+          var b = { guild: s.guild_id, old: String(s.from_clone) };
+          api("owner_clone_recover_preview", {}, b).then(function (p) {
+            return typedTakeover("RECOVER", p.message + " Rows keep their current values.").then(function (c) {
+              if (c === null) return;
+              b.confirm = c;
+              return api("owner_clone_recover", {}, b).then(function (r) { toast(r.message, "ok"); transferMonitorReload(); });
+            });
+          }).catch(fail);
+        } }));
         if (s.departed) acts.appendChild(go("owner_clone_server_rejoin", "REJOIN", "Confirm rejoin", "Invite the old clone back in Discord first. No data is moved."));
         acts.appendChild(h("button", { class: "btn sm ghost", text: "Table results", onclick: function () { showResults(acts.parentNode, s); } }));
         var bad = Object.keys(s.failed_tables || {}).concat(Object.keys(s.skipped_tables || {}));

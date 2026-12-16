@@ -372,10 +372,37 @@ async def clone_backups(q) -> dict:
 
 async def clone_results(q) -> dict:
     from modules import clone_maintenance as cm
-    gid, old = _int(q("guild")), _int(q("old"))
+    gid, old = _snowflake(q("guild")), _int(q("old"))
     if gid is None or old is None:
         return {"_error": (422, "Give a server id and the old clone number.")}
     return await cm.results(gid, old)
+
+
+async def clone_progress(q) -> dict:
+    from modules import clone_progress as cp
+    gid, old = _snowflake(q("guild")), _int(q("old"))
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+    return await cp.read(gid, old)
+
+
+def _prep_recovery(apply: bool):
+    async def prep(sess, body) -> dict:
+        gid, old = _server_args(body)
+        if gid is None or old is None:
+            return {"_error": (422, "Give a server id and the old clone number.")}
+
+        async def fn():
+            from modules import clone_recovery as rc
+            r = await rc.recover(gid, old, _actor(sess), apply)
+            if not r["ok"]:
+                _refuse(409, r["why"])
+            return r
+        plan = {"target": f"clone_recover:{gid}:{old}", "fn": fn}
+        if apply:
+            plan.update({"fresh": True, "confirm": "RECOVER"})
+        return plan
+    return prep
 
 
 async def prep_backup_retention(sess, body) -> dict:
@@ -459,6 +486,8 @@ WRITES = {
     "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),
     "owner_clone_backup_retention": ("servers", 5, prep_backup_retention),
     "owner_clone_backup_purge": ("servers", 3, prep_backup_purge),
+    "owner_clone_recover_preview": ("servers", 20, _prep_recovery(False)),
+    "owner_clone_recover": ("servers", 5, _prep_recovery(True)),
     "owner_clone_unretire": ("servers", 3, prep_clone_unretire),
     "owner_clone_server_rejoin": ("servers", 5, prep_clone_server_rejoin),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
@@ -474,4 +503,5 @@ ROUTES = {
     "owner_main_bot_status": ("servers", main_bot_status),
     "owner_clone_backups": ("servers", clone_backups),
     "owner_clone_results": ("servers", clone_results),
+    "owner_clone_progress": ("servers", clone_progress),
 }

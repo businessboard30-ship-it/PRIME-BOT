@@ -17,7 +17,7 @@ LABELS = {
     "transfer_refused": "Transfer refused", "transfer_error": "Transfer error",
     "main_auth_on": "Main-bot operation authorized (separate, time-limited)", "main_auth_off": "Main-bot authorization removed",
     "server_held": "Server transfer cancelled (on hold)", "server_released": "Server transfer resumed", "rolled_back": "Transfer rolled back",
-    "clone_retired": "Clone retired", "clone_unretired": "Clone unretired", "clone_rejoined": "Departed clone rejoined",
+    "clone_retired": "Clone retired", "clone_unretired": "Clone unretired", "clone_rejoined": "Departed clone rejoined", "rows_recovered": "Changed rows recovered",
     "backup_retention": "Backup retention changed", "backups_purged": "Expired backups purged", "retirement_refused": "Retirement refused",
     "left_server": "Old clone left the server", "departure_error": "Old clone could not leave",
     "pending_cancelled": "Pending operations cancelled", "departure_ready": "Marked ready for departure", "departure_refused": "Departure refused",
