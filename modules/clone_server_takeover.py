@@ -189,6 +189,8 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
         rows = await ct.plan_guild(conn, tables, guild_id, old) if old is not None else {}
         held = bool(old is not None and await conn.fetchval(
             "SELECT 1 FROM clone_takeover_holds WHERE guild_id = $1 AND from_clone = $2", guild_id, old))
+        if not tk.in_scope(old, st.get("source")):
+            why = "This clone is not the one chosen to move."
         if held:
             why = "This server's transfer is cancelled (on hold). Resume it first."
     approved = tk.usable("server_transfer", st["approvals"], sel, st["paused"])

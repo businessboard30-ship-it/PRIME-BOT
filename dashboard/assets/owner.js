@@ -1284,6 +1284,12 @@
           panes[x[0]] = h("div", { class: "clone-pane" });
           bar.appendChild(buttons[x[0]]); top.appendChild(panes[x[0]]);
         });
+        var src = h("select", { "aria-label": "Which clones move" }, [h("option", { value: "", text: "All clones" })].concat(cards.map(function (c) {
+          return h("option", { value: String(c.clone_id), text: "Only clone #" + c.clone_id + " " + (c.bot_username || "") });
+        })));
+        src.value = j.takeover && j.takeover.source != null ? String(j.takeover.source) : "";
+        src.onchange = function () { api("owner_clone_source_set", {}, { clone: src.value }).then(function (r) { toast(r.message, "ok"); load(); }).catch(function (e) { fail(e); load(); }); };
+        panes.clones.appendChild(field("Which clones move to the replacement", src));
         panes.clones.appendChild(tools); panes.clones.appendChild(list);
         var moves = h("div"); panes.transfers.appendChild(moves);
         transferMonitor(moves);

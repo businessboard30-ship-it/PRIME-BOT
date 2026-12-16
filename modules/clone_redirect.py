@@ -70,6 +70,9 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
         row = await db.get_discord_clone(st["selected"])
         app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
     _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
+    if not tk.in_scope(my_clone_id, st.get("source")):
+        _state = dict(OFF)
+    _state["timed"] = bool(_state["invite"]) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
     if _state["commands"] or _state["interactions"]:
         await load_paid(my_clone_id)
     _at = time.monotonic()
@@ -137,51 +140,51 @@ async def on_join(bot, guild) -> bool:
     return True
 
 
+LEAVE_AFTER_HOURS = 48
+NOTICES_PER_PASS = 20          # paced so a big clone does not send a burst of messages
+
+
+async def _notice_table(conn) -> None:
+    await conn.execute("CREATE TABLE IF NOT EXISTS clone_leave_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                       "timed BOOLEAN NOT NULL, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id, timed))")
+
+
 async def notify_transfers(bot) -> None:
-    """DM the server owner and admins, once per server, when this clone's data starts moving."""
+    """Announce the move in each server and DM its owner and admins. The 48 hour clock starts at the timed notice."""
     import discord
-    my_id = bot.clone_id
+    if not (_state["commands"] or _state["interactions"]) or not _state["invite"]:
+        return
+    my_id, invite, timed = bot.clone_id, _state["invite"], bool(_state.get("timed"))
     async with (await tk._pool()).acquire() as conn:
-        if not await conn.fetchval("SELECT to_regclass('clone_takeover_servers') IS NOT NULL"):
-            return
-        await conn.execute("CREATE TABLE IF NOT EXISTS clone_move_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
-                           "PRIMARY KEY (guild_id, clone_id))")
-        rows = await conn.fetch(
-            "SELECT guild_id, to_clone FROM clone_takeover_servers s WHERE from_clone = $1 AND status <> 'rolled_back' "
-            "AND updated_at > NOW() - INTERVAL '1 day' AND NOT EXISTS (SELECT 1 FROM clone_move_notices n "
-            "WHERE n.guild_id = s.guild_id AND n.clone_id = $1)", my_id)
-    for row in rows:
-        guild = bot.get_guild(row["guild_id"])
-        if guild is None:
-            continue
-        from database import db
-        target = await db.get_discord_clone(row["to_clone"]) or {}
-        invite = invite_url(target.get("application_id") or target.get("bot_user_id"))
-        if invite is None:
-            continue
-        async with (await tk._pool()).acquire() as conn:
-            claimed = await conn.fetchval("INSERT INTO clone_move_notices (guild_id, clone_id) VALUES ($1, $2) "
-                                          "ON CONFLICT DO NOTHING RETURNING guild_id", guild.id, my_id)
-        if not claimed:
-            continue
-        admins = [m for m in guild.members if not m.bot and m.guild_permissions.administrator and m.id != guild.owner_id]
-        people = [guild.owner or await bot.fetch_user(guild.owner_id)] + admins[:9]
-        text = (f"**This bot is moving** ({guild.name}).\nIts saved data is being transferred to a new bot. "
-                "Add the new bot to carry on for free, or pay to keep this one in your server. "
+        await _notice_table(conn)
+        done = {r["guild_id"] for r in await conn.fetch(
+            "SELECT guild_id FROM clone_leave_notices WHERE clone_id = $1 AND timed = $2", my_id, timed)}
+    for guild in [g for g in bot.guilds if g.id not in done and g.id not in _paid][:NOTICES_PER_PASS]:
+        text = (f"**This bot is moving** ({guild.name}).\nAdd the new bot to carry on for free, or pay to keep this one. "
                 "Data that has already moved stays with the new bot.")
-        # announce in the server too: the system channel, else the first channel the bot can post in
+        if timed:
+            text += f"\nIf the new bot is not added within {LEAVE_AFTER_HOURS} hours, this bot will leave the server."
+        sent = False
         for channel in [guild.system_channel] + list(guild.text_channels):
             if channel and channel.permissions_for(guild.me).send_messages:
                 try:
                     await channel.send(text, view=choice_view(guild.id, invite))
+                    sent = True
                     break
                 except discord.HTTPException:
                     continue
-        for person in people:
+        admins = [m for m in guild.members if not m.bot and m.guild_permissions.administrator and m.id != guild.owner_id]
+        for person in ([guild.owner] if guild.owner else []) + admins[:9]:
             try:
                 await person.send(text, view=choice_view(guild.id, invite))
+                sent = True
             except discord.HTTPException:
-                pass                                    # DMs closed
+                pass
+        if sent:       # nobody told means no countdown; it is retried on a later pass
+            async with (await tk._pool()).acquire() as conn:
+                await conn.execute("INSERT INTO clone_leave_notices (guild_id, clone_id, timed) VALUES ($1, $2, $3) "
+                                   "ON CONFLICT DO NOTHING", guild.id, my_id, timed)
+        await asyncio.sleep(2)
 
 
 async def pay(interaction) -> None:

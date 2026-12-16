@@ -197,6 +197,23 @@ async def prep_main_bot_revoke(sess, body) -> dict:
     return {"target": "main_bot:revoke", "fn": fn}
 
 
+async def prep_clone_source(sess, body) -> dict:
+    """Which clone moves to the replacement: blank means all."""
+    raw = str(body.get("clone") or "").strip()
+    cid = _int(raw) if raw else None
+    if raw and cid is None:
+        return {"_error": (422, "Give a clone number.")}
+
+    async def fn():
+        from modules import clone_takeover as tk, main_bot_guard as mb
+        if cid is not None and mb.is_main(cid):
+            return {"_error": (422, mb.MAIN_MSG)}
+        await tk.set_source(cid, int(sess["u"]))
+        return {"message": ("All clones will move." if cid is None else f"Only clone #{cid} will move.") + " Approvals were switched off."}
+
+    return {"run": fn}
+
+
 async def prep_clone_replacement(sess, body) -> dict:
     """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
     raw = str(body.get("clone") or "").strip()
@@ -472,6 +489,7 @@ WRITES = {
     "owner_clone_relink": ("servers", 3, prep_clone_relink),
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
+    "owner_clone_source_set": ("servers", 10, prep_clone_source),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
     "owner_clone_retire": ("servers", 3, prep_clone_retire),
     "owner_clone_pending_cancel": ("servers", 10, prep_clone_pending_cancel),
