@@ -218,7 +218,7 @@ async def prep_clone_revoke(sess, body) -> dict:
     async def fn():
         n = await tk.revoke_all(_actor(sess))
         return {"revoked": n, "message": f"Replacement authorization revoked ({n} approval(s) switched off)."}
-    return {"target": "clone_takeover:revoke", "fn": fn}
+    return {"target": "clone_takeover:revoke", "fn": fn, "fresh": True, "confirm": "REVOKE"}
 
 
 # ───────────────────────── named database cleanup ─────────────────────────
