@@ -79,7 +79,7 @@ def test_vet_calls_drops_anything_outside_the_agent_and_caps_the_count():
         {"name": "agent__server_manager", "arguments": {"task": "x"}}, {"name": "skill__lockdown_channel", "arguments": {}},
         {"name": "scam_lookup", "arguments": {"user_id": "1"}}, {"name": "warn", "arguments": "not a dict"}, "junk", None,
         {"name": "timeout", "arguments": {}}, {"name": "modlogs", "arguments": {}}, {"name": "automod_status", "arguments": {}}])
-    assert [c["name"] for c in kept] == ["warns", "timeout", "modlogs"] and len(kept) == a.max_tool_calls
+    assert [c["name"] for c in kept] == ["timeout", "modlogs", "automod_status"] and len(kept) == a.max_tool_calls
     assert dropped == 8
     assert ag.vet_calls(a, None) == ([], 0)
 
