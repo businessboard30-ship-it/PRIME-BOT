@@ -985,6 +985,25 @@
     box.appendChild(card);
   }
 
+  function transferMonitor(box) {
+    var card = h("div", { class: "card" }, h("h3", { text: "Transfer monitor" }));
+    box.appendChild(card);
+    var na = "unavailable", v = function (x) { return x == null ? na : String(x); };
+    loadInto(card, "owner_clone_transfer_monitor", {}, function (j) {
+      card.textContent = ""; card.appendChild(h("h3", { text: "Transfer monitor" }));
+      card.appendChild(h("p", { class: "muted", text: "Read-only. Progress is records actually handled out of records planned; shown as unavailable when nothing was planned. Each server moves in one step, so there is no partial percentage while it runs." }));
+      if (!j.servers.length) { card.appendChild(h("p", { class: "muted", text: "No servers to move or moved yet." })); return; }
+      card.appendChild(table(["Server", "From", "To", "Status", "Tables", "Records", "Moved", "Skipped", "Failed", "Progress", "Verified", "Details"], j.servers.map(function (s) {
+        var bad = Object.keys(s.failed_tables).concat(Object.keys(s.skipped_tables));
+        return [(s.guild_name || na) + " (" + s.guild_id + ")", "#" + s.from_clone, "#" + s.to_clone, s.status_label, v(s.tables_discovered),
+          v(s.records_identified), v(s.records_transferred), v(s.records_skipped), v(s.records_failed),
+          s.progress == null ? na : s.progress + "%", s.verified ? "yes" : "no",
+          (s.finished_at ? fmt(s.finished_at) + ". " : "") + (bad.length ? "Check: " + bad.join(", ") + ". " : "") + (s.retry_available ? "Retry available." : "")];
+      })));
+      if (j.events.length) card.appendChild(table(["When", "Event", "By"], j.events.map(function (e) { return [fmt(e.at), e.kind + (e.detail && e.detail.guild_id ? " (server " + e.detail.guild_id + ")" : ""), v(e.actor)]; })));
+    });
+  }
+
   function cloneOverview(box) {
     var na = "unavailable";
     var q = h("input", { type: "search", placeholder: "Search name, number or id", "aria-label": "Search clones" });
@@ -1029,6 +1048,7 @@
         if (j.selection) top.appendChild(h("p", null, "Proposed replacement: clone #" + j.selection.clone_id + " ",
           h("button", { class: "btn sm ghost", text: "Clear", onclick: function () { choose(""); } })));
         approvalsPanel(top, j.takeover, load);
+        transferMonitor(top);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
           j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));
