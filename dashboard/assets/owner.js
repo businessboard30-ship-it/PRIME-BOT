@@ -489,6 +489,26 @@
   // No confirmation boxes: the panel does what you click. The server still wants its confirm word on risky actions,
   // so the page sends it for you.
   function typed(word) { return word; }
+
+  /* Clone takeover, retirement and main-bot actions are the exception: the owner types the phrase, it is never filled in.
+     Resolves with what was typed, or null on Cancel / Escape. Inline panel, no browser popup. */
+  function typedTakeover(phrase, body) {
+    return new Promise(function (resolve) {
+      var input = h("input", { type: "text", autocomplete: "off", spellcheck: "false", "aria-label": "Type " + phrase });
+      var ok = h("button", { class: "btn sm danger", text: "Authorize" });
+      var no = h("button", { class: "btn sm ghost", text: "Cancel" });
+      var wrap = h("div", { role: "dialog", "aria-modal": "true", style: "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px" },
+        h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }),
+          h("p", { class: "muted", text: "Type " + phrase + " to continue." }), input, h("div", { class: "owner-bar" }, no, ok)));
+      function done(v) { wrap.remove(); resolve(v); }
+      ok.disabled = true;
+      input.oninput = function () { ok.disabled = input.value !== phrase; };
+      ok.onclick = function () { if (input.value === phrase) done(input.value); };
+      no.onclick = function () { done(null); };
+      wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); else if (e.key === "Enter" && e.target === input) ok.onclick(); };
+      document.body.appendChild(wrap); input.focus();
+    });
+  }
   function fail(e) {
     if (e.message === "401") return;
     toast(e.payload && e.payload.code === "stepup_required" ? "Confirm it's you first: Security page, then try again." : e.message, "bad");
@@ -973,8 +993,9 @@
         it.enabled
           ? h("button", { class: "btn sm ghost", text: "Withdraw", onclick: function () { act({ action: "owner_clone_approval_set", key: it.key, enable: false }); } })
           : h("button", { class: "btn sm", text: "Approve", disabled: t.selected == null, onclick: function () {
-              var c = typed("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + "."); if (c === null) return;
-              act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: c });
+              typedTakeover("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + ".").then(function (c) {
+                if (c !== null) act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: c });
+              });
             } })));
     });
     card.appendChild(h("div", { class: "owner-bar" },
@@ -999,8 +1020,13 @@
         card.appendChild(j.active
           ? h("button", { class: "btn sm ghost", text: "Remove authorization", onclick: function () { api("owner_main_bot_revoke", {}, {}).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail); } })
           : h("button", { class: "btn sm", text: "Authorize main-bot operation", onclick: function () {
-              var c = typed("MAIN BOT", "Authorize a main-bot operation for " + j.minutes + " minutes."); if (c === null) return;
-              api("owner_main_bot_authorize", {}, { confirm: c, acknowledge: "THE MAIN BOT IS LIVE" }).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
+              typedTakeover("MAIN BOT", "Authorize a main-bot operation for " + j.minutes + " minutes.").then(function (c) {
+                if (c === null) return;
+                typedTakeover("THE MAIN BOT IS LIVE", "Second acknowledgement: this concerns the live main bot.").then(function (a) {
+                  if (a === null) return;
+                  api("owner_main_bot_authorize", {}, { confirm: c, acknowledge: a }).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
+                });
+              });
             } }));
       });
     }
@@ -1034,11 +1060,12 @@
       j.servers.forEach(function (s) {
         function go(act, word, label, extra) {
           return h("button", { class: "btn sm " + (act === "owner_clone_server_rollback" ? "ghost" : ""), text: label, onclick: function () {
-            var c = word ? typed(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : "";
-            if (c === null) return;
-            var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
-            if (act === "owner_clone_server_hold") b.hold = !s.held;
-            api(act, {}, b).then(function (r) { toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(fail);
+            (word ? typedTakeover(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : Promise.resolve("")).then(function (c) {
+              if (c === null) return;
+              var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
+              if (act === "owner_clone_server_hold") b.hold = !s.held;
+              api(act, {}, b).then(function (r) { toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(fail);
+            });
           } });
         }
         var acts = h("div", { class: "clone-actions" });
@@ -1146,9 +1173,10 @@
         if (isSelected) actions.appendChild(h("button", { class: "btn sm ghost", text: "Clear replacement", onclick: function () { choose(""); } }));
         else if (c.eligible && c.role !== "Retired") actions.appendChild(h("button", { class: "btn sm", text: "Set as replacement", onclick: function () { choose(String(c.clone_id)); } }));
         if (c.eligible && !isSelected && c.role !== "Retired" && data.selection) actions.appendChild(h("button", { class: "btn sm danger ghost", text: "Retire clone", onclick: function () {
-          var cf = typed("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.");
-          if (cf === null) return;
-          api("owner_clone_retire", {}, { clone: String(c.clone_id), confirm: cf }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+          typedTakeover("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.").then(function (cf) {
+            if (cf === null) return;
+            api("owner_clone_retire", {}, { clone: String(c.clone_id), confirm: cf }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+          });
         } }));
         list.appendChild(h("article", { class: "clone-card" },
           h("div", { class: "clone-card-head" },
