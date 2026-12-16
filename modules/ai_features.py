@@ -278,6 +278,35 @@ def render_support_link(text: str, in_support_server: bool = False) -> str:
     return text
 
 
+# Questions about moving to the new bot: the facts are added to the prompt only when asked, to keep every other chat short.
+_TRANSFER_Q = re.compile(
+    r"\b(transfer(?:r?ed|ring|s)?|migrat\w+|(?:new|old|previous|replacement)\s+bot|(?:bot|this)\s+(?:is\s+)?(?:mov(?:ed|ing)|retir\w+|replac\w+|leav\w+)"
+    r"|keep\s+(?:this|the\s+old)\s+bot|why\s+(?:is|are)\s+(?:you|the\s+bot)\s+(?:moving|leaving))\b", re.IGNORECASE)
+
+
+def transfer_prompt(text: str) -> str:
+    """"" unless the message is about the move."""
+    if not (text and _TRANSFER_Q.search(text)):
+        return ""
+    import config
+    return (
+        "\n\nFACTS about moving to the new bot (use only these; if asked something not covered, say you're not sure and use "
+        f"{SUPPORT_TOKEN}):\n"
+        f"- Why: {config.TRANSFER_REASON}\n"
+        "- Moving is free: an admin adds the new bot using the button on the moving notice.\n"
+        "- A server's saved settings and progress can be carried to the new bot. It happens one server at a time and a backup "
+        "is taken first. With automatic transfer on, the old bot goes quiet in that server for a short while, moves the data, "
+        "checks it and leaves. If the check fails, the move is undone.\n"
+        "- Not carried over: purchases and premium (ask support), public server listings and bump network entries, and "
+        "messages or buttons the old bot posted (post those panels again from the new bot). The new bot asks for the terms again.\n"
+        f"- Keeping the old bot: ${config.KEEP_CLONE_FEE_USD:g} once, for that one server. It stays, panels and buttons keep working "
+        "and nothing needs setting up again. It does not bring back data that already moved.\n"
+        f"- If the notice gives 48 hours and the new bot is not added, the old bot leaves.\n"
+        f"- Full FAQ: {config.TRANSFER_FAQ_URL}\n"
+        "Never pressure anyone to pay; give both choices evenly."
+    )
+
+
 # Premium / credits questions get a fixed answer + the Go Premium button
 # (not left to the model), so the wording is always exact.
 _PREMIUM_Q = re.compile(
@@ -761,6 +790,7 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
 
         # Build conversation with context
         system_content = SYSTEM_PROMPT_ANIME if is_anime_question else SYSTEM_PROMPT_GENERAL
+        system_content += transfer_prompt(message)
         try:
             from config import DISCORD_SUPPORT_SERVER_ID
         except Exception:

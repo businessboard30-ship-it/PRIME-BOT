@@ -113,6 +113,15 @@ async def mark_paid(guild_id: int, clone_id: int) -> None:
     _paid.add(guild_id)
 
 
+def choice_text(headline: str) -> str:
+    """The two choices, in the same words wherever a server is asked to pick."""
+    import config
+    return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
+            "**Move to the new bot (free):** add it, and your server's settings and progress can be carried across.\n"
+            f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once, for this server):** nothing to re-post or set up again, "
+            "and your panels and buttons carry on working.")
+
+
 def choice_view(guild_id: int, invite: Optional[str] = None):
     import discord
     import config
@@ -120,6 +129,8 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     view.add_item(discord.ui.Button(label="Add the new bot (free)", url=invite or _state["invite"]))
     view.add_item(discord.ui.Button(label=f"Keep using this bot (${config.KEEP_CLONE_FEE_USD:g})",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
+    view.add_item(discord.ui.Button(label="Transfer FAQ", url=config.TRANSFER_FAQ_URL, row=1))
+    view.add_item(discord.ui.Button(label="Support server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
     return view
 
 
@@ -131,7 +142,7 @@ async def on_join(bot, guild) -> bool:
     await refresh(my_id)
     if not (_state["commands"] or _state["interactions"]) or guild.id in _paid:
         return False
-    text = ("**This bot has moved.**\nAdd the new bot for free, or pay once to keep using this one in this server.")
+    text = choice_text("This bot has moved")
     targets = [guild.system_channel] + list(guild.text_channels)
     for channel in targets:
         if channel and channel.permissions_for(guild.me).send_messages:
@@ -160,8 +171,7 @@ async def notify_transfers(bot) -> None:
         done = {r["guild_id"] for r in await conn.fetch(
             "SELECT guild_id FROM clone_leave_notices WHERE clone_id = $1 AND timed = $2", my_id, timed)}
     for guild in [g for g in bot.guilds if g.id not in done and g.id not in _paid][:NOTICES_PER_PASS]:
-        text = (f"**This bot is moving** ({guild.name}).\nAdd the new bot to carry on for free, or pay to keep this one. "
-                "Data that has already moved stays with the new bot.")
+        text = choice_text(f"This bot is moving ({guild.name})") + "\nData that has already moved stays with the new bot."
         if timed:
             text += f"\nIf the new bot is not added within {LEAVE_AFTER_HOURS} hours, this bot will leave the server."
         sent = False
