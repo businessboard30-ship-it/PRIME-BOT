@@ -240,6 +240,21 @@ async def prep_clone_approval(sess, body) -> dict:
     return plan
 
 
+async def prep_clone_retire(sess, body) -> dict:
+    """Final retirement of one old clone. Refused unless every gate in modules/clone_retirement.py passes."""
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+
+    async def fn():
+        from modules import clone_retirement as cr
+        r = await cr.retire(cid, _actor(sess))
+        if not r["ok"]:
+            _refuse(409, r["why"])
+        return {"clone_id": cid, "message": r["message"]}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "RETIRE"}
+
+
 async def prep_clone_pending_cancel(sess, body) -> dict:
     async def fn():
         from modules import clone_server_takeover as sv
@@ -338,6 +353,7 @@ WRITES = {
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
+    "owner_clone_retire": ("servers", 3, prep_clone_retire),
     "owner_clone_pending_cancel": ("servers", 10, prep_clone_pending_cancel),
     "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),

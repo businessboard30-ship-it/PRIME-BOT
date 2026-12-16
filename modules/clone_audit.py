@@ -16,6 +16,7 @@ LABELS = {
     "resumed": "Pause lifted", "transfer_started": "Transfer started", "server_transfer": "Transfer finished",
     "transfer_refused": "Transfer refused", "transfer_error": "Transfer error",
     "main_auth_on": "Main-bot operation authorized (separate, time-limited)", "main_auth_off": "Main-bot authorization removed",
+    "clone_retired": "Clone retired", "retirement_refused": "Retirement refused",
     "left_server": "Old clone left the server", "departure_error": "Old clone could not leave",
     "pending_cancelled": "Pending operations cancelled", "departure_ready": "Marked ready for departure", "departure_refused": "Departure refused",
 }
@@ -31,6 +32,9 @@ def describe(kind: str, detail: Optional[dict]) -> str:
         return f"{base}: clone #{d.get('clone_id')}"
     if kind == "approvals_reset":
         return f"{base}: #{d.get('from')} to #{d.get('to')}"
+    if kind in ("clone_retired", "retirement_refused"):
+        tail = f" ({d['why']})" if d.get("why") else ""
+        return f"{base}: clone #{d.get('clone_id')}{tail}"
     if kind in ("left_server", "departure_error"):
         tail = f" ({d['why']})" if d.get("why") else ""
         return f"{base}: server {d.get('guild_id')}, clone #{d.get('from')}{tail}"
