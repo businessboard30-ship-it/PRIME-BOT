@@ -145,6 +145,7 @@ async def _ensure(conn) -> None:
         "to_clone INTEGER NOT NULL, status TEXT NOT NULL, planned INTEGER, moved INTEGER, skipped INTEGER, failed INTEGER, "
         "verified BOOLEAN NOT NULL DEFAULT FALSE, departure_ready BOOLEAN NOT NULL DEFAULT FALSE, by_user BIGINT, "
         "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone, to_clone))")
+    await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ")
 
 
 async def _replacement_context(conn, guild_id: int, replacement: int) -> Dict[str, Any]:
