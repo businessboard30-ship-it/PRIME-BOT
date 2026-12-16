@@ -973,23 +973,34 @@
         it.enabled
           ? h("button", { class: "btn sm ghost", text: "Withdraw", onclick: function () { act({ action: "owner_clone_approval_set", key: it.key, enable: false }); } })
           : h("button", { class: "btn sm", text: "Approve", disabled: t.selected == null, onclick: function () {
-              // a real dialog: typed() auto-accepts on this panel, and takeover approvals must show what will happen
-              if (!window.confirm(it.title + "?\n\n" + it.effect + "\n\nThis applies only to clone #" + t.selected + ".")) return;
-              act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: "APPROVE" });
+              askConfirm({ title: it.title + "?", body: it.effect + "\n\nThis applies only to clone #" + t.selected + ".", word: "APPROVE", confirmText: "Approve", danger: true }).then(function (c) {
+                if (c === null) return;
+                act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: c });
+              });
             } })));
     });
     card.appendChild(h("div", { class: "owner-bar" },
       h("button", { class: "btn sm ghost", text: t.paused ? "Resume approved operations" : "Pause all operations", onclick: function () {
-        if (t.paused && !window.confirm("Resume approved operations?\n\nEvery approval that is still switched on will be able to act again. Nothing new is approved.")) return;
-        act({ action: "owner_clone_takeover_pause", paused: !t.paused });
+        if (t.paused) {
+          askConfirm({ title: "Resume approved operations?", body: "Every approval that is still switched on will be able to act again. Nothing new is approved.", word: "RESUME", confirmText: "Resume", danger: false }).then(function (c) {
+            if (c === null) return;
+            act({ action: "owner_clone_takeover_pause", paused: false });
+          });
+        } else {
+          act({ action: "owner_clone_takeover_pause", paused: true });
+        }
       } }),
       h("button", { class: "btn sm ghost", text: "Cancel pending operations", onclick: function () {
-        if (!window.confirm("Cancel pending operations?\n\nEvery approval except replacement mode will be switched off. Your proposed clone stays selected. No data is deleted or rolled back.")) return;
-        act({ action: "owner_clone_takeover_cancel" });
+        askConfirm({ title: "Cancel pending operations?", body: "Every approval except replacement mode will be switched off. Your proposed clone stays selected. No data is deleted or rolled back.", word: "CANCEL", confirmText: "Cancel", danger: true }).then(function (c) {
+          if (c === null) return;
+          act({ action: "owner_clone_takeover_cancel" });
+        });
       } }),
       h("button", { class: "btn sm ghost", text: "Revoke all authorization", onclick: function () {
-        if (!window.confirm("Revoke all authorization?\n\nEvery takeover approval will be switched off, including replacement mode. No data is transferred or deleted.")) return;
-        act({ action: "owner_clone_approvals_revoke", confirm: "REVOKE" });
+        askConfirm({ title: "Revoke all authorization?", body: "Every takeover approval will be switched off, including replacement mode. No data is transferred or deleted.", word: "REVOKE", confirmText: "Revoke", danger: true }).then(function (c) {
+          if (c === null) return;
+          act({ action: "owner_clone_approvals_revoke", confirm: c });
+        });
       } })));
     box.appendChild(card);
   }
