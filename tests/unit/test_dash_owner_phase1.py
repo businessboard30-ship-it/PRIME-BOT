@@ -36,12 +36,13 @@ def data(own, monkeypatch):
     async def srows(gid): return [{"guild_id": gid, "guild_name": "G"}] if gid == BIG else []
     async def sextra(gid): return {"blocked": None, "premium": [], "reports": {}}
     async def ucard(uid): return {"user_id": uid, "payments": [{"status": "completed", "n": 1, "total": Decimal("4.50")}]}
+    async def user_xp_all(uid): return []
     async def pending(limit=25): return {"rows": [{"payment_id": 1, "user_id": BIG, "amount": Decimal("10.00"), "created_date": NOW}], "total": 1}
     async def failures(limit=25): return []
     async def rev(period, n, now=None): rev.args = (period, n); return {"GHS": [], "USD": []}
     async def expiries(days, limit=40): return []
     for mod, pairs in ((ai, dict(db_ping=ping, guild_counts=counts, clone_heartbeats=beats, server_list=slist,
-                                 server_rows=srows, server_extras=sextra, user_card=ucard)),
+                                 server_rows=srows, server_extras=sextra, user_card=ucard, user_xp_all=user_xp_all)),
                        (am, dict(list_pending=pending, list_failures=failures, revenue_series=rev, upcoming_expiries=expiries))):
         for k, v in pairs.items():
             monkeypatch.setattr(mod, k, v)
