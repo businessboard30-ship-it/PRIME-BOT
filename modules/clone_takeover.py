@@ -81,6 +81,8 @@ def build_cards(rows: List[dict], health: Optional[List[dict]], selected: Option
         out.append({
             "clone_id": cid,
             "bot_username": r.get("bot_username"),
+            # the clone's published avatar, else Discord's default picture for that bot
+            "avatar_url": r.get("avatar_url") or f"https://cdn.discordapp.com/embed/avatars/{(int(r.get('bot_user_id') or 0) >> 22) % 6}.png",
             "bot_user_id": None if r.get("bot_user_id") is None else str(r["bot_user_id"]),
             "application_id": None if r.get("application_id") is None else str(r["application_id"]),
             "status": r.get("status"),
@@ -111,6 +113,13 @@ async def overview(limit: int = 100) -> Dict[str, Any]:
     except Exception:
         logger.exception("[clone-takeover] transfer approvals unavailable")
         approved = None
+    try:
+        async with (await _pool()).acquire() as conn:
+            avatars = {r["clone_id"]: r["avatar_url"] for r in await conn.fetch("SELECT clone_id, avatar_url FROM discord_cloned_bots")}
+    except Exception:
+        logger.exception("[clone-takeover] avatars unavailable")
+        avatars = {}
+    rows = [{**r, "avatar_url": avatars.get(r["clone_id"])} for r in rows]
     retired, retiring = set(), set()
     try:
         from modules import clone_retirement as cr

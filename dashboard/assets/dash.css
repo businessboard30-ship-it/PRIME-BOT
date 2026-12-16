@@ -554,3 +554,4 @@ body.paying{overflow:hidden}
 .clone-safety-note svg{width:20px;height:20px;flex:0 0 20px}
 .clone-safety-note p{flex:1;min-width:0}
 .owner-page .card .clone-identity h3,.owner-page .card .clone-section-head h3{border-top:0;padding-top:0;margin-top:4px}
+.clone-avatar{width:56px;height:56px;flex:none;border-radius:50%;object-fit:cover;background:var(--surface-2)}.clone-card-head .clone-identity{flex:1}

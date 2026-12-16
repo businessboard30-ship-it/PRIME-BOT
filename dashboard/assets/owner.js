@@ -1242,6 +1242,7 @@
         } }));
         list.appendChild(h("article", { class: "clone-card" },
           h("div", { class: "clone-card-head" },
+            h("img", { class: "clone-avatar", src: c.avatar_url, alt: "", loading: "lazy", width: "56", height: "56" }),
             h("div", { class: "clone-identity" }, h("span", { class: "clone-number", text: "CLONE " + c.clone_id }),
               h("h3", { text: c.bot_username || "Unnamed bot" }), h("span", { class: "clone-role", text: c.role || "Registered clone" })),
             pill(c.state || "unknown", stateTone)),
