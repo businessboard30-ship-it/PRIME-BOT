@@ -31,3 +31,11 @@ so confirm before that.
 - Per-person data keyed by (user, clone) that is not tied to a server (e.g. some wallets) stays with the old clone.
 - Moving to/from the main bot (clone_id NULL) is not supported.
 - Tested against a real Postgres with representative tables and constraints, not against the full production schema.
+
+## Takeover control center, phase 5 (controlled server takeover)
+Built: per-server preflight (replacement active, installed in the server, online, DB reachable; permissions and setup completeness are shown as
+"unavailable" because the bot does not record them), a data plan with row counts, a gated transfer (needs the `server_transfer` dashboard approval for
+the CURRENT proposed clone, a fresh sign-in and the typed word TRANSFER), verification, and a departure gate that records "ready to depart" only after a
+verified transfer with the replacement online (`modules/clone_server_takeover.py`, `owner_clone_server_*` endpoints).
+Not built yet / next: dashboard UI for these three endpoints (phase 6 transfer monitor), actually making the old clone leave, backups before
+migration (phase 7), gating the older `auto_migrate_on_join` path behind the `auto_transfer_new` approval, main-bot separate path (phase 9).

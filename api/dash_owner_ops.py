@@ -221,6 +221,57 @@ async def prep_clone_revoke(sess, body) -> dict:
     return {"target": "clone_takeover:revoke", "fn": fn}
 
 
+# ───────────────────────── takeover phase 5: one server at a time ─────────────────────────
+
+def _server_args(body):
+    gid, old = _snowflake(body.get("guild")), _int(body.get("old"))
+    return gid, old
+
+
+async def prep_clone_server_plan(sess, body) -> dict:
+    """Show the preflight checks and the data plan for one server. Read-only: moves nothing."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        return await st.plan(gid, old)
+    return {"target": f"clone_server_plan:{gid}", "fn": fn}
+
+
+async def prep_clone_server_transfer(sess, body) -> dict:
+    """Move ONE server's data to the proposed replacement. Needs the server_transfer approval, passing preflight,
+    a fresh sign-in and the typed word. Never makes a clone leave."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        r = await st.execute_server(gid, old, _actor(sess))
+        if not r["ok"] and "verification" not in r:
+            _refuse(409, r["why"])
+        return {"ok": r["ok"], "verification": r.get("verification"), "panels": r.get("panels", []),
+                "message": "Transfer verified." if r["ok"] else "Transfer did not fully verify. The old clone was not touched further."}
+    return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
+
+
+async def prep_clone_server_departure(sess, body) -> dict:
+    """Mark a verified server as ready for the old clone to leave. Does not make it leave."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        g = await st.request_departure(gid, old, _actor(sess))
+        if not g["allowed"]:
+            _refuse(409, g["why"])
+        return {"message": "Marked ready for departure. Nothing has left yet."}
+    return {"target": f"clone_departure:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "DEPART"}
+
+
 # ───────────────────────── named database cleanup ─────────────────────────
 
 async def prep_db_cleanup_stale(sess, body) -> dict:
@@ -242,6 +293,9 @@ WRITES = {
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
     "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
+    "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
+    "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
+    "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }
 
