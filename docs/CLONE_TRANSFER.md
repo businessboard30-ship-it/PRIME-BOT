@@ -86,3 +86,12 @@ owner either marked the server ready for departure or the separate auto-departur
 approved for the current proposed replacement and not paused, the replacement is online, the clone is in no server and none of its takeover transfers is
 unverified; never the main bot or the replacement. It reuses `admin_clones.stop()` (marks inactive; supervisor shuts the process down) and records
 `clone_retired`. Nothing is deleted. Card roles now include Retiring and Retired. Not built: un-retiring (relink an owned clone to bring it back).
+
+## Takeover: the rest (rollback, cancel, retry, main-bot button)
+- **Rollback** (`owner_clone_server_rollback`, fresh sign-in + typed ROLLBACK): puts rows back from `clone_transfer_backup` for the recorded run. Only rows still
+  exactly as they were moved are restored; changed or colliding rows stay and are reported. Refused if the old clone already left, if there is no backup, or for
+  the main bot. Marks the server "Rolled back" (not verified, so it cannot depart).
+- **Cancel (hold)** per server (`owner_clone_server_hold`): a held server is refused by the plan and transfer until resumed. A transfer already running is a single
+  transaction and cannot be interrupted midway; the hold applies before it starts.
+- **Retry / Transfer / Mark ready to leave / Roll back / Cancel** buttons on each row of the transfer monitor; **Main bot authorization** card (two typed confirmations).
+- Still not built: live percent while a transfer runs, restoring rows that changed after the move, backup expiry, a result screen listing every table's rows.

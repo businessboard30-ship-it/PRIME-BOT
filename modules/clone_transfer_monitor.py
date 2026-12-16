@@ -17,7 +17,7 @@ from modules import clone_transfer as ct
 
 logger = logging.getLogger(__name__)
 
-STATUS_LABEL = {"waiting": "Waiting for approval", "approved": "Approved", "completed": "Completed",
+STATUS_LABEL = {"cancelled": "Cancelled", "rolled_back": "Rolled back", "waiting": "Waiting for approval", "approved": "Approved", "completed": "Completed",
                 "partial": "Partially completed", "failed": "Failed"}
 
 
@@ -28,16 +28,19 @@ def progress(planned: Optional[int], moved: int, skipped: int, failed: int) -> O
     return round(min(100.0, 100.0 * (moved + skipped + failed) / planned), 1)
 
 
-def status_for(row: Optional[dict], approved: bool) -> str:
+def status_for(row: Optional[dict], approved: bool, held: bool = False) -> str:
     """Pure. A recorded run wins; otherwise waiting (not approved) or approved (approved, not run yet)."""
     if row:
         return row["status"] if row["status"] in STATUS_LABEL else "failed"
+    if held:
+        return "cancelled"
     return "approved" if approved else "waiting"
 
 
 def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Optional[dict], approved: bool,
-                records_found: Optional[int], tables_found: Optional[int], log: Optional[dict]) -> Dict[str, Any]:
-    st = status_for(row, approved)
+                records_found: Optional[int], tables_found: Optional[int], log: Optional[dict],
+                held: bool = False) -> Dict[str, Any]:
+    st = status_for(row, approved, held)
     moved = int(row["moved"]) if row and row.get("moved") is not None else 0
     skipped = int(row["skipped"]) if row and row.get("skipped") is not None else 0
     failed = int(row["failed"]) if row and row.get("failed") is not None else 0
@@ -51,7 +54,9 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
             "departed": bool(row and row.get("departed_at")),
             "finished_at": row.get("updated_at") if row else None,
             "failed_tables": (log or {}).get("failed") or {}, "skipped_tables": (log or {}).get("skipped") or {},
-            "retry_available": st in ("partial", "failed") and approved,
+            "retry_available": st in ("partial", "failed", "rolled_back") and approved and not held,
+            "rollback_available": bool(row and row.get("run_key") and not row.get("departed_at") and st in ("completed", "partial", "failed")),
+            "held": held,
             "stage": "Done" if row else "Not started"}
 
 
@@ -76,9 +81,12 @@ async def monitor(limit: int = 200) -> Dict[str, Any]:
                 "failed": json.loads(r["failed"]) if isinstance(r["failed"], str) else r["failed"]}
         names = {r["guild_id"]: r["guild_name"] for r in await conn.fetch(
             "SELECT DISTINCT ON (guild_id) guild_id, guild_name FROM discord_guilds ORDER BY guild_id, joined_at DESC")}
+        holds = {(r["guild_id"], r["from_clone"]) for r in await conn.fetch("SELECT guild_id, from_clone FROM clone_takeover_holds")}
         for key, row in recorded.items():
-            out.append(server_view(key[0], names.get(key[0]), key[1], key[2], row, approved, None, None, logs.get(key)))
+            out.append(server_view(key[0], names.get(key[0]), key[1], key[2], row, approved, None, None, logs.get(key),
+                                   held=(key[0], key[1]) in holds))
         waiting = 0
+        holds = {(r["guild_id"], r["from_clone"]) for r in await conn.fetch("SELECT guild_id, from_clone FROM clone_takeover_holds")}
         if sel is not None:
             tables, _ = await ct.discover_tables(conn)
             olds = {r["clone_id"] for r in await conn.fetch("SELECT clone_id FROM discord_cloned_bots WHERE clone_id <> $1", sel)}
@@ -87,7 +95,8 @@ async def monitor(limit: int = 200) -> Dict[str, Any]:
                     if (gid, old, sel) in recorded:
                         continue
                     plan = await ct.plan_guild(conn, tables, gid, old)
-                    out.append(server_view(gid, names.get(gid), old, sel, None, approved, sum(plan.values()), len(plan), None))
+                    out.append(server_view(gid, names.get(gid), old, sel, None, approved, sum(plan.values()), len(plan), None,
+                                           held=(gid, old) in holds))
                     waiting += 1
     return {"selected": sel, "approved": approved, "paused": st["paused"], "servers": out[:limit], "waiting": waiting,
             "events": await events(20)}
