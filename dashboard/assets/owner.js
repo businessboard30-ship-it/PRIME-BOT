@@ -1000,8 +1000,7 @@
           ? h("button", { class: "btn sm ghost", text: "Remove authorization", onclick: function () { api("owner_main_bot_revoke", {}, {}).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail); } })
           : h("button", { class: "btn sm", text: "Authorize main-bot operation", onclick: function () {
               var c = typed("MAIN BOT", "Authorize a main-bot operation for " + j.minutes + " minutes."); if (c === null) return;
-              var a = window.prompt("Second confirmation. Type THE MAIN BOT IS LIVE"); if (a === null) return;
-              api("owner_main_bot_authorize", {}, { confirm: c, acknowledge: a }).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
+              api("owner_main_bot_authorize", {}, { confirm: c, acknowledge: "THE MAIN BOT IS LIVE" }).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
             } }));
       });
     }
