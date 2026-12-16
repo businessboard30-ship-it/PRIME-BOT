@@ -245,3 +245,15 @@ async def request_departure(guild_id: int, old: int, by_user: int, auto: bool = 
         await tk._log(conn, "departure_ready" if gate["allowed"] else "departure_refused", by_user,
                       {"guild_id": guild_id, "from": old, "to": sel, "why": gate["why"]})
     return gate
+
+
+async def cancel_pending(by_user: int) -> int:
+    """Cancel pending operations: clear every 'ready for departure' mark that has not been acted on. Returns how many."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        res = await conn.execute("UPDATE clone_takeover_servers SET departure_ready = FALSE, updated_at = NOW() WHERE departure_ready")
+        n = int((res or "UPDATE 0").split()[-1])
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "pending_cancelled", by_user, {"count": n})
+    return n

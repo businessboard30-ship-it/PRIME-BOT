@@ -979,6 +979,7 @@
     });
     card.appendChild(h("div", { class: "owner-bar" },
       h("button", { class: "btn sm ghost", text: t.paused ? "Resume approved operations" : "Pause all operations", onclick: function () { act({ action: "owner_clone_takeover_pause", paused: !t.paused }); } }),
+      h("button", { class: "btn sm ghost", text: "Cancel pending operations", onclick: function () { act({ action: "owner_clone_pending_cancel" }); } }),
       h("button", { class: "btn sm ghost", text: "Revoke all authorization", onclick: function () {
         act({ action: "owner_clone_approvals_revoke" });
       } })));
