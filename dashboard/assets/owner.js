@@ -29,7 +29,7 @@
     { id: "visitors", label: "Visitors", icon: "users", group: "Owner only", need: "access", desc: "Who opened the dashboard today, and how traffic is trending." },
     { id: "helpers", label: "Helpers", icon: "users", group: "Owner only", need: "access", desc: "Who can use parts of the panel in Discord." },
     { id: "builds", label: "Built bots", icon: "server", group: "Owner only", need: "servers", desc: "Build-your-own-bot orders: status, retry, database switch." },
-    { id: "clones", label: "Clones", icon: "server", group: "Owner only", need: "servers", desc: "Custom bots: register, relink or stop." },
+    { id: "clones", label: "Clone Management", icon: "server", group: "Owner only", need: "servers", desc: "Every clone, the proposed replacement, register, relink or stop." },
     { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },
     { id: "config", label: "Config", icon: "code", group: "Owner only", need: "config", desc: "Settings the bot is running with (secrets hidden)." },
     { id: "audit", label: "Audit log", icon: "scroll", group: "Owner only", need: "audit", desc: "Everything done from the panel and Discord." },
@@ -960,8 +960,62 @@
     draw();
   }
 
+  function cloneOverview(box) {
+    var na = "unavailable";
+    var q = h("input", { type: "search", placeholder: "Search name, number or id", "aria-label": "Search clones" });
+    function pick(label, opts) { return h("select", { "aria-label": label }, opts.map(function (o) { return h("option", { value: o[0], text: o[1] }); })); }
+    var filt = pick("Filter by state", [["", "All states"], ["online", "Online"], ["offline", "Offline"], ["stopped", "Stopped"]]);
+    var sort = pick("Sort", [["clone_id", "Sort: number"], ["servers", "Sort: servers"], ["members", "Sort: members"], ["last_heartbeat", "Sort: heartbeat"]]);
+    var list = h("div", { class: "grid" }), top = h("div"), data = null;
+    box.appendChild(h("div", { class: "owner-bar" }, q, filt, sort));
+    box.appendChild(top); box.appendChild(list);
+    function choose(id) {
+      api("owner_clone_replacement_set", {}, { clone: id }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+    }
+    function render() {
+      var t = q.value.trim().toLowerCase(), k = sort.value;
+      var cards = data.cards.filter(function (c) {
+        return (!filt.value || c.state === filt.value) && (!t || [c.clone_id, c.bot_username, c.bot_user_id, c.application_id].join(" ").toLowerCase().indexOf(t) >= 0);
+      }).sort(function (a, b) {
+        if (k === "clone_id") return a.clone_id - b.clone_id;
+        var x = a[k] == null ? "" : a[k], y = b[k] == null ? "" : b[k];
+        return x < y ? 1 : x > y ? -1 : 0;
+      });
+      list.textContent = "";
+      cards.forEach(function (c) {
+        var val = function (v) { return v == null ? na : String(v); };
+        var rows = [["Role", c.role], ["Bot user id", val(c.bot_user_id)], ["Application id", val(c.application_id)],
+          ["Last heartbeat", c.last_heartbeat ? fmt(c.last_heartbeat) : "never"], ["Servers", val(c.servers)],
+          ["Members (summed)", val(c.members)], ["Avatar, CPU, memory, hosting", na], ["Last command", na]];
+        list.appendChild(h("div", { class: "card" },
+          h("h3", null, "#" + c.clone_id + " " + (c.bot_username || "unnamed") + " ", pill(c.state, c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn")),
+          table(["", ""], rows),
+          c.warnings.map(function (w) { return h("p", { class: "notice", text: w }); }),
+          !c.eligible ? null : c.role === "Proposed Replacement"
+            ? h("button", { class: "btn sm ghost", text: "Clear selection", onclick: function () { choose(""); } })
+            : h("button", { class: "btn sm", text: "Propose as replacement", onclick: function () { choose(String(c.clone_id)); } })));
+      });
+      if (!cards.length) list.appendChild(h("p", { class: "muted", text: "No clones match." }));
+    }
+    function load() {
+      loadInto(top, "owner_clone_overview", {}, function (j) {
+        data = j; top.textContent = "";
+        top.appendChild(h("p", { class: "muted", text: "PRIME BOT (main) is protected and cannot be selected here. Proposing a replacement is preparation only: it moves no data, redirects nothing and stops nothing." }));
+        if (j.selection) top.appendChild(h("p", null, "Proposed replacement: clone #" + j.selection.clone_id + " ",
+          h("button", { class: "btn sm ghost", text: "Clear", onclick: function () { choose(""); } })));
+        if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
+        else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
+          j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));
+        render();
+      });
+    }
+    q.oninput = filt.onchange = sort.onchange = function () { if (data) render(); };
+    load();
+  }
+
   function clonesPage() {
     var out = h("div", { class: "card" }); shell("clones", out);
+    var over = h("div", { class: "card" }); out.parentNode.insertBefore(over, out); cloneOverview(over);
     function tokenInput(label) { return h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: label, "aria-label": label }); }
     function done(r, what) { toast(what + " " + (r.bot_username || "") + ". " + r.note, "ok"); }
     function draw() {
