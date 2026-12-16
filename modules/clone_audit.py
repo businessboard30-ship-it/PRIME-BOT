@@ -16,7 +16,7 @@ LABELS = {
     "resumed": "Pause lifted", "transfer_started": "Transfer started", "server_transfer": "Transfer finished",
     "transfer_refused": "Transfer refused", "transfer_error": "Transfer error",
     "main_auth_on": "Main-bot operation authorized (separate, time-limited)", "main_auth_off": "Main-bot authorization removed",
-    "departure_ready": "Marked ready for departure", "departure_refused": "Departure refused",
+    "pending_cancelled": "Pending operations cancelled", "departure_ready": "Marked ready for departure", "departure_refused": "Departure refused",
 }
 
 

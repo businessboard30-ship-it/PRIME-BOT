@@ -66,3 +66,11 @@ A separate main-bot authorization exists (`owner_main_bot_authorize`: fresh sign
 expires after 15 minutes; revocable; logged in the timeline). It is only a record: no clone-retirement code reads it, so it does not unlock the ordinary
 controls. Not built: any actual main-bot operation, and a dashboard button for the authorization (endpoints only). Next: phase 10 test sweep, departure
 executor, gate legacy auto_migrate_on_join.
+
+## Takeover control center, phase 10 (sweep)
+The older automatic step (`auto_migrate_on_join`) now also requires the dashboard approval "automatic transfer for newly joining replacement servers" for the
+clone currently proposed (and not paused); the earlier Discord `/admin clonedata` confirmation is still needed too. "Cancel pending operations" clears
+unactioned ready-for-departure marks. Acceptance status: 1 to 6 built (monitor shows no live percent); 7 holds because nothing makes a clone leave yet;
+8 and 9 built; 10 depends on CI.
+Still NOT built: the executor that makes an old clone leave a server, rollback from backup, per-server pause/cancel of a running transfer, a dashboard
+button for the main-bot authorization, the dedicated replacement selector wording ("final retirement" has no executor).
