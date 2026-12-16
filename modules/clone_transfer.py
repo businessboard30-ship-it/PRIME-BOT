@@ -40,6 +40,7 @@ DENY_EXACT = {
     "verification_purchases": "billing / entitlements",
     "verification_qualifications": "billing / entitlements",
     "discord_guilds": "each bot keeps its own server registry row",
+    "discord_cloned_bots": "clone registry and encrypted bot tokens",
     "discord_new_guild_claims": "join bookkeeping of the old bot",
     "discord_dashboard_tokens": "login tokens",
     "discord_invite_cache": "cache, the new bot rebuilds it",
