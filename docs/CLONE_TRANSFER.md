@@ -45,3 +45,10 @@ Read-only monitor on the Clones page (`owner_clone_transfer_monitor`, `modules/c
 identified/moved/skipped/failed, real progress (handled / planned), verification, failed and skipped tables, retry availability, plus the event timeline.
 Not built: live stage/percent during a run (a server moves in one transaction), per-server pause/cancel (the global pause stops new transfers), start/finish
 timestamps beyond last update, per-row log viewer, retry button. Built next: phase 7 backups.
+
+## Takeover control center, phase 7 (data safety)
+Before each takeover transfer the rows about to move are copied into `clone_transfer_backup` (JSON per row, keyed by run). If the backup fails or is
+incomplete nothing moves. The clone registry/bot-token table (`discord_cloned_bots`) joins the never-moved list. Re-running is safe: moved rows no longer
+match the old clone, and destination rows still win collisions (skipped, reported, never overwritten). The result carries a post-migration checklist.
+Not built: an automatic rollback from the backup (backup rows are kept for a manual restore), backup of the legacy `/admin clonedata` path, backup expiry.
+Next: phase 8 audit timeline additions, phase 9 main-bot separate path, departure executor, gating `auto_migrate_on_join`.

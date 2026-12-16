@@ -93,6 +93,41 @@ def departure_gate(*, verification: Optional[dict], replacement_state: str, appr
     return {"allowed": True, "why": ""}
 
 
+# ───────────────────────── phase 7: backup and checklist ─────────────────────────
+
+NOT_TRANSFERABLE = ("Discord messages, buttons, menus and panels belong to the old bot and cannot be moved or edited by the "
+                    "replacement. Anything that was posted by the old clone must be posted again from the replacement.")
+
+
+def backup_complete(planned: Dict[str, int], backed_up: Dict[str, int]) -> bool:
+    """Pure. The transfer may start only if every planned table has at least as many backed-up rows as planned."""
+    return all(backed_up.get(t, 0) >= n for t, n in planned.items())
+
+
+def post_migration_checklist(moved_tables) -> List[str]:
+    """Pure. Fixed note about old-bot messages plus the per-feature steps for the tables that actually moved."""
+    return [NOT_TRANSFERABLE] + ct.panel_checklist(moved_tables)
+
+
+async def backup_guild(conn, tables: Dict[str, int], guild_id: int, old: int, new: int, run_key: str) -> Dict[str, int]:
+    """Copy the rows about to move into clone_transfer_backup (committed on its own, so it survives a failed transfer)."""
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS clone_transfer_backup (id BIGSERIAL PRIMARY KEY, run_key TEXT NOT NULL, guild_id BIGINT NOT NULL, "
+        "table_name TEXT NOT NULL, from_clone INTEGER NOT NULL, to_clone INTEGER NOT NULL, row_data JSONB NOT NULL, "
+        "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    await conn.execute("CREATE INDEX IF NOT EXISTS idx_clone_transfer_backup_run ON clone_transfer_backup (run_key)")
+    done: Dict[str, int] = {}
+    for t in tables:
+        if not ct.is_movable(t):
+            continue
+        res = await conn.execute(
+            f'INSERT INTO clone_transfer_backup (run_key, guild_id, table_name, from_clone, to_clone, row_data) '
+            f'SELECT $1, $2, $3, $4, $5, to_jsonb(x) FROM "{t}" x WHERE guild_id = $2 AND clone_id = $4',
+            run_key, guild_id, t, old, new)
+        done[t] = int((res or "INSERT 0 0").split()[-1])
+    return done
+
+
 # ───────────────────────── database side ─────────────────────────
 
 async def _pool():
@@ -154,6 +189,15 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
     async with pool.acquire() as conn:
         await _ensure(conn)
         tables, _ = await ct.discover_tables(conn)
+        import time
+        run_key = f"{guild_id}-{old}-{new}-{int(time.time())}"
+        try:
+            backed = await backup_guild(conn, p["tables"], guild_id, old, new, run_key)
+        except Exception:
+            logger.exception("[takeover] backup failed for guild %s; nothing moved", guild_id)
+            return {"ok": False, "why": "Backup failed, so nothing was moved.", "plan": p}
+        if not backup_complete(p["tables"], backed):
+            return {"ok": False, "why": "Backup was incomplete, so nothing was moved.", "plan": p}
         result = await ct.transfer_guild(conn, tables, guild_id, old, new)
         remaining = await ct.plan_guild(conn, tables, guild_id, old)
         v = verify_transfer(p["tables"], result, remaining)
@@ -166,7 +210,8 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
             guild_id, old, new, v["status"], v["planned"], v["moved"], v["skipped"], v["failed"], v["verified"], by_user)
         await tk._ensure_approvals(conn)
         await tk._log(conn, "server_transfer", by_user, {"guild_id": guild_id, "from": old, "to": new, **v})
-    return {"ok": v["verified"], "verification": v, "panels": ct.panel_checklist(result["moved"]), "plan": p}
+    return {"ok": v["verified"], "verification": v, "panels": post_migration_checklist(result["moved"]),
+            "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p}
 
 
 async def request_departure(guild_id: int, old: int, by_user: int, auto: bool = False) -> Dict[str, Any]:
