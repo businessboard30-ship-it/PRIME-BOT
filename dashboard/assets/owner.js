@@ -1008,79 +1008,123 @@
   }
 
   function transferMonitor(box) {
-    var card = h("div", { class: "card" }, h("h3", { text: "Transfer monitor" }));
-    box.appendChild(card);
+    var card = h("section", { class: "card clone-section clone-transfers" });
+    var head = h("div", { class: "clone-section-head" },
+      h("div", null, h("span", { class: "clone-eyebrow", text: "OPERATIONS" }), h("h3", { text: "Transfer activity" }),
+        h("p", { class: "muted", text: "Review each server move, verify its result and take an explicitly approved next step." })),
+      h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { transferMonitorReload(); } }));
+    card.appendChild(head); box.appendChild(card);
     transferMonitorReload = function () { transferMonitor(card.parentNode ? (function () { var n = card.parentNode; n.removeChild(card); return n; })() : box); };
-    var na = "unavailable", v = function (x) { return x == null ? na : String(x); };
+    var na = "Unavailable", v = function (x) { return x == null ? na : String(x); };
     loadInto(card, "owner_clone_transfer_monitor", {}, function (j) {
-      card.textContent = ""; card.appendChild(h("h3", { text: "Transfer monitor" }));
-      card.appendChild(h("p", { class: "muted", text: "Read-only. Progress is records actually handled out of records planned; shown as unavailable when nothing was planned. Each server moves in one step, so there is no partial percentage while it runs." }));
-      if (!j.servers.length) { card.appendChild(h("p", { class: "muted", text: "No servers to move or moved yet." })); return; }
-      card.appendChild(table(["Server", "From", "To", "Status", "Tables", "Records", "Moved", "Skipped", "Failed", "Progress", "Verified", "Details", "Actions"], j.servers.map(function (s) {
-        function go(act, word, text, extra) {
-          return h("button", { class: "btn sm ghost", text: text, onclick: function () {
-            var c = word ? typed(word, text + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : "";
+      card.textContent = ""; card.appendChild(head);
+      if (!j.servers.length) {
+        card.appendChild(h("div", { class: "clone-empty" }, h("span", { class: "clone-empty-icon", text: "↗" }),
+          h("strong", { text: "No transfer activity yet" }), h("p", { class: "muted", text: "Server transfers will appear here after you approve and start one." })));
+        return;
+      }
+      var summary = h("div", { class: "clone-mini-stats" });
+      var verified = j.servers.filter(function (s) { return !!s.verified; }).length;
+      var failed = j.servers.filter(function (s) { return Number(s.records_failed || 0) > 0 || Object.keys(s.failed_tables || {}).length > 0; }).length;
+      [[j.servers.length,"Servers tracked"],[verified,"Verified"],[failed,"Need attention"]].forEach(function (x) {
+        summary.appendChild(h("div", { class: "clone-mini-stat" }, h("b", { text: String(x[0]) }), h("span", { text: x[1] })));
+      });
+      card.appendChild(summary);
+      var grid = h("div", { class: "clone-transfer-list" }); card.appendChild(grid);
+      j.servers.forEach(function (s) {
+        function go(act, word, label, extra) {
+          return h("button", { class: "btn sm " + (act === "owner_clone_server_rollback" ? "ghost" : ""), text: label, onclick: function () {
+            var c = word ? typed(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : "";
             if (c === null) return;
             var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
             if (act === "owner_clone_server_hold") b.hold = !s.held;
             api(act, {}, b).then(function (r) { toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(fail);
           } });
         }
-        var acts = [];
-        if (!s.held && (s.status === "waiting" || s.status === "approved" || s.retry_available) && j.approved) acts.push(go("owner_clone_server_transfer", "TRANSFER", s.retry_available ? "Retry" : "Transfer", "A backup is taken first."));
-        if (s.status === "waiting" || s.status === "approved" || s.held) acts.push(go("owner_clone_server_hold", "", s.held ? "Resume" : "Cancel"));
-        if (s.rollback_available) acts.push(go("owner_clone_server_rollback", "ROLLBACK", "Roll back", "Rows unchanged since the move go back to the old clone."));
-        if (s.verified && !s.departed && !s.departure_ready) acts.push(go("owner_clone_server_departure", "DEPART", "Mark ready to leave", "Nothing leaves until the clone checks every condition again."));
-        var bad = Object.keys(s.failed_tables).concat(Object.keys(s.skipped_tables));
-        return [(s.guild_name || na) + " (" + s.guild_id + ")", "#" + s.from_clone, "#" + s.to_clone, s.status_label, v(s.tables_discovered),
-          v(s.records_identified), v(s.records_transferred), v(s.records_skipped), v(s.records_failed),
-          s.progress == null ? na : s.progress + "%", s.verified ? "yes" : "no",
-          (s.finished_at ? fmt(s.finished_at) + ". " : "") + (bad.length ? "Check: " + bad.join(", ") + ". " : "") + (s.departed ? "Old clone left. " : s.departure_ready ? "Ready to leave. " : ""),
-          h("div", null, acts)];
-      })));
-      if (j.events.length) card.appendChild(table(["When", "Event", "By"], j.events.map(function (e) { return [fmt(e.at), e.kind + (e.detail && e.detail.guild_id ? " (server " + e.detail.guild_id + ")" : ""), v(e.actor)]; })));
+        var acts = h("div", { class: "clone-actions" });
+        if (!s.held && (s.status === "waiting" || s.status === "approved" || s.retry_available) && j.approved) acts.appendChild(go("owner_clone_server_transfer", "TRANSFER", s.retry_available ? "Retry transfer" : "Start transfer", "A backup is taken first."));
+        if (s.status === "waiting" || s.status === "approved" || s.held) acts.appendChild(go("owner_clone_server_hold", "", s.held ? "Resume" : "Hold"));
+        if (s.rollback_available) acts.appendChild(go("owner_clone_server_rollback", "ROLLBACK", "Roll back", "Only unchanged rows are restored."));
+        if (s.verified && !s.departed && !s.departure_ready) acts.appendChild(go("owner_clone_server_departure", "DEPART", "Mark ready to leave", "The clone re-checks all conditions before leaving."));
+        var bad = Object.keys(s.failed_tables || {}).concat(Object.keys(s.skipped_tables || {}));
+        var statusTone = s.verified ? "ok" : (s.records_failed || bad.length ? "bad" : "warn");
+        var metrics = [
+          ["Tables",v(s.tables_discovered)],["Records found",v(s.records_identified)],
+          ["Moved",v(s.records_transferred)],["Skipped",v(s.records_skipped)],["Failed",v(s.records_failed)]
+        ];
+        var meter = h("div", { class: "clone-progress" },
+          h("div", { class: "clone-progress-label" }, h("span", { text: "Transfer progress" }), h("b", { text: s.progress == null ? "Unavailable" : s.progress + "%" })),
+          h("div", { class: "clone-progress-track" }, h("span", { style: "width:" + (s.progress == null ? 0 : Math.max(0,Math.min(100,Number(s.progress)))) + "%" })));
+        var item = h("article", { class: "clone-transfer-card" },
+          h("div", { class: "clone-transfer-head" },
+            h("div", null, h("strong", { text: s.guild_name || "Unnamed server" }), h("small", { text: "Server ID " + s.guild_id })),
+            pill(s.status_label || s.status, statusTone)),
+          h("div", { class: "clone-route" }, h("span", null, h("small", { text: "SOURCE" }), h("b", { text: "Clone #" + s.from_clone })),
+            h("span", { class: "clone-route-line" }), h("span", null, h("small", { text: "REPLACEMENT" }), h("b", { text: "Clone #" + s.to_clone }))),
+          meter,
+          h("div", { class: "clone-transfer-metrics" }, metrics.map(function (m) { return h("div", null, h("span", { text: m[0] }), h("b", { text: m[1] })); })),
+          h("div", { class: "clone-transfer-foot" }, h("span", { text: s.verified ? "Verification passed" : "Not yet verified" }),
+            h("span", { text: s.departed ? "Old clone departed" : s.departure_ready ? "Ready to leave" : s.finished_at ? "Updated " + fmt(s.finished_at) : "Awaiting action" })),
+          bad.length ? h("p", { class: "clone-warning", text: "Review required: " + bad.join(", ") }) : null,
+          acts);
+        grid.appendChild(item);
+      });
+      if (j.events.length) {
+        var recent = h("details", { class: "clone-recent-events" }, h("summary", { text: "Recent transfer events (" + j.events.length + ")" }));
+        recent.appendChild(table(["When","Event","By"], j.events.map(function (e) { return [fmt(e.at), e.kind + (e.detail && e.detail.guild_id ? " · server " + e.detail.guild_id : ""), v(e.actor)]; })));
+        card.appendChild(recent);
+      }
     });
   }
 
-  function timelinePanel(box) {
-    var card = h("div", { class: "card" }, h("h3", { text: "Activity timeline" })), data = null;
-    var kind = h("select", { "aria-label": "Filter by event" }), term = h("input", { type: "search", placeholder: "Clone number or server id", "aria-label": "Filter timeline" });
-    var body = h("div");
-    card.appendChild(h("div", { class: "owner-bar" }, kind, term)); card.appendChild(body); box.appendChild(card);
+    function timelinePanel(box) {
+    var card = h("section", { class: "card clone-section clone-timeline" }, h("div", { class: "clone-section-head" },
+      h("div", null, h("span", { class: "clone-eyebrow", text: "ACCOUNTABILITY" }), h("h3", { text: "Activity history" }),
+        h("p", { class: "muted", text: "A trace of approvals and actions taken in clone management." }))));
+    var kind = h("select", { "aria-label": "Filter by event" }), term = h("input", { type: "search", placeholder: "Find a clone or server ID", "aria-label": "Filter timeline" });
+    var body = h("div", { class: "clone-event-list" });
+    card.appendChild(h("div", { class: "clone-filterbar" }, kind, term)); card.appendChild(body); box.appendChild(card);
     function draw() {
       var t = term.value.trim(), k = kind.value;
       var rows = data.events.filter(function (e) {
         var d = e.detail || {};
-        return (!k || e.kind === k) && (!t || [d.clone_id, d.from, d.to, d.guild_id].join(" ").indexOf(t) >= 0);
+        return (!k || e.kind === k) && (!t || [d.clone_id,d.from,d.to,d.guild_id].join(" ").indexOf(t) >= 0);
       });
       body.textContent = "";
-      body.appendChild(rows.length ? table(["When", "Event", "By"], rows.map(function (e) { return [fmt(e.at), e.text, e.actor == null ? "unavailable" : e.actor]; }))
-        : h("p", { class: "muted", text: "No matching events." }));
+      if (!rows.length) { body.appendChild(h("p", { class: "muted", text: "No events match these filters." })); return; }
+      rows.forEach(function (e) {
+        body.appendChild(h("article", { class: "clone-event" },
+          h("span", { class: "clone-event-dot" }),
+          h("div", null, h("strong", { text: e.text || e.kind }), h("p", { class: "muted", text: "By " + (e.actor == null ? "Unavailable" : e.actor) })),
+          h("time", { text: fmt(e.at) })));
+      });
     }
+    var data = null;
     loadInto(body, "owner_clone_timeline", {}, function (j) {
-      data = j; kind.appendChild(h("option", { value: "", text: "All events" }));
+      data = j; kind.appendChild(h("option", { value: "", text: "All activity" }));
       Object.keys(j.kinds).forEach(function (key) { kind.appendChild(h("option", { value: key, text: j.kinds[key] })); });
       term.oninput = kind.onchange = draw; draw();
     });
   }
 
-  function cloneOverview(box) {
-    var na = "unavailable";
-    var q = h("input", { type: "search", placeholder: "Search name, number or id", "aria-label": "Search clones" });
+    function cloneOverview(box) {
+    var na = "Unavailable";
+    box.classList.add("clone-center");
+    var q = h("input", { type: "search", placeholder: "Search by bot name, clone number or ID", "aria-label": "Search clones" });
     function pick(label, opts) { return h("select", { "aria-label": label }, opts.map(function (o) { return h("option", { value: o[0], text: o[1] }); })); }
-    var filt = pick("Filter by state", [["", "All states"], ["online", "Online"], ["offline", "Offline"], ["stopped", "Stopped"]]);
-    var sort = pick("Sort", [["clone_id", "Sort: number"], ["servers", "Sort: servers"], ["members", "Sort: members"], ["last_heartbeat", "Sort: heartbeat"]]);
-    var list = h("div", { class: "grid" }), top = h("div"), data = null;
-    box.appendChild(h("div", { class: "owner-bar" }, q, filt, sort));
-    box.appendChild(top); box.appendChild(list);
+    var filt = pick("Filter clones by status", [["","All statuses"],["online","Online"],["offline","Offline"],["stopped","Stopped"]]);
+    var sort = pick("Sort clones", [["clone_id","Clone number"],["servers","Most servers"],["members","Most members"],["last_heartbeat","Latest heartbeat"]]);
+    var list = h("div", { class: "clone-grid" }), top = h("div", { class: "clone-overview-content" }), data = null;
+    var tools = h("div", { class: "clone-toolbar" }, h("div", { class: "clone-search" }, icon("search"), q), filt, sort);
+    box.appendChild(tools); box.appendChild(top); box.appendChild(list);
     function choose(id) {
       api("owner_clone_replacement_set", {}, { clone: id }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
     }
     function render() {
       var t = q.value.trim().toLowerCase(), k = sort.value;
       var cards = data.cards.filter(function (c) {
-        return (!filt.value || c.state === filt.value) && (!t || [c.clone_id, c.bot_username, c.bot_user_id, c.application_id].join(" ").toLowerCase().indexOf(t) >= 0);
-      }).sort(function (a, b) {
+        return (!filt.value || c.state === filt.value) && (!t || [c.clone_id,c.bot_username,c.bot_user_id,c.application_id].join(" ").toLowerCase().indexOf(t) >= 0);
+      }).sort(function (a,b) {
         if (k === "clone_id") return a.clone_id - b.clone_id;
         var x = a[k] == null ? "" : a[k], y = b[k] == null ? "" : b[k];
         return x < y ? 1 : x > y ? -1 : 0;
@@ -1088,38 +1132,64 @@
       list.textContent = "";
       cards.forEach(function (c) {
         var val = function (v) { return v == null ? na : String(v); };
-        var rows = [["Role", c.role], ["Bot user id", val(c.bot_user_id)], ["Application id", val(c.application_id)],
-          ["Last heartbeat", c.last_heartbeat ? fmt(c.last_heartbeat) : "never"], ["Servers", val(c.servers)],
-          ["Members (summed)", val(c.members)], ["Avatar, CPU, memory, hosting", na], ["Last command", na]];
-        list.appendChild(h("div", { class: "card" },
-          h("h3", null, "#" + c.clone_id + " " + (c.bot_username || "unnamed") + " ", pill(c.state, c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn")),
-          table(["", ""], rows),
-          c.warnings.map(function (w) { return h("p", { class: "notice", text: w }); }),
-          (c.eligible && c.role !== "Proposed Replacement" && c.role !== "Retired" && data.selection)
-            ? h("button", { class: "btn sm ghost", text: "Retire this clone", onclick: function () {
-                var cf = typed("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.");
-                if (cf === null) return;
-                api("owner_clone_retire", {}, { clone: String(c.clone_id), confirm: cf }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
-              } }) : null,
-          !c.eligible ? null : c.role === "Proposed Replacement"
-            ? h("button", { class: "btn sm ghost", text: "Clear selection", onclick: function () { choose(""); } })
-            : h("button", { class: "btn sm", text: "Propose as replacement", onclick: function () { choose(String(c.clone_id)); } })));
+        var stateTone = c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn";
+        var isSelected = c.role === "Proposed Replacement";
+        var stats = h("div", { class: "clone-card-stats" },
+          [["Servers",val(c.servers)],["Members",val(c.members)],["Heartbeat",c.last_heartbeat ? fmt(c.last_heartbeat) : "Never"]].map(function (x) {
+            return h("div", null, h("span", { text: x[0] }), h("b", { text: x[1] }));
+          }));
+        var details = h("details", { class: "clone-card-details" }, h("summary", { text: "Technical details" }),
+          h("dl", null, h("dt", { text: "Bot user ID" }), h("dd", { text: val(c.bot_user_id) }),
+            h("dt", { text: "Application ID" }), h("dd", { text: val(c.application_id) }),
+            h("dt", { text: "Role" }), h("dd", { text: c.role || "Clone" })));
+        var actions = h("div", { class: "clone-card-actions" });
+        if (isSelected) actions.appendChild(h("button", { class: "btn sm ghost", text: "Clear replacement", onclick: function () { choose(""); } }));
+        else if (c.eligible && c.role !== "Retired") actions.appendChild(h("button", { class: "btn sm", text: "Set as replacement", onclick: function () { choose(String(c.clone_id)); } }));
+        if (c.eligible && !isSelected && c.role !== "Retired" && data.selection) actions.appendChild(h("button", { class: "btn sm danger ghost", text: "Retire clone", onclick: function () {
+          var cf = typed("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.");
+          if (cf === null) return;
+          api("owner_clone_retire", {}, { clone: String(c.clone_id), confirm: cf }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+        } }));
+        list.appendChild(h("article", { class: "clone-card" },
+          h("div", { class: "clone-card-head" },
+            h("div", { class: "clone-identity" }, h("span", { class: "clone-number", text: "CLONE " + c.clone_id }),
+              h("h3", { text: c.bot_username || "Unnamed bot" }), h("span", { class: "clone-role", text: c.role || "Registered clone" })),
+            pill(c.state || "unknown", stateTone)),
+          isSelected ? h("div", { class: "clone-selected" }, icon("check-circle"), h("span", { text: "Current proposed replacement" })) : null,
+          stats,
+          c.warnings && c.warnings.length ? h("div", { class: "clone-card-warnings" }, c.warnings.map(function (w) { return h("p", { text: w }); })) : null,
+          details, actions));
       });
-      if (!cards.length) list.appendChild(h("p", { class: "muted", text: "No clones match." }));
+      if (!cards.length) list.appendChild(h("div", { class: "clone-empty" }, h("strong", { text: "No clones found" }), h("p", { class: "muted", text: "Try changing the search or status filter." })));
     }
     function load() {
       loadInto(top, "owner_clone_overview", {}, function (j) {
         data = j; top.textContent = "";
-        top.appendChild(h("p", { class: "muted", text: "PRIME BOT (main) is protected and cannot be selected here. Proposing a replacement is preparation only: it moves no data, redirects nothing and stops nothing." }));
-        if (j.selection) top.appendChild(h("p", null, "Proposed replacement: clone #" + j.selection.clone_id + " ",
-          h("button", { class: "btn sm ghost", text: "Clear", onclick: function () { choose(""); } })));
+        var cards = j.cards || [], online = cards.filter(function (c) { return c.state === "online"; }).length;
+        var offline = cards.filter(function (c) { return c.state === "offline"; }).length;
+        var selected = j.selection ? "Clone #" + j.selection.clone_id : "None selected";
+        top.appendChild(h("div", { class: "clone-hero" },
+          h("div", { class: "clone-hero-copy" }, h("span", { class: "clone-eyebrow", text: "INFRASTRUCTURE CONTROL" }),
+            h("h2", { text: "Clone management" }),
+            h("p", { text: "Monitor every bot instance, choose a replacement and control each migration step from one place." })),
+          h("div", { class: "clone-hero-state" }, h("span", { text: "MAIN BOT" }), h("b", { text: "PRIME BOT" }), pill("Protected","ok"))));
+        var stats = h("div", { class: "clone-summary" });
+        [[cards.length,"Registered clones"],[online,"Online"],[offline,"Offline"],[selected,"Proposed replacement"]].forEach(function (x) {
+          stats.appendChild(h("div", { class: "clone-summary-card" }, h("span", { text: x[1] }), h("b", { text: String(x[0]) })));
+        });
+        top.appendChild(stats);
+        top.appendChild(h("div", { class: "clone-safety-note" }, icon("shield-check"),
+          h("p", { text: "No action happens just because a clone is selected. Selection is preparation only. Transfers, redirects, departures and retirement remain separately controlled by your explicit approvals." })));
+        if (j.selection) top.appendChild(h("div", { class: "clone-selected-banner" },
+          h("div", null, h("span", { class: "clone-eyebrow", text: "CURRENT PROPOSAL" }), h("strong", { text: "Clone #" + j.selection.clone_id + " is the proposed replacement." })),
+          h("button", { class: "btn sm ghost", text: "Clear proposal", onclick: function () { choose(""); } })));
         approvalsPanel(top, j.takeover, load);
         transferMonitor(top);
         timelinePanel(top);
         mainBotPanel(top);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
-        else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
-          j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));
+        else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Legacy Discord approvals exist: " +
+          j.approved_transfers.map(function (a) { return "clone #" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Review and revoke these using /admin clonedata status." }));
         render();
       });
     }
@@ -1127,39 +1197,61 @@
     load();
   }
 
-  function clonesPage() {
-    var out = h("div", { class: "card" }); shell("clones", out);
-    var over = h("div", { class: "card" }); out.parentNode.insertBefore(over, out); cloneOverview(over);
+    function clonesPage() {
+    var out = h("div", { class: "card clone-registry" }); shell("clones", out);
+    var over = h("div", { class: "card clone-management-panel" }); out.parentNode.insertBefore(over, out); cloneOverview(over);
     function tokenInput(label) { return h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: label, "aria-label": label }); }
     function done(r, what) { toast(what + " " + (r.bot_username || "") + ". " + r.note, "ok"); }
     function draw() {
       out.textContent = "";
       loadInto(out, "owner_clones", {}, function (j) {
-        out.appendChild(h("p", { class: "muted", text: "Tokens are sent once, stored encrypted, and never shown again. Each action needs a fresh sign-in (Security page). " + j.stop_note }));
-        var tok = tokenInput("Bot token for a new clone");
-        out.appendChild(h("div", { class: "owner-bar" }, tok, h("button", { class: "btn sm", text: "Register my clone", onclick: function () {
-          var c = typed("REGISTER", "Register a new clone for your account."); if (c === null) return;
-          var t = tok.value; tok.value = "";
-          api("owner_clone_register", {}, { token: t, confirm: c }).then(function (r) { done(r, "Registered"); draw(); }).catch(fail);
-        } })));
-        var rid = h("input", { type: "text", inputmode: "numeric", placeholder: "Clone number", "aria-label": "Clone number to relink" }), rtok = tokenInput("New bot token");
-        out.appendChild(h("div", { class: "owner-bar" }, rid, rtok, h("button", { class: "btn sm ghost", text: "Relink my clone", onclick: function () {
-          var c = typed("RELINK", "Point clone " + rid.value + " at a new bot token. Its data stays."); if (c === null) return;
-          var t = rtok.value; rtok.value = "";
-          api("owner_clone_relink", {}, { clone: rid.value.trim(), token: t, confirm: c }).then(function (r) { done(r, "Relinked to"); draw(); }).catch(fail);
-        } })));
-        out.appendChild(h("h3", { text: "All clones" }));
-        out.appendChild(j.rows.length ? table(["#", "Bot", "Owner", "Status", "Last heartbeat", "Created", ""], j.rows.map(function (r) {
-          return [r.clone_id, r.bot_username, r.owner_id, r.status, r.last_heartbeat ? fmt(r.last_heartbeat) : "never", fmt(r.created_at), r.status !== "active" ? "" : rowBtn("Stop", function () {
-            var c = typed("STOP", "Stop clone #" + r.clone_id + " (" + (r.bot_username || "unnamed") + "). Its servers lose the bot until it is relinked."); if (c === null) return;
+        var intro = h("div", { class: "clone-section-head" },
+          h("div", null, h("span", { class: "clone-eyebrow", text: "BOT REGISTRY" }), h("h3", { text: "Register and maintain clones" }),
+            h("p", { class: "muted", text: "Add a new bot instance or safely relink an existing clone. Credentials are never displayed again." })));
+        out.appendChild(intro);
+        out.appendChild(h("div", { class: "clone-safety-note" }, icon("lock"),
+          h("p", { text: "Bot tokens are sent once and stored encrypted. Every sensitive action requires a fresh sign-in from the Security page. " + j.stop_note })));
+        var registerToken = tokenInput("Paste the new clone bot token");
+        var register = h("section", { class: "clone-registry-action" },
+          h("div", null, h("span", { class: "clone-eyebrow", text: "ADD INSTANCE" }), h("h4", { text: "Register a clone" }), h("p", { class: "muted", text: "Connect a new bot token to your owner account." })),
+          h("div", { class: "clone-registry-form" }, registerToken, h("button", { class: "btn sm", text: "Register clone", onclick: function () {
+            var c = typed("REGISTER", "Register a new clone for your account."); if (c === null) return;
+            var t = registerToken.value; registerToken.value = "";
+            api("owner_clone_register", {}, { token: t, confirm: c }).then(function (r) { done(r, "Registered"); draw(); }).catch(fail);
+          } })));
+        var rid = h("input", { type: "text", inputmode: "numeric", placeholder: "Clone number", "aria-label": "Clone number to relink" });
+        var rtok = tokenInput("Paste replacement bot token");
+        var relink = h("section", { class: "clone-registry-action" },
+          h("div", null, h("span", { class: "clone-eyebrow", text: "UPDATE CREDENTIALS" }), h("h4", { text: "Relink an existing clone" }), h("p", { class: "muted", text: "Replace its bot token without changing its stored data." })),
+          h("div", { class: "clone-registry-form" }, rid, rtok, h("button", { class: "btn sm ghost", text: "Relink clone", onclick: function () {
+            var c = typed("RELINK", "Point clone " + rid.value + " at a new bot token. Its data stays."); if (c === null) return;
+            var t = rtok.value; rtok.value = "";
+            api("owner_clone_relink", {}, { clone: rid.value.trim(), token: t, confirm: c }).then(function (r) { done(r, "Relinked to"); draw(); }).catch(fail);
+          } })));
+        out.appendChild(h("div", { class: "clone-registry-grid" }, register, relink));
+        out.appendChild(h("div", { class: "clone-section-head clone-registry-list-head" },
+          h("div", null, h("span", { class: "clone-eyebrow", text: "REGISTERED INSTANCES" }), h("h3", { text: "All registered clones" }),
+            h("p", { class: "muted", text: "Stopping a clone interrupts its service. The record and stored data are retained." }))));
+        if (!j.rows.length) { out.appendChild(h("p", { class: "muted", text: "No clones registered yet." })); return; }
+        var rows = h("div", { class: "clone-registry-list" }); out.appendChild(rows);
+        j.rows.forEach(function (r) {
+          var action = r.status !== "active" ? h("span", { class: "muted", text: "Not running" }) : rowBtn("Stop clone", function () {
+            var c = typed("STOP", "Stop clone #" + r.clone_id + " (" + (r.bot_username || "unnamed") + "). Its servers lose the bot until it is relinked.");
+            if (c === null) return;
             api("owner_clone_stop", {}, { clone: String(r.clone_id), confirm: c }).then(function (x) { toast(x.message, "ok"); draw(); }).catch(fail);
-          })]; })) : h("p", { class: "muted", text: "No clones." }));
+          });
+          rows.appendChild(h("article", { class: "clone-registry-row" },
+            h("div", null, h("strong", { text: "Clone #" + r.clone_id + " · " + (r.bot_username || "Unnamed bot") }),
+              h("small", { text: "Owner " + r.owner_id + " · Added " + fmt(r.created_at) })),
+            h("div", null, pill(r.status, r.status === "active" ? "ok" : "warn"), h("small", { text: "Heartbeat " + (r.last_heartbeat ? fmt(r.last_heartbeat) : "never") })),
+            action));
+        });
       });
     }
     draw();
   }
 
-  function databasePage() {
+    function databasePage() {
     var out = h("div", { class: "card" }); shell("database", out);
     function draw() {
       out.textContent = "";
