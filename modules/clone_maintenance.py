@@ -57,7 +57,7 @@ async def _retention(conn) -> int:
 
 
 _EXPIRED = ("b.created_at < NOW() - make_interval(days => $1) AND NOT EXISTS (SELECT 1 FROM clone_takeover_servers s "
-            "WHERE s.run_key = b.run_key AND NOT s.verified AND s.status <> 'rolled_back')")
+            "WHERE s.run_key = b.run_key AND ((NOT s.verified AND s.status <> 'rolled_back') OR s.changed_left > 0))")
 
 
 async def backups() -> Dict[str, Any]:

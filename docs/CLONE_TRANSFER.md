@@ -104,10 +104,16 @@ All four are owner-dashboard only, need a fresh sign-in and a typed word (except
 - **Unretire:** reactivates a retired clone. All takeover approvals and its pending departure marks are switched off first.
 - **Rejoin:** invite the departed clone back in Discord, then confirm. It only clears the departed mark; no data moves (use Roll back).
 
-## Known gaps (not built yet)
-- Live progress while a transfer is running (progress is shown after each run).
-- Recovering rows that changed after migration (rollback leaves them on the replacement).
-- Main-bot migration (not supported).
+## Live progress
+While a transfer started from the dashboard runs, the page polls per-table progress. It is informational only.
+
+## Recovering changed rows
+After a rollback, rows edited on the replacement are left there. "Recover changed rows" previews, then (typed `RECOVER`, fresh sign-in) moves
+them back with their current values, matched on the primary key or a plain unique index. It never overwrites an old-clone row or re-creates a
+deleted one, and skips tables with no usable key. Backups with rows still left over are not purged.
+
+## Known gaps
+- Main-bot migration is not supported.
 
 ## Full-schema test
 `tests/integration/test_clone_full_schema_postgres.py` builds the real schema on an empty Postgres and runs backup, transfer and the rollback row
