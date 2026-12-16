@@ -160,7 +160,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "161"
+SCHEMA_VERSION = "162"
+# "161" -> "162" reorders the giveaway-draft columns and 035_cat_wallet.sql so an empty database can be built. No new objects.
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -3269,18 +3270,6 @@ class Database:
             "ALTER TABLE discord_giveaways ADD COLUMN IF NOT EXISTS auto_reroll_hours INTEGER"
         )
         # Same extras on the draft so they survive the wizard flow.
-        await conn.execute(
-            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ"
-        )
-        await conn.execute(
-            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS embed_color TEXT"
-        )
-        await conn.execute(
-            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS bonus_entries_json TEXT"
-        )
-        await conn.execute(
-            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS auto_reroll_hours INTEGER"
-        )
 
         # Premium owner gifts (free level-ups / XP boosts): audit ledger + giveaway prize column.
         await conn.execute("""
@@ -3303,8 +3292,6 @@ class Database:
             "CREATE INDEX IF NOT EXISTS idx_premium_gifts_guild ON discord_premium_gifts (guild_id, created_at DESC)")
         await conn.execute(
             "ALTER TABLE discord_giveaways ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
-        await conn.execute(
-            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
 
         # Christmas: advent calendar claims + Secret Santa events.
         await conn.execute("""
@@ -3380,6 +3367,21 @@ class Database:
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )
         """)
+        # Added after the table first shipped: must run after the CREATE, or a fresh database fails.
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS scheduled_start_at TIMESTAMPTZ"
+        )
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS embed_color TEXT"
+        )
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS bonus_entries_json TEXT"
+        )
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS auto_reroll_hours INTEGER"
+        )
+        await conn.execute(
+            "ALTER TABLE discord_giveaway_drafts ADD COLUMN IF NOT EXISTS prize_gift_json TEXT")
 
         # --- Discord port: general-purpose scheduled messages (feature expansion) -
         # Distinct from discord_autopost_config (that's the fixed self-promo
@@ -6073,6 +6075,11 @@ class Database:
         market_voice_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "067_market_voice.sql"
         if market_voice_migration.exists():
             await conn.execute(market_voice_migration.read_text())
+
+        # The shared cat wallet must exist before 068 (primole) and 049 below, or a fresh database fails.
+        early_wallet = pathlib.Path(__file__).parent / "database" / "migrations" / "035_cat_wallet.sql"
+        if early_wallet.exists():
+            await conn.execute(early_wallet.read_text())
 
         # Primole (Phase 7): the primole column on the shared wallet. Additive/idempotent.
         primole_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "068_primole.sql"
