@@ -2067,7 +2067,9 @@ class AIToolsCog(commands.Cog):
         if tools and response and ai_planner.claims_unrun_actions(str(response)):
             return ai_planner.UNRUN_NOTICE, None             # no command ran: never show an invented "done" list as a result
         answer = response or "AI service error. Try again later."
-        answer = f"{answer}{self._retirement_notice(guild_id)}"
+        notice = self._retirement_notice(guild_id)
+        if notice:
+            answer = ai_voice.VoiceReply(f"{answer}{notice}") if getattr(answer, "voice", False) else f"{answer}{notice}"
         return answer, None
 
     _PEERS = None            # (when, ids): who counts as one of our test bots, cached a minute
