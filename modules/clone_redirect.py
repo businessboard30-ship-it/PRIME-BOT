@@ -46,9 +46,11 @@ def compute_state(my_clone_id: Optional[int], selected: Optional[int], approvals
     invite = invite_url(repl_app_id)
     if invite is None:
         return dict(OFF)
-    return {"commands": tk.usable("command_redirect", approvals, selected, paused),
-            "interactions": tk.usable("interaction_redirect", approvals, selected, paused),
-            "invite": invite, "replacement": selected}
+    commands = tk.usable("command_redirect", approvals, selected, paused)
+    interactions = tk.usable("interaction_redirect", approvals, selected, paused)
+    if not (commands or interactions):
+        return dict(OFF)                       # nothing approved: no invite, no replacement, nothing to say
+    return {"commands": commands, "interactions": interactions, "invite": invite, "replacement": selected}
 
 
 def message(invite: str) -> str:
