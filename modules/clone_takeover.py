@@ -240,6 +240,19 @@ async def revoke_all(by_user: int) -> int:
     return int(n or 0)
 
 
+async def cancel_pending(by_user: int) -> int:
+    """Cancel pending operations: every switch except replacement mode goes off. The proposal and replacement mode
+    stay, so the owner can approve again later. Returns how many were on."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        await _ensure_approvals(conn)
+        n = await conn.fetchval("SELECT COUNT(*) FROM clone_takeover_approvals WHERE enabled AND key <> $1", PRECONDITION)
+        await conn.execute("UPDATE clone_takeover_approvals SET enabled = FALSE WHERE enabled AND key <> $1", PRECONDITION)
+        await _log(conn, "cancelled_pending", by_user, {"was_on": int(n or 0)})
+    return int(n or 0)
+
+
 async def set_paused(paused: bool, by_user: int) -> None:
     """Pause stops every approved operation from acting; resume only lifts the pause, it approves nothing new."""
     pool = await _pool()

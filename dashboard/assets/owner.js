@@ -973,16 +973,23 @@
         it.enabled
           ? h("button", { class: "btn sm ghost", text: "Withdraw", onclick: function () { act({ action: "owner_clone_approval_set", key: it.key, enable: false }); } })
           : h("button", { class: "btn sm", text: "Approve", disabled: t.selected == null, onclick: function () {
-              var c = typed("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + "."); if (c === null) return;
-              act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: c });
+              // a real dialog: typed() auto-accepts on this panel, and takeover approvals must show what will happen
+              if (!window.confirm(it.title + "?\n\n" + it.effect + "\n\nThis applies only to clone #" + t.selected + ".")) return;
+              act({ action: "owner_clone_approval_set", key: it.key, enable: true, confirm: "APPROVE" });
             } })));
     });
     card.appendChild(h("div", { class: "owner-bar" },
-      h("button", { class: "btn sm ghost", text: t.paused ? "Resume approved operations" : "Pause all operations", onclick: function () { act({ action: "owner_clone_takeover_pause", paused: !t.paused }); } }),
+      h("button", { class: "btn sm ghost", text: t.paused ? "Resume approved operations" : "Pause all operations", onclick: function () {
+        if (t.paused && !window.confirm("Resume approved operations?\n\nEvery approval that is still switched on will be able to act again. Nothing new is approved.")) return;
+        act({ action: "owner_clone_takeover_pause", paused: !t.paused });
+      } }),
+      h("button", { class: "btn sm ghost", text: "Cancel pending operations", onclick: function () {
+        if (!window.confirm("Cancel pending operations?\n\nEvery approval except replacement mode will be switched off. Your proposed clone stays selected. No data is deleted or rolled back.")) return;
+        act({ action: "owner_clone_takeover_cancel" });
+      } }),
       h("button", { class: "btn sm ghost", text: "Revoke all authorization", onclick: function () {
-        var c = typed("REVOKE", "Switch every takeover approval off for the proposed replacement. This does not transfer or delete data.");
-        if (c === null) return;
-        act({ action: "owner_clone_approvals_revoke", confirm: c });
+        if (!window.confirm("Revoke all authorization?\n\nEvery takeover approval will be switched off, including replacement mode. No data is transferred or deleted.")) return;
+        act({ action: "owner_clone_approvals_revoke", confirm: "REVOKE" });
       } })));
     box.appendChild(card);
   }

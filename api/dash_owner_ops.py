@@ -212,6 +212,15 @@ async def prep_clone_pause(sess, body) -> dict:
     return {"target": "clone_takeover:pause", "fn": fn}
 
 
+async def prep_clone_cancel(sess, body) -> dict:
+    from modules import clone_takeover as tk
+
+    async def fn():
+        n = await tk.cancel_pending(_actor(sess))
+        return {"cancelled": n, "message": f"Pending operations cancelled ({n} approval(s) switched off)."}
+    return {"target": "clone_takeover:cancel", "fn": fn}
+
+
 async def prep_clone_revoke(sess, body) -> dict:
     from modules import clone_takeover as tk
 
@@ -241,6 +250,7 @@ WRITES = {
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
     "owner_clone_takeover_pause": ("servers", 10, prep_clone_pause),
+    "owner_clone_takeover_cancel": ("servers", 10, prep_clone_cancel),
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),
 }

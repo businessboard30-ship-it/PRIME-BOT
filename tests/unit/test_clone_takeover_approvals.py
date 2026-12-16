@@ -113,7 +113,7 @@ def test_unknown_approval_and_refusal_reason(fake):
 def test_pause_resume_revoke(fake):
     assert call("POST", token="owner", body={"action": "owner_clone_takeover_pause", "paused": True})[0] == 200
     assert call("POST", token="owner", body={"action": "owner_clone_takeover_pause", "paused": False})[0] == 200
-    s, j, _ = call("POST", token="owner", body={"action": "owner_clone_approvals_revoke"})
+    s, j, _ = call("POST", token="owner", body={"action": "owner_clone_approvals_revoke", "confirm": "REVOKE"})
     assert s == 200
     assert fake.calls == [("pause", True, OWNER_ID), ("pause", False, OWNER_ID), ("revoke", OWNER_ID)]
 
@@ -123,3 +123,23 @@ def test_non_owner_cannot_touch_approvals(fake):
     for body in ({"action": "owner_clone_takeover_pause", "paused": True}, {"action": "owner_clone_approvals_revoke"}):
         assert call("POST", token="sid", body=body)[0] == 403
     assert fake.calls == []
+
+
+def test_revoke_needs_typed_word_and_fresh_signin(fake):
+    assert call("POST", token="owner", body={"action": "owner_clone_approvals_revoke"})[0] == 422
+    fake.sessions["owner"]["fresh_until"] = 0
+    assert call("POST", token="owner", body={"action": "owner_clone_approvals_revoke", "confirm": "REVOKE"})[0] == 403
+    assert fake.calls == []
+
+
+def test_cancel_pending_is_owner_only(fake, monkeypatch):
+    async def cancel_pending(by):
+        fake.calls.append(("cancel", by))
+        return 2
+    monkeypatch.setattr(tk, "cancel_pending", cancel_pending)
+    body = {"action": "owner_clone_takeover_cancel"}
+    assert call("POST", token="sid", body=body)[0] == 403
+    assert fake.calls == []
+    s, j, _ = call("POST", token="owner", body=body)
+    assert s == 200 and j["cancelled"] == 2
+    assert fake.calls == [("cancel", OWNER_ID)]
