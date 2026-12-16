@@ -169,6 +169,14 @@ async def notify_transfers(bot) -> None:
         text = (f"**This bot is moving** ({guild.name}).\nIts saved data is being transferred to a new bot. "
                 "Add the new bot to carry on for free, or pay to keep this one in your server. "
                 "Data that has already moved stays with the new bot.")
+        # announce in the server too: the system channel, else the first channel the bot can post in
+        for channel in [guild.system_channel] + list(guild.text_channels):
+            if channel and channel.permissions_for(guild.me).send_messages:
+                try:
+                    await channel.send(text, view=choice_view(guild.id, invite))
+                    break
+                except discord.HTTPException:
+                    continue
         for person in people:
             try:
                 await person.send(text, view=choice_view(guild.id, invite))
