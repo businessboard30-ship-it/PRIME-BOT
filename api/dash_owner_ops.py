@@ -319,6 +319,37 @@ async def prep_clone_server_transfer(sess, body) -> dict:
     return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
 
 
+async def prep_clone_server_hold(sess, body) -> dict:
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+    hold = body.get("hold") is True
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        try:
+            await st.set_hold(gid, old, hold, _actor(sess))
+        except ValueError as e:
+            _refuse(409, str(e))
+        return {"message": "Server transfer cancelled (on hold)." if hold else "Server transfer resumed."}
+    return {"target": f"clone_hold:{gid}:{old}", "fn": fn}
+
+
+async def prep_clone_server_rollback(sess, body) -> dict:
+    """Roll one server's transfer back from its backup. Fresh sign-in and typed ROLLBACK."""
+    gid, old = _server_args(body)
+    if gid is None or old is None:
+        return {"_error": (422, "Give a server id and the old clone number.")}
+
+    async def fn():
+        from modules import clone_server_takeover as st
+        r = await st.rollback(gid, old, _actor(sess))
+        if "why" in r:
+            _refuse(409, r["why"])
+        return r
+    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "ROLLBACK"}
+
+
 async def prep_clone_server_departure(sess, body) -> dict:
     """Mark a verified server as ready for the old clone to leave. Does not make it leave."""
     gid, old = _server_args(body)
@@ -359,6 +390,8 @@ WRITES = {
     "owner_clone_approvals_revoke": ("servers", 10, prep_clone_revoke),
     "owner_main_bot_authorize": ("servers", 3, prep_main_bot_authorize),
     "owner_main_bot_revoke": ("servers", 10, prep_main_bot_revoke),
+    "owner_clone_server_hold": ("servers", 30, prep_clone_server_hold),
+    "owner_clone_server_rollback": ("servers", 5, prep_clone_server_rollback),
     "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
     "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
     "owner_clone_server_departure": ("servers", 10, prep_clone_server_departure),

@@ -986,20 +986,58 @@
     box.appendChild(card);
   }
 
+  var transferMonitorReload = function () {};
+
+  function mainBotPanel(box) {
+    var card = h("div", { class: "card" }, h("h3", { text: "Main bot authorization" }));
+    box.appendChild(card);
+    function draw() {
+      loadInto(card, "owner_main_bot_status", {}, function (j) {
+        card.textContent = ""; card.appendChild(h("h3", { text: "Main bot authorization" }));
+        card.appendChild(h("p", { class: "muted", text: "PRIME BOT is refused by every clone control. This only records a separate " + j.minutes + "-minute authorization; no clone control accepts it." }));
+        card.appendChild(j.active ? h("p", { class: "notice", text: "Authorized until " + fmt(j.expires_at) + "." }) : h("p", { class: "muted", text: "Not authorized." }));
+        card.appendChild(j.active
+          ? h("button", { class: "btn sm ghost", text: "Remove authorization", onclick: function () { api("owner_main_bot_revoke", {}, {}).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail); } })
+          : h("button", { class: "btn sm", text: "Authorize main-bot operation", onclick: function () {
+              var c = typed("MAIN BOT", "Authorize a main-bot operation for " + j.minutes + " minutes."); if (c === null) return;
+              var a = window.prompt("Second confirmation. Type THE MAIN BOT IS LIVE"); if (a === null) return;
+              api("owner_main_bot_authorize", {}, { confirm: c, acknowledge: a }).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail);
+            } }));
+      });
+    }
+    draw();
+  }
+
   function transferMonitor(box) {
     var card = h("div", { class: "card" }, h("h3", { text: "Transfer monitor" }));
     box.appendChild(card);
+    transferMonitorReload = function () { transferMonitor(card.parentNode ? (function () { var n = card.parentNode; n.removeChild(card); return n; })() : box); };
     var na = "unavailable", v = function (x) { return x == null ? na : String(x); };
     loadInto(card, "owner_clone_transfer_monitor", {}, function (j) {
       card.textContent = ""; card.appendChild(h("h3", { text: "Transfer monitor" }));
       card.appendChild(h("p", { class: "muted", text: "Read-only. Progress is records actually handled out of records planned; shown as unavailable when nothing was planned. Each server moves in one step, so there is no partial percentage while it runs." }));
       if (!j.servers.length) { card.appendChild(h("p", { class: "muted", text: "No servers to move or moved yet." })); return; }
-      card.appendChild(table(["Server", "From", "To", "Status", "Tables", "Records", "Moved", "Skipped", "Failed", "Progress", "Verified", "Details"], j.servers.map(function (s) {
+      card.appendChild(table(["Server", "From", "To", "Status", "Tables", "Records", "Moved", "Skipped", "Failed", "Progress", "Verified", "Details", "Actions"], j.servers.map(function (s) {
+        function go(act, word, text, extra) {
+          return h("button", { class: "btn sm ghost", text: text, onclick: function () {
+            var c = word ? typed(word, text + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : "";
+            if (c === null) return;
+            var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
+            if (act === "owner_clone_server_hold") b.hold = !s.held;
+            api(act, {}, b).then(function (r) { toast(r.message || "Done.", "ok"); transferMonitorReload(); }).catch(fail);
+          } });
+        }
+        var acts = [];
+        if (!s.held && (s.status === "waiting" || s.status === "approved" || s.retry_available) && j.approved) acts.push(go("owner_clone_server_transfer", "TRANSFER", s.retry_available ? "Retry" : "Transfer", "A backup is taken first."));
+        if (s.status === "waiting" || s.status === "approved" || s.held) acts.push(go("owner_clone_server_hold", "", s.held ? "Resume" : "Cancel"));
+        if (s.rollback_available) acts.push(go("owner_clone_server_rollback", "ROLLBACK", "Roll back", "Rows unchanged since the move go back to the old clone."));
+        if (s.verified && !s.departed && !s.departure_ready) acts.push(go("owner_clone_server_departure", "DEPART", "Mark ready to leave", "Nothing leaves until the clone checks every condition again."));
         var bad = Object.keys(s.failed_tables).concat(Object.keys(s.skipped_tables));
         return [(s.guild_name || na) + " (" + s.guild_id + ")", "#" + s.from_clone, "#" + s.to_clone, s.status_label, v(s.tables_discovered),
           v(s.records_identified), v(s.records_transferred), v(s.records_skipped), v(s.records_failed),
           s.progress == null ? na : s.progress + "%", s.verified ? "yes" : "no",
-          (s.finished_at ? fmt(s.finished_at) + ". " : "") + (bad.length ? "Check: " + bad.join(", ") + ". " : "") + (s.retry_available ? "Retry available." : "")];
+          (s.finished_at ? fmt(s.finished_at) + ". " : "") + (bad.length ? "Check: " + bad.join(", ") + ". " : "") + (s.departed ? "Old clone left. " : s.departure_ready ? "Ready to leave. " : ""),
+          h("div", null, acts)];
       })));
       if (j.events.length) card.appendChild(table(["When", "Event", "By"], j.events.map(function (e) { return [fmt(e.at), e.kind + (e.detail && e.detail.guild_id ? " (server " + e.detail.guild_id + ")" : ""), v(e.actor)]; })));
     });
@@ -1079,6 +1117,7 @@
         approvalsPanel(top, j.takeover, load);
         transferMonitor(top);
         timelinePanel(top);
+        mainBotPanel(top);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
           j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));
