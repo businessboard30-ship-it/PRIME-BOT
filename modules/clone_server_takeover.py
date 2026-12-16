@@ -182,12 +182,18 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
 async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
     """Move ONE server's data old -> replacement. Refuses unless every gate passes. Never makes a clone leave."""
     p = await plan(guild_id, old)
-    if not p.get("allowed"):
-        return {"ok": False, "why": p.get("why") or "Preflight failed or there is nothing to move.", "plan": p}
-    new = p["replacement"]
     pool = await _pool()
+    if not p.get("allowed"):
+        why = p.get("why") or "Preflight failed or there is nothing to move."
+        async with pool.acquire() as conn:
+            await tk._ensure_approvals(conn)
+            await tk._log(conn, "transfer_refused", by_user, {"guild_id": guild_id, "from": old, "to": p.get("replacement"), "why": why})
+        return {"ok": False, "why": why, "plan": p}
+    new = p["replacement"]
     async with pool.acquire() as conn:
         await _ensure(conn)
+        await tk._ensure_approvals(conn)
+        await tk._log(conn, "transfer_started", by_user, {"guild_id": guild_id, "from": old, "to": new, "planned": p["records"]})
         tables, _ = await ct.discover_tables(conn)
         import time
         run_key = f"{guild_id}-{old}-{new}-{int(time.time())}"
@@ -195,6 +201,7 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
             backed = await backup_guild(conn, p["tables"], guild_id, old, new, run_key)
         except Exception:
             logger.exception("[takeover] backup failed for guild %s; nothing moved", guild_id)
+            await tk._log(conn, "transfer_error", by_user, {"guild_id": guild_id, "from": old, "to": new, "why": "backup failed"})
             return {"ok": False, "why": "Backup failed, so nothing was moved.", "plan": p}
         if not backup_complete(p["tables"], backed):
             return {"ok": False, "why": "Backup was incomplete, so nothing was moved.", "plan": p}

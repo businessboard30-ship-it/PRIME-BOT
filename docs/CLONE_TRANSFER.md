@@ -52,3 +52,9 @@ incomplete nothing moves. The clone registry/bot-token table (`discord_cloned_bo
 match the old clone, and destination rows still win collisions (skipped, reported, never overwritten). The result carries a post-migration checklist.
 Not built: an automatic rollback from the backup (backup rows are kept for a manual restore), backup of the legacy `/admin clonedata` path, backup expiry.
 Next: phase 8 audit timeline additions, phase 9 main-bot separate path, departure executor, gating `auto_migrate_on_join`.
+
+## Takeover control center, phase 8 (audit timeline)
+Activity timeline on the Clones page (`owner_clone_timeline`, `modules/clone_audit.py`): approvals granted/withdrawn and by whom, replacement proposed or cleared,
+approvals reset/revoked, pause/resume, transfer started/finished/refused/error, departure ready/refused; filter by event, clone or server. Access is the owner
+dashboard section only (same gate as the rest of Clone Management). Not recorded, so not shown: a bot actually leaving a server, cancelled operations,
+retries as such (a re-run appears as a new "Transfer started"). Next: phase 9 main-bot protection, departure executor, gate legacy auto_migrate_on_join.
