@@ -14,7 +14,8 @@ DEFAULT = 1541141079913660446
 
 
 def run(c):
-    # api_server wraps asyncio.run onto a shared loop; these unit tests need a private loop.
+    # api_server wraps asyncio.run onto a shared executor loop; tests need a private loop
+    # so cancellation and loop-bound resources behave like the native asyncio contract.
     loop = asyncio.new_event_loop()
     try:
         return loop.run_until_complete(c)

@@ -711,10 +711,10 @@ def test_ai_never_reports_success_for_a_failed_action(world, monkeypatch):
 
 
 def test_the_allowlist_gate_offers_these_tools_only_to_owner_and_admins(world):
-    for name in ("adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo"):
+    for name in ("adminwarn", "adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo"):
         spec = AI_COMMANDS_BY_NAME[name]
         assert spec.ai_only and spec.needs_perms == ("administrator",) and spec.bot_owner_ok
-        assert spec.requires_confirmation == (name in ("adminunwarn", "adminxp", "adminlevel"))
+        assert spec.requires_confirmation == (name in ("adminwarn", "adminunwarn", "adminxp", "adminlevel"))
         for who, expect in ((MEMBER, False), (MOD, False), (ADMIN, True), (OWNER, True)):
             ok, _why = guard.check_spec_permissions(make_inter(world, who), spec)
             assert ok is expect, (name, who)
@@ -731,3 +731,25 @@ def test_every_allowlisted_tool_is_a_real_hidden_command_with_its_confirm_hooks(
         assert callable(getattr(cog, aiops.AIAdminOpsCog.AI_CONFIRM_PROMPTS[key]))
         assert callable(getattr(cog, aiops.AIAdminOpsCog.AI_CONFIRMED_HANDLERS[key]))
     assert not guard.module_is_banned("discord_bot.cogs.ai_admin_ops")        # not mistaken for a money/premium cog
+
+
+def test_ai_adminwarn_is_owner_admin_only_and_records_the_warning(world):
+    cog = aiops.AIAdminOpsCog(None)
+    for who in (MEMBER, OTHER, MOD):                                          # everyone else is refused, nothing recorded
+        i = make_inter(world, who)
+        assert run(cog._plan("adminwarn", i, target(world), reason="spam")).error == ac.DENIED
+        ok, text = run(cog._prompt("adminwarn", i, target(world), reason="spam"))
+        assert not ok and ac.DENIED in text
+        run(cog._confirmed("adminwarn", i, target(world), reason="spam"))
+        assert "❌" in i.followup.send.await_args.args[0]
+    assert not world.store.warns
+    i = make_inter(world, ADMIN)
+    ok, text = run(cog._prompt("adminwarn", i, target(world), reason="spam"))
+    assert ok and "spam" in text and "Confirm" in text
+    run(cog._confirmed("adminwarn", i, target(world), reason="spam"))
+    assert "✅" in i.followup.send.await_args.args[0]
+    w = world.store.warns[0]
+    assert (w["user_id"], w["warned_by"], w["reason"]) == (MEMBER, ADMIN, "spam")
+    # the same target rules as the typed command: server owner and bots can't be warned
+    assert "server owner" in run(cog._plan("adminwarn", i, world.guild.get_member(SERVER_OWNER), reason="x")).error
+    assert "bot" in run(cog._plan("adminwarn", i, world.guild.get_member(OTHER_BOT), reason="x")).error

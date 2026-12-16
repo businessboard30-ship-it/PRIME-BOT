@@ -70,7 +70,7 @@ def test_featured_track_is_first_everywhere_and_highlighted():
     assert first["soundcloud_page"] == "https://soundcloud.com/jay-brown-986992244/no-reply" and not first.get("download")
     out = sm.clean_tracks({"tracks": [{"id": "a", "title": "A", "url": "https://x.test/a.mp3"}, {"id": "f", "title": "F", "url": "https://x.test/f.mp3", "featured": True}, {"id": "g", "title": "G", "url": "https://x.test/g.mp3", "featured": "yes"}]})
     assert [t["id"] for t in out] == ["f", "a", "g"] and [t["featured"] for t in out] == [True, False, False]
-    assert sm.clean_tracks(data)[0]["id"] == "no-reply"            # the bot's /music and the dashboard get it first too
+    assert sm.clean_tracks(data)[0]["id"] == "no-reply"                  # the newest featured track is first for /music and the dashboard
     js = (ROOT / "website/assets/music.js").read_text(encoding="utf-8")
     assert 'track-badge' in js and "featured" in js
     assert "New banger" in (ROOT / "dashboard/assets/dash.js").read_text(encoding="utf-8")
