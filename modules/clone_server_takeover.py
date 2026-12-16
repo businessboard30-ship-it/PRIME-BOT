@@ -184,7 +184,12 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
         ctx = await _replacement_context(conn, guild_id, sel)
         checks = preflight_checks(replacement_row=ctx["row"], replacement_state=ctx["state"],
                                   installed=ctx["installed"], db_ok=ctx["db_ok"])
-        why = source_refusal(old, sel, await ct.source_state(old), ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
+        # a server the old clone has gone quiet in may be moved while that clone stays online for its other servers
+        from modules import clone_quiet as cq
+        state = await ct.source_state(old) if old is not None else ""
+        if state == ct.LIVE and await cq.is_quiet(conn, guild_id, old):
+            state = ct.INACTIVE
+        why = source_refusal(old, sel, state, ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
         tables, skipped = await ct.discover_tables(conn)
         rows = await ct.plan_guild(conn, tables, guild_id, old) if old is not None else {}
         held = bool(old is not None and await conn.fetchval(
@@ -201,7 +206,17 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
             "why": why or ("" if approved else "Server transfer is not approved on the dashboard.")}
 
 
-async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
+FRESH_JOIN_SECONDS = 60 * 60     # a replacement that joined this recently only holds its own join defaults
+
+
+async def _just_joined(conn, guild_id: int, clone_id: int) -> bool:
+    """joined_at is kept across rejoins, so a returning bot counts as NOT fresh and its data is left alone."""
+    return bool(await conn.fetchval(
+        "SELECT 1 FROM discord_guilds WHERE guild_id = $1 AND clone_id = $2 AND left_at IS NULL "
+        "AND joined_at > NOW() - make_interval(secs => $3)", guild_id, clone_id, float(FRESH_JOIN_SECONDS)))
+
+
+async def execute_server(guild_id: int, old: int, by_user: int, replace_fresh: bool = False) -> Dict[str, Any]:
     """Move ONE server's data old -> replacement. Refuses unless every gate passes. Never makes a clone leave."""
     p = await plan(guild_id, old)
     pool = await _pool()
@@ -215,6 +230,7 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
     async with pool.acquire() as conn:
         await _ensure(conn)
         await tk._ensure_approvals(conn)
+        await ct._ensure(conn)                              # the transfer log table
         await tk._log(conn, "transfer_started", by_user, {"guild_id": guild_id, "from": old, "to": new, "planned": p["records"]})
         tables, _ = await ct.discover_tables(conn)
         import time
@@ -231,7 +247,9 @@ async def execute_server(guild_id: int, old: int, by_user: int) -> Dict[str, Any
 
         async def on_table(done: int, total: int, table: str) -> None:
             await cp.report(guild_id, old, done, total, table)
-        result = await ct.transfer_guild(conn, tables, guild_id, old, new, on_table=on_table)
+        replace = replace_fresh and await _just_joined(conn, guild_id, new)
+        result = await ct.transfer_guild(conn, tables, guild_id, old, new, on_table=on_table,
+                                         replace_run_key=run_key if replace else None)
         await cp.report(guild_id, old, len(tables), len(tables))
         remaining = await ct.plan_guild(conn, tables, guild_id, old)
         v = verify_transfer(p["tables"], result, remaining)
@@ -299,6 +317,21 @@ async def set_hold(guild_id: int, old: int, hold: bool, by_user: int) -> None:
         await tk._log(conn, "server_held" if hold else "server_released", by_user, {"guild_id": guild_id, "from": old})
 
 
+async def restore_replaced(conn, run_key: str) -> None:
+    """Put back the replacement's own rows that a transfer removed. A row that now collides is left in the backup."""
+    if not await conn.fetchval("SELECT to_regclass('clone_transfer_replaced') IS NOT NULL"):
+        return
+    for r in await conn.fetch("SELECT table_name, row_data::text AS d FROM clone_transfer_replaced WHERE run_key = $1", run_key):
+        t = r["table_name"]
+        if not ct.is_movable(t):
+            continue
+        cols = ", ".join(f'"{c["column_name"]}"' for c in await conn.fetch(
+            "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 "
+            "AND is_generated = 'NEVER' ORDER BY ordinal_position", t))
+        await conn.execute(f'INSERT INTO "{t}" ({cols}) OVERRIDING SYSTEM VALUE SELECT {cols} '
+                           f'FROM jsonb_populate_record(NULL::"{t}", $1::jsonb) ON CONFLICT DO NOTHING', r["d"])
+
+
 def rollback_refusal(row: Optional[dict], main_old) -> str:
     """Pure. Why this server cannot be rolled back ('' = it can)."""
     from modules import main_bot_guard as mb
@@ -327,12 +360,18 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
         if why:
             return {"ok": False, "why": why}
         new, run_key = row["to_clone"], row["run_key"]
+        from modules import clone_quiet as cq
+        # hold first so automatic transfer does not redo it, then let the old clone work here again
+        await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",
+                           guild_id, old, by_user)
+        await cq.unquiet(conn, guild_id, old)
         restored: Dict[str, int] = {}
         not_restored: Dict[str, int] = {}
         groups = await conn.fetch("SELECT table_name, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = $1 GROUP BY table_name", run_key)
         if not groups and row.get("moved"):
             return {"ok": False, "why": "The backup for this transfer has been purged, so it cannot be rolled back."}
         async with conn.transaction():
+            await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
             for b in groups:
                 t = b["table_name"]
                 if not ct.is_movable(t):
@@ -350,6 +389,7 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
                     restored[t] = 0
                 if restored[t] < int(b["n"]):
                     not_restored[t] = int(b["n"]) - restored[t]
+            await restore_replaced(conn, run_key)
             await conn.execute("UPDATE clone_takeover_servers SET status = 'rolled_back', verified = FALSE, departure_ready = FALSE, "
                                "changed_left = $4, updated_at = NOW() WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3",
                                guild_id, old, new, sum(not_restored.values()))

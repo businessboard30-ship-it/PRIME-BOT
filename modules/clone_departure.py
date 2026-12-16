@@ -72,6 +72,12 @@ async def act(bot, row: dict, ctx: Dict[str, Any]) -> str:
         await _record("departure_error", int(row["guild_id"]), row, {"why": e.__class__.__name__})
         return "error"
     await _record("left_server", int(row["guild_id"]), row, departed=True)
+    from modules import clone_quiet as cq
+    try:
+        async with (await sv._pool()).acquire() as conn:
+            await cq.unquiet(conn, int(row["guild_id"]), row["from_clone"])
+    except Exception:
+        logger.exception("[clone-departure] could not clear quiet state for guild %s", row["guild_id"])
     return "left"
 
 

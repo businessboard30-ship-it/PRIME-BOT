@@ -250,6 +250,10 @@ def install(bot) -> None:
         def make(orig):
             def wrapped(*args, **kwargs):
                 interaction = args[-1]
+                from modules import clone_quiet
+                if clone_quiet.silenced(getattr(interaction, "guild_id", None)):
+                    asyncio.get_running_loop().create_task(_reply(interaction, "This server is moving to the new bot."))
+                    return
                 custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
                 if custom_id.startswith(PAY_PREFIX):
                     asyncio.get_running_loop().create_task(pay(interaction))

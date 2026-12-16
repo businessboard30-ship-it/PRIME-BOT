@@ -120,7 +120,9 @@ async def global_interaction_check(interaction: discord.Interaction) -> bool:
     left untouched here — GuildOnlyCog / guild_only() already handle those."""
     # Owner-panel controls first (blacklist, maintenance, kill switches). These
     # also apply in DMs, so they run before the guild-only early return below.
-    from modules import clone_redirect
+    from modules import clone_redirect, clone_quiet
+    if clone_quiet.silenced(interaction.guild_id):
+        raise ControlBlocked("This server is moving to the new bot. Try again in a few minutes.")
     if getattr(interaction.client, "clone_id", None) is not None:   # clones only; the main bot never redirects
         text = clone_redirect.current("commands", interaction.guild_id)
         if text:
