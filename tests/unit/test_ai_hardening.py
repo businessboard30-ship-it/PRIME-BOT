@@ -119,7 +119,7 @@ def test_reply_turn_builds_no_command_tools_when_a_stranger_is_in_the_context():
     c._prefs_quick_answer = c._memory_quick_answer = noop
     c._is_premium = noop
     c._with_choice_tool = lambda tools, cc, d: (tools, cc)
-    msg = SimpleNamespace(author=SimpleNamespace(id=10, guild_permissions=SimpleNamespace(manage_guild=False)),
+    msg = SimpleNamespace(author=SimpleNamespace(id=10, bot=False, guild_permissions=SimpleNamespace(manage_guild=False)),
                           guild=SimpleNamespace(id=5), channel=SimpleNamespace(permissions_for=lambda a: None), attachments=[])
     import unittest.mock as m
     with m.patch.object(ai_tools, "ai_chat", fake_chat), m.patch.object(ai_tools, "ProxyInteraction", lambda *a: object()), \
