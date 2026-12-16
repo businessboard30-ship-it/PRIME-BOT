@@ -184,6 +184,29 @@ def usable(key: str, approvals: Dict[str, dict], selected: Optional[int], paused
     return on(key) and (key == PRECONDITION or on(PRECONDITION))
 
 
+def in_scope(clone_id, source) -> bool:
+    """source None means every clone moves; otherwise only that one."""
+    return source is None or clone_id == source
+
+
+async def _ensure_source(conn) -> None:
+    await conn.execute("CREATE TABLE IF NOT EXISTS clone_takeover_source (id SMALLINT PRIMARY KEY CHECK (id = 1), clone_id INTEGER NOT NULL)")
+
+
+async def set_source(clone_id: Optional[int], by_user: int) -> None:
+    """Choose which clone moves (None = all). A change switches every approval off."""
+    async with (await _pool()).acquire() as conn:
+        await _ensure_approvals(conn)
+        await _ensure_source(conn)
+        if clone_id is None:
+            await conn.execute("DELETE FROM clone_takeover_source WHERE id = 1")
+        else:
+            await conn.execute("INSERT INTO clone_takeover_source (id, clone_id) VALUES (1, $1) "
+                               "ON CONFLICT (id) DO UPDATE SET clone_id = EXCLUDED.clone_id", clone_id)
+        await conn.execute("UPDATE clone_takeover_approvals SET enabled = FALSE WHERE enabled")
+        await _log(conn, "approvals_reset", by_user, {"reason": "source changed", "source": clone_id})
+
+
 async def get_approval_state() -> Dict[str, Any]:
     pool = await _pool()
     async with pool.acquire() as conn:
@@ -192,7 +215,9 @@ async def get_approval_state() -> Dict[str, Any]:
         rows = await conn.fetch("SELECT key, enabled, replacement_clone_id, approved_by, approved_at FROM clone_takeover_approvals")
         paused = bool(await conn.fetchval("SELECT paused FROM clone_takeover_control WHERE id = 1"))
         sel = await conn.fetchval("SELECT clone_id FROM clone_replacement_selection WHERE id = 1")
-    return {"approvals": {r["key"]: dict(r) for r in rows}, "paused": paused, "selected": sel}
+        await _ensure_source(conn)
+        source = await conn.fetchval("SELECT clone_id FROM clone_takeover_source WHERE id = 1")
+    return {"approvals": {r["key"]: dict(r) for r in rows}, "paused": paused, "selected": sel, "source": source}
 
 
 async def is_enabled(key: str) -> bool:
@@ -210,7 +235,7 @@ async def approval_view() -> Dict[str, Any]:
                       "approved_by": None if a.get("approved_by") is None else str(a["approved_by"]),
                       "approved_at": a.get("approved_at"),
                       "active": usable(key, st["approvals"], st["selected"], st["paused"])})
-    return {"items": items, "paused": st["paused"], "selected": st["selected"]}
+    return {"items": items, "paused": st["paused"], "selected": st["selected"], "source": st.get("source")}
 
 
 async def set_approval(key: str, enabled: bool, by_user: int) -> str:
