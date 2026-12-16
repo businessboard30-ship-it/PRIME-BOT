@@ -517,6 +517,28 @@ class AIToolsCog(commands.Cog):
         except Exception:
             return False
 
+    def _retirement_notice(self, guild_id: Optional[int]) -> str:
+        """Append the approved replacement invite to normal AI replies in this server.
+
+        The AI still answers the member's actual question; this is a deterministic
+        footer, not a prompt instruction, so the invite cannot be hallucinated.
+        """
+        if guild_id is None or getattr(self.bot, "clone_id", None) is None:
+            return ""
+        try:
+            from modules import clone_redirect
+            notice = clone_redirect.current("commands", guild_id)
+            if not notice:
+                return ""
+            match = re.search(r"https://discord\.com/oauth2/authorize\?[^\s<>]+", notice)
+            if not match:
+                return ""
+            return ("\n\n🔄 This bot is being replaced. Add the new bot to your server here: "
+                    + match.group(0))
+        except Exception:
+            logger.debug("[aichat] replacement invite unavailable", exc_info=True)
+            return ""
+
     async def _tier(self, user_id: int) -> str:
         tier = await get_user_tier(user_id)
         return tier if tier in AI_USAGE_CAPS else "basic"
@@ -1601,7 +1623,7 @@ class AIToolsCog(commands.Cog):
         if tools and ai_planner.claims_unrun_actions(str(response)):
             response = ai_planner.UNRUN_NOTICE             # no command ran: never show an invented "done" list as a result
         prefix = f"⚠️ {warning}\n\n" if warning else ""
-        out = f"{prefix}{response}"
+        out = f"{prefix}{response}{self._retirement_notice(getattr(guild, 'id', None))}"
         if getattr(response, "voice", False):
             out = ai_voice.VoiceReply(out)
         return out, warning, session_id
@@ -2044,7 +2066,9 @@ class AIToolsCog(commands.Cog):
             return "", None
         if tools and response and ai_planner.claims_unrun_actions(str(response)):
             return ai_planner.UNRUN_NOTICE, None             # no command ran: never show an invented "done" list as a result
-        return (response or "AI service error. Try again later."), None
+        answer = response or "AI service error. Try again later."
+        answer = f"{answer}{self._retirement_notice(guild_id)}"
+        return answer, None
 
     _PEERS = None            # (when, ids): who counts as one of our test bots, cached a minute
 
