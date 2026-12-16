@@ -1058,6 +1058,12 @@
           h("h3", null, "#" + c.clone_id + " " + (c.bot_username || "unnamed") + " ", pill(c.state, c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn")),
           table(["", ""], rows),
           c.warnings.map(function (w) { return h("p", { class: "notice", text: w }); }),
+          (c.eligible && c.role !== "Proposed Replacement" && c.role !== "Retired" && data.selection)
+            ? h("button", { class: "btn sm ghost", text: "Retire this clone", onclick: function () {
+                var cf = typed("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.");
+                if (cf === null) return;
+                api("owner_clone_retire", {}, { clone: String(c.clone_id), confirm: cf }).then(function (r) { toast(r.message, "ok"); load(); }).catch(fail);
+              } }) : null,
           !c.eligible ? null : c.role === "Proposed Replacement"
             ? h("button", { class: "btn sm ghost", text: "Clear selection", onclick: function () { choose(""); } })
             : h("button", { class: "btn sm", text: "Propose as replacement", onclick: function () { choose(String(c.clone_id)); } })));

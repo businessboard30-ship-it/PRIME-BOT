@@ -80,3 +80,9 @@ button for the main-bot authorization, the dedicated replacement selector wordin
 dashboard still has replacement mode on for the same proposed clone and is not paused, the replacement is online, installed there and the DB reachable, and the
 owner either marked the server ready for departure or the separate auto-departure switch is on. All re-checked at the moment of acting. Logged as
 "Old clone left the server" / "could not leave"; `departed_at` is stored. Not built: final retirement (stopping/removing the clone itself), re-joining.
+
+## Takeover final retirement
+`modules/clone_retirement.py` + `owner_clone_retire` (fresh sign-in, typed RETIRE, button "Retire this clone" on each card). Refused unless final retirement is
+approved for the current proposed replacement and not paused, the replacement is online, the clone is in no server and none of its takeover transfers is
+unverified; never the main bot or the replacement. It reuses `admin_clones.stop()` (marks inactive; supervisor shuts the process down) and records
+`clone_retired`. Nothing is deleted. Card roles now include Retiring and Retired. Not built: un-retiring (relink an owned clone to bring it back).
