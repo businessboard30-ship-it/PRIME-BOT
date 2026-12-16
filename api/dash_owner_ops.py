@@ -165,6 +165,11 @@ async def clone_transfer_monitor(q) -> dict:
     return await mon.monitor()
 
 
+async def clone_timeline(q) -> dict:
+    from modules import clone_audit as au
+    return {"events": await au.timeline(200), "kinds": au.LABELS}
+
+
 async def prep_clone_replacement(sess, body) -> dict:
     """Propose (or clear) the replacement clone. Preparation only: nothing is executed."""
     raw = str(body.get("clone") or "").strip()
@@ -310,4 +315,5 @@ ROUTES = {
     "owner_database": ("database", database),
     "owner_clone_overview": ("servers", clone_overview),
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
+    "owner_clone_timeline": ("servers", clone_timeline),
 }

@@ -1004,6 +1004,28 @@
     });
   }
 
+  function timelinePanel(box) {
+    var card = h("div", { class: "card" }, h("h3", { text: "Activity timeline" })), data = null;
+    var kind = h("select", { "aria-label": "Filter by event" }), term = h("input", { type: "search", placeholder: "Clone number or server id", "aria-label": "Filter timeline" });
+    var body = h("div");
+    card.appendChild(h("div", { class: "owner-bar" }, kind, term)); card.appendChild(body); box.appendChild(card);
+    function draw() {
+      var t = term.value.trim(), k = kind.value;
+      var rows = data.events.filter(function (e) {
+        var d = e.detail || {};
+        return (!k || e.kind === k) && (!t || [d.clone_id, d.from, d.to, d.guild_id].join(" ").indexOf(t) >= 0);
+      });
+      body.textContent = "";
+      body.appendChild(rows.length ? table(["When", "Event", "By"], rows.map(function (e) { return [fmt(e.at), e.text, e.actor == null ? "unavailable" : e.actor]; }))
+        : h("p", { class: "muted", text: "No matching events." }));
+    }
+    loadInto(body, "owner_clone_timeline", {}, function (j) {
+      data = j; kind.appendChild(h("option", { value: "", text: "All events" }));
+      Object.keys(j.kinds).forEach(function (key) { kind.appendChild(h("option", { value: key, text: j.kinds[key] })); });
+      term.oninput = kind.onchange = draw; draw();
+    });
+  }
+
   function cloneOverview(box) {
     var na = "unavailable";
     var q = h("input", { type: "search", placeholder: "Search name, number or id", "aria-label": "Search clones" });
@@ -1049,6 +1071,7 @@
           h("button", { class: "btn sm ghost", text: "Clear", onclick: function () { choose(""); } })));
         approvalsPanel(top, j.takeover, load);
         transferMonitor(top);
+        timelinePanel(top);
         if (j.approved_transfers == null) top.appendChild(h("p", { class: "notice", text: "Existing transfer approvals are unavailable." }));
         else if (j.approved_transfers.length) top.appendChild(h("p", { class: "notice", text: "Already approved in Discord (these still move data automatically when the new clone joins a server): " +
           j.approved_transfers.map(function (a) { return "#" + a.from_clone + " to #" + a.to_clone; }).join(", ") + ". Revoke with /admin clonedata status." }));
