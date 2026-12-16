@@ -80,6 +80,9 @@ class AICommandSpec:
     # permission in that server. Everyone else still needs needs_perms (Administrator always passes). The bot's own
     # permission, the role hierarchy against the BOT, and the server-owner protection are never bypassed.
     bot_owner_ok: bool = False
+    # BOT-OWNER ONLY. True means offered and runnable ONLY for the bot owner (config.DISCORD_CLONE_ADMIN_IDS) on the MAIN
+    # bot; Administrators and everyone else never see it. Enforced in modules.ai_command_guard (offer + execution gates).
+    owner_only: bool = False
 
     @property
     def command_path(self) -> str:
@@ -518,6 +521,11 @@ AI_COMMANDS = (
         "adminxpinfo", _AO, False,
         "Show a member's total XP, level, progress to the next level and server rank. Owner/Administrator only. Args: `member` (@mention).",
         needs_perms=("administrator",), ai_only=True), bot_owner_ok=True),
+    replace(AICommandSpec(
+        "adminboost", _AO, True,
+        "Gift a member a temporary XP boost (a multiplier on the XP they earn). BOT OWNER ONLY. Args: `member` (@mention), "
+        "`multiplier` (e.g. 2 = double XP, 1-100), `days` (how many days it lasts, 1-365).",
+        needs_perms=("administrator",), ai_only=True), owner_only=True),
 )
 
 AI_COMMANDS_BY_NAME = {c.name: c for c in AI_COMMANDS}

@@ -37,6 +37,7 @@ Routes (all on /api/dash):
   POST {action: checkout, guild_id, plan} -> {url}: existing /pay redirect bound to this server
   GET  ?action=audit&guild_id[&before][&module] -> change history for a server (newest first)
   GET  ?action=moderation&guild_id=&user_id=&kind=&before= -> cases from moderation_logs (+ that user's warns and count)
+  GET/POST server tools (api/dash_server.py): xp_member|xp_board|level_roles|server_health / xp_change|xp_reset_server|level_role_add|level_role_remove|warn_add|warns_clear|timeout_set (all need Manage Server; warns/timeouts also Timeout Members; audited)
   POST {action: warn_remove, guild_id, user_id, warn_id} -> removes ONE warn (needs Timeout Members like /unwarn; audited; logged as an unwarn case). "Clear all" stays on Discord (/unwarn)
   GET  ?action=analytics&guild_id[&days=7|30|90] -> joins/leaves per day, active members, top XP members and inviters; read-only, no schema change (30 reads/min)
   GET  ?action=giveaways&guild_id=&status=&before= -> giveaways for this server (prize, status, entrant count, winners)
@@ -102,7 +103,7 @@ Routes (all on /api/dash):
   GET  ?action=member_servers|member_prefs|member_purchases -> ANY signed-in user: own servers (level/XP/rank/coins), preferences, payments (no gateway refs)
   POST {action: member_pref_set, kind: language|currency|character|voice|level_ping, value[, guild_id]} -> own preference only (allowlisted)
   POST {action: owner_helper_set|owner_helper_remove|owner_clone_register|owner_clone_relink|owner_clone_stop|owner_db_cleanup_stale, ...} -> OWNER (Phase 5): step-up + typed confirm on all but helper_set
-  POST {action: owner_switch|owner_blacklist_add|owner_blacklist_remove|owner_premium_revoke|owner_premium_grant|owner_payment_reverse|owner_coupon_create|owner_coupon_toggle|owner_failure_dismiss|owner_pending_clear|owner_announce|owner_announce_delete, ...}
+  POST {action: owner_switch|owner_blacklist_add|owner_blacklist_remove|owner_premium_revoke|owner_premium_grant|owner_xp_set|owner_payment_reverse|owner_coupon_create|owner_coupon_toggle|owner_failure_dismiss|owner_pending_clear|owner_announce|owner_announce_delete, ...}
                                         -> OWNER writes (api/dash_owner.WRITES): section + rate limit, step-up and typed confirm where destructive, fail-closed audit
 Clone bots: every guild route also accepts `clone_id` (query or JSON body). The dashboard then
 acts as that clone: its own bot token for every Discord call, its own settings rows (clone_id),
@@ -1559,6 +1560,14 @@ async def _route(method: str, query: dict, headers, body: dict):
     if method == "GET" and action == "raid_review":
         gid = await _authorised_guild(sess, q("guild_id"))
         raise _Reply(200, await _raid_review(gid))
+
+    from api import dash_server as _DS
+    _h = _DS.HANDLERS.get(action)
+    if _h and _h[0] == method:
+        import sys as _sys
+        gid = await _authorised_guild(sess, q("guild_id") if method == "GET" else body.get("guild_id"))
+        _owner_rate(sess, action, _h[1], 60)
+        raise _Reply(200, await _h[2](_sys.modules[__name__], sess, gid, q if method == "GET" else body))
 
     if method == "POST" and action == "warn_remove":
         gid = await _authorised_guild(sess, body.get("guild_id"))

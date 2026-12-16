@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
+import { RingsLoader } from '@/components/RingsLoader'
 
 type AutomodConfig = {
   action: string
@@ -77,7 +78,7 @@ export default function DashboardPage() {
   }
 
   if (loading) {
-    return <Shell><p className="text-sm" style={{ color: 'var(--pb-text-muted)' }}>Loading…</p></Shell>
+    return <Shell><RingsLoader /></Shell>
   }
   if (error && !config) {
     return <Shell><p className="text-sm" style={{ color: 'var(--pb-danger)' }}>{error}</p></Shell>

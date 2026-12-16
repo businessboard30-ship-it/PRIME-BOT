@@ -3,7 +3,7 @@
    Server data is only ever written with textContent (via h(..., {text}) or string children). */
 (function () {
   "use strict";
-  var H = window.DashOwnerHost, S = H.S, api = H.api, h = H.h, app = H.app, toast = H.toast, icon = H.icon;
+  var H = window.DashOwnerHost, S = H.S, api = H.api, h = H.h, app = H.app, toast = H.toast, icon = H.icon, loadEl = H.loadEl;
 
   // Every page: group (sidebar heading), icon, one-line description. `need` is the server-side section.
   var PAGES = [
@@ -213,7 +213,7 @@
   }
   function rowBtn(label, fn) { return h("button", { class: "btn sm ghost", text: label, onclick: fn }); }
   function loadInto(box, action, params, draw) {
-    box.textContent = ""; box.appendChild(h("p", { class: "muted", text: "Loading" }));
+    box.textContent = ""; box.appendChild(loadEl());
     api(action, params || {}).then(function (j) { box.textContent = ""; draw(j); })
       .catch(function (e) { if (e.message !== "401") { box.textContent = ""; box.appendChild(h("p", { class: "muted", text: e.message })); } });
   }
@@ -293,20 +293,55 @@
   }
 
   function users() {
-    var id = h("input", { type: "text", placeholder: "User id", "aria-label": "User id", inputmode: "numeric" }), out = h("div", { class: "card" });
+    var id = h("input", { type: "text", placeholder: "User id or username", "aria-label": "User id or username", autocomplete: "off" }), out = h("div", { class: "card" });
+    var xg = h("input", { type: "text", placeholder: "Server id", inputmode: "numeric", autocomplete: "off" });
+    var xc = h("input", { type: "text", placeholder: "Blank = main bot", inputmode: "numeric", autocomplete: "off" });
+    var MODES = [["level", "Set level"], ["xp", "Set total XP"], ["add", "Add XP"], ["reduce", "Remove XP"], ["reset", "Reset to 0"]];
+    var xm = h("select", { "aria-label": "Action" }, MODES.map(function (m) { return h("option", { value: m[0], text: m[1] }); }));
+    var xa = h("input", { type: "text", placeholder: "e.g. 25", inputmode: "numeric", autocomplete: "off" });
+    var uid = "";
     function look() {
-      if (!/^\d{10,20}$/.test(id.value.trim())) { toast("Type a full user id.", "bad"); return; }
-      loadInto(out, "owner_user", { user_id: id.value.trim() }, function (u) {
+      var v = id.value.trim();
+      if (v.length < 2) { toast("Type a user id or part of a username.", "bad"); return; }
+      loadInto(out, "owner_user", { user_id: v }, function (u) {
+        if (u.matches) {
+          if (!u.matches.length) { out.appendChild(h("p", { class: "muted", text: "No username matches that." })); return; }
+          out.appendChild(table(["Username", "Id", ""], u.matches.map(function (m) {
+            return [m.username, h("code", { text: String(m.user_id) }), rowBtn("Open", function () { id.value = String(m.user_id); look(); })]; })));
+          return;
+        }
+        uid = String(u.user_id);
         out.appendChild(kv([["User", (u.username || "unknown") + " (" + u.user_id + ")"],
           ["Blocked", u.blocked ? "yes: " + (u.blocked.reason || "no reason") : "no"],
           ["Coins total", u.coins_total + " across " + u.coins_servers + " servers"], ["XP in", u.xp_servers + " servers"]]));
+        if (u.xp_all && u.xp_all.length) out.appendChild(h("div", { class: "card flush" }, table(["Server", "Name", "Bot", "Level", "XP", ""], u.xp_all.map(function (r) {
+          return [h("code", { text: String(r.guild_id) }), r.guild_name || "–", r.clone_id ? "Clone " + r.clone_id : "Main", r.level, Number(r.total_xp).toLocaleString(),
+            rowBtn("Edit", function () { xg.value = String(r.guild_id); xc.value = r.clone_id ? String(r.clone_id) : ""; xa.focus(); window.scrollTo({ top: 0, behavior: "smooth" }); })]; }))));
         if (u.owned.length) out.appendChild(table(["Owns server", "Id", "Bot"], u.owned.map(function (g) { return [g.guild_name, g.guild_id, g.clone_id ? "clone " + g.clone_id : "main"]; })));
         if (u.clones.length) out.appendChild(table(["Clone", "Bot", "Status"], u.clones.map(function (c) { return [c.clone_id, c.bot_username, c.status]; })));
         if (u.payments.length) out.appendChild(table(["Payments", "Count", "Total"], u.payments.map(function (p) { return [p.status, p.n, money(p.total)]; })));
       });
     }
-    out.appendChild(h("p", { class: "muted", text: "Look up a user by id." }));
-    shell("users", h("div", null, h("div", { class: "owner-bar" }, id, h("button", { class: "btn sm", text: "Look up", onclick: look })), out));
+    var xform = h("div", { class: "card" }, h("h3", { text: "Change level or XP" }),
+      h("p", { class: "muted", text: "Look a user up first, then pick a server with Edit. Setting a level puts them at the start of it, and their level-reward roles are updated right away (main bot)." }),
+      h("div", { class: "form-grid" }, field("Server id", xg), field("Clone number", xc, "Only for clone bots."), field("Action", xm), field("Value", xa, "Not needed for Reset.")),
+      h("div", { class: "form-actions" }, h("button", { class: "btn primary", text: "Apply", onclick: function () {
+        if (!/^\d{10,20}$/.test(uid) || !/^\d{10,20}$/.test(xg.value.trim())) { toast("Look up a user, then give a full server id.", "bad"); return; }
+        var reset = xm.value === "reset";
+        if (!reset && !/^[\d,]+$/.test(xa.value.trim())) { toast("Enter a whole number.", "bad"); return; }
+        var label = xm.options[xm.selectedIndex].text;
+        askConfirm({ title: label + (reset ? "?" : ": " + xa.value.trim() + "?"), body: "User " + uid + " in server " + xg.value.trim() + ".", word: reset ? "RESET" : "SET", confirmText: "Apply", danger: reset }).then(function (c) {
+          if (c === null) return;
+          api("owner_xp_set", {}, { user_id: uid, guild_id: xg.value.trim(), clone: xc.value.trim(), mode: xm.value, amount: xa.value.trim(), confirm: c })
+            .then(function (r) {
+              var ro = r.roles ? " Roles +" + r.roles.added + " / -" + r.roles.removed + (r.roles.failed ? " (" + r.roles.failed + " failed)" : "") + "." : " Roles update on their next level-up.";
+              toast("Level " + r.old_level + " to " + r.new_level + ", XP " + r.old_xp + " to " + r.new_xp + "." + ro, "ok"); look();
+            }).catch(fail);
+        });
+      } })));
+    out.appendChild(h("p", { class: "muted", text: "Look up a user by id or username." }));
+    id.addEventListener("keydown", function (e) { if (e.key === "Enter") look(); });
+    shell("users", h("div", null, h("div", { class: "owner-bar" }, id, h("button", { class: "btn sm", text: "Look up", onclick: look })), xform, out));
     var pre = takePrefill("users"); if (pre) { id.value = pre; look(); }
   }
 
@@ -396,7 +431,7 @@
   }
 
   function audit() {
-    var box = h("div", { class: "card" }, h("p", { class: "muted", text: "Loading" }));
+    var box = h("div", { class: "card" }, loadEl());
     shell("audit", box);
     api("owner_audit").then(function (j) {
       box.textContent = "";

@@ -106,7 +106,23 @@ code{font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:3p
 
 /* boot + centred views */
 .center{min-height:calc(100vh - var(--hdr));display:grid;place-items:center;padding:32px 20px}
-.boot{color:var(--muted);font-weight:500}
+.boot{color:var(--muted);font-weight:500;display:flex;flex-direction:column;align-items:center;gap:22px}
+.boot-rings{width:132px;height:132px;color:var(--accent);filter:drop-shadow(0 0 14px color-mix(in srgb,var(--accent) 35%,transparent))}
+.boot-rings .br{transform-box:view-box;transform-origin:60px 60px;animation:bootspin 3.2s linear infinite}
+.boot-rings .r2{animation-duration:2.2s}.boot-rings .r3{animation-duration:4.6s}
+.boot-rings .rev{animation-direction:reverse}
+.boot-rings .bh{opacity:.55}
+.boot-rings .bc{transform-box:view-box;transform-origin:60px 60px;animation:bootpulse 1.6s ease-in-out infinite}
+.boot-tip{font-size:12.5px;color:var(--faint);max-width:34ch;text-align:center;transition:opacity .25s}
+.boot-tip.out{opacity:0}
+#app>*{animation:appin .35s ease both}
+@keyframes appin{from{opacity:0;transform:translateY(6px)}}
+.boot-txt{letter-spacing:.04em;font-size:14px}
+.boot.mini{flex-direction:row;justify-content:center;gap:12px;padding:28px 0;width:100%}
+.boot.mini .boot-rings{width:44px;height:44px;filter:none}
+.boot.mini .boot-txt{font-size:13px}
+@keyframes bootspin{to{transform:rotate(360deg)}}
+@keyframes bootpulse{50%{transform:scale(1.5);opacity:.55}}
 .dots::after{content:"";animation:dots 1.2s steps(4) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 

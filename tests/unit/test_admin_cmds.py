@@ -725,7 +725,7 @@ def test_the_allowlist_gate_offers_these_tools_only_to_owner_and_admins(world):
 def test_every_allowlisted_tool_is_a_real_hidden_command_with_its_confirm_hooks():
     cog = aiops.AIAdminOpsCog(None)
     names = {c.name for c in cog.__cog_app_commands__}
-    assert names == {"adminwarn", "adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo"}
+    assert names == {"adminwarn", "adminunwarn", "adminwarnlist", "adminxp", "adminlevel", "adminxpinfo", "adminboost"}
     for key in aiops.WRITE_KEYS:
         assert AI_COMMANDS_BY_NAME[key].requires_confirmation
         assert callable(getattr(cog, aiops.AIAdminOpsCog.AI_CONFIRM_PROMPTS[key]))

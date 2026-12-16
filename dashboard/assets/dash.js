@@ -116,6 +116,31 @@
   }
   menuBtn.addEventListener("click", function () { document.body.classList.toggle("menu"); });
 
+  /* ---------- loading screen: logo with rotating rings ---------- */
+  function bootEl(label, mini) {
+    var c = function (cls, r, w, dash) { return svg("circle", { "class": "br " + cls, cx: 60, cy: 60, r: r, fill: "none", stroke: "currentColor", "stroke-width": w, "stroke-dasharray": dash }); };
+    return h("div", { class: "boot" + (mini ? " mini" : ""), role: "status" },
+      svg("svg", { "class": "boot-rings", viewBox: "0 0 120 120", "aria-hidden": "true" },
+        svg("polygon", { "class": "bh", points: "115,60 87.5,107.6 32.5,107.6 5,60 32.5,12.4 87.5,12.4", fill: "none", stroke: "currentColor", "stroke-width": 2 }),
+        c("r1", 46, 3, "70 18 30 14 110 20"), c("r2 rev", 35, 2, "20 6 6 6 90 8"), c("r3", 24, 4, "60 30 40 21"),
+        svg("circle", { "class": "bc", cx: 60, cy: 60, r: 6, fill: "currentColor" })),
+      h("span", { class: "boot-txt" }, label, h("span", { class: "dots" })),
+      mini ? null : bootTip());
+  }
+  var TIPS = ["Tip: Level cards can be customised in Leveling.", "Tip: Auto-mod can ignore trusted roles.", "Tip: Set a log channel to see every mod action.",
+    "Tip: Premium unlocks every current and future package.", "Tip: Your changes are saved to an audit trail."];
+  function bootTip() {
+    var i = Math.floor(Math.random() * TIPS.length), el = h("span", { class: "boot-tip", text: TIPS[i] });
+    var t = setInterval(function () {
+      if (!el.isConnected) { clearInterval(t); return; }
+      el.classList.add("out");
+      setTimeout(function () { i = (i + 1) % TIPS.length; el.textContent = TIPS[i]; el.classList.remove("out"); }, 250);
+    }, 3200);
+    return el;
+  }
+
+  function loadEl(label) { return bootEl(label || "Loading", true); }
+
   /* ---------- login ---------- */
   function ringsArt() {
     var c = function (cls, r, w, dash, s) { return svg("circle", { "class": cls, cx: 180, cy: 180, r: r, fill: "none", stroke: "currentColor", "stroke-width": w, "stroke-dasharray": dash, style: "--s:" + s }); };
@@ -206,6 +231,9 @@
     nav.appendChild(link(gpath(gid), "home", "Overview", !modId));
     nav.appendChild(link(gpath(gid, "billing"), "star", "Premium & billing", modId === "billing"));
     nav.appendChild(link(gpath(gid, "moderation"), "gavel", "Moderation", modId === "moderation"));
+    nav.appendChild(link(gpath(gid, "xp"), "star", "Members & XP", modId === "xp"));
+    nav.appendChild(link(gpath(gid, "levelroles"), "shield-check", "Level rewards", modId === "levelroles"));
+    nav.appendChild(link(gpath(gid, "warns"), "gavel", "Warns & timeouts", modId === "warns"));
     nav.appendChild(link(gpath(gid, "analytics"), "chart", "Analytics", modId === "analytics"));
     nav.appendChild(link(gpath(gid, "giveaways"), "star", "Giveaways", modId === "giveaways"));
     nav.appendChild(link(gpath(gid, "audit"), "scroll", "Audit log", modId === "audit"));
@@ -550,7 +578,7 @@
   /* ---------- welcome card designer (live preview) ---------- */
   function makeWelcomePreview(gid) {
     var img = h("img", { alt: "Welcome card preview", class: "pv-img" });
-    var note = h("p", { class: "muted pv-note", text: "Loading preview…" });
+    var note = h("p", { class: "muted pv-note" }, loadEl("Loading preview"));
     var box = h("div", { class: "card preview rv" },
       h("div", { class: "pv-head" }, h("h2", { text: "Live preview" }), h("small", { text: "Rendered with your name and avatar" })),
       h("div", { class: "pv-stage" }, img), note);
@@ -1133,7 +1161,7 @@
   function loadOwner() {
     if (window.DashOwner) return Promise.resolve();
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
-      window.DashOwnerHost = { S: S, api: api, h: h, app: app, toast: toast, icon: icon };
+      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon };
       var el = document.createElement("script");
       el.src = "assets/owner.js?v=20261213"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
@@ -1388,7 +1416,7 @@
   }
 
   function mePlans(main) {
-    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, h("p", { class: "muted", text: "Loading…" }));
+    var msg = h("p", { class: "muted", role: "status", text: "" }), active = section("Active plans"), shop = h("div", null, loadEl());
     add(main, [pageHead("Plans & billing", "Plans & purchases"), active, h("h2", { text: "Subscriptions" }),
       h("p", { class: "muted", text: "Subscriptions renew automatically until cancelled. Access starts after payment is confirmed." }), shop,
       h("h2", { text: "One-time purchases" }), h("p", { class: "muted", text: "These are the same add-ons and server upgrades sold inside the Discord bot. Select the server they should unlock on." }),
@@ -1423,7 +1451,7 @@
   }
 
   function meServers(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My servers", "Your levels"), box]);
     api("member_servers").then(function (j) {
       box.textContent = "";
@@ -1448,7 +1476,7 @@
   }
 
   function meBoard(main) {
-    var box = h("div", { class: "lbx" }, h("p", { class: "muted", text: "Loading\u2026" })), page = 0, top3 = null, seq = 0;
+    var box = h("div", { class: "lbx" }, loadEl()), page = 0, top3 = null, seq = 0;
     add(main, [h("section", { class: "lbx-hero rv" },
       h("p", { class: "lbx-eyebrow", text: "PRIME COMMUNITY" }),
       h("h1", { text: "Global XP Leaderboard" }),
@@ -1518,7 +1546,7 @@
   }
 
   function meRank(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My rank", "Where you stand"), box]);
     api("member_rank").then(function (j) {
       box.textContent = "";
@@ -1538,7 +1566,7 @@
   }
 
   function meClan(main) {
-    var box = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var box = h("div", null, loadEl());
     add(main, [pageHead("My clan", "Your clan in each server"), box]);
     api("member_clans").then(function (j) {
       box.textContent = "";
@@ -2089,7 +2117,7 @@
 
   function renderDev() {
     var main = renderMemberShell("dev");
-    var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var body = h("div", null, loadEl());
     add(main, [pageHead("For builders", "Developer mode"), body]);
     api("dev_status").then(function (st) {
       body.textContent = "";
@@ -2281,7 +2309,7 @@
   }
   function renderBots() {
     var main = renderMemberShell("bots");
-    var body = h("div", null, h("p", { class: "muted", text: "Loading\u2026" }));
+    var body = h("div", null, loadEl());
     add(main, [pageHead("For builders", "My bots"), body]);
     api("builds_list").then(function (j) {
       body.textContent = "";
@@ -2316,14 +2344,14 @@
     var clone = m[1] || null;
     if (clone !== S.clone) { S.clone = clone; S.guild = null; S.meta = null; }
     var gid = m[2], modId = m[3];
-    app.textContent = ""; app.appendChild(h("main", { id: "main", class: "center" }, h("div", { class: "boot", role: "status" }, "Loading server", h("span", { class: "dots" }))));
+    app.textContent = ""; app.appendChild(h("main", { id: "main", class: "center" }, bootEl("Loading server")));
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
+      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
-      if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else renderOverview(gid, main);
+      if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }
       window.scrollTo(0, 0);
     }).catch(function (e) {
       if (e.message === "401") return;
@@ -2331,6 +2359,122 @@
       app.appendChild(h("main", { id: "main", class: "center" }, h("div", { class: "card empty" }, h("h3", { text: "Can't open this server" }), h("p", { class: "muted", text: e.message }),
         h("a", { class: "btn sm", href: "#/", text: "Back to servers" }))));
     });
+  }
+
+  /* ---------- server admin tools: members & XP, level roles, warns, status ---------- */
+  function sHead(crumb, title, text, gid) {
+    return h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: crumb }), h("h1", { text: title }), h("p", { class: "muted", text: text })),
+      h("a", { class: "btn sm ghost", href: gpath(gid), text: "Overview" }));
+  }
+  function sInp(ph) { return h("input", { type: "text", placeholder: ph, "aria-label": ph, autocomplete: "off" }); }
+  function sFail(e) { toast((e && e.message) || "Something went wrong.", "bad"); }
+  function sBtn(label, cls, fn) { var b = h("button", { class: "btn sm " + (cls || ""), type: "button", text: label }); b.addEventListener("click", function () { b.disabled = true; Promise.resolve(fn()).then(function () { b.disabled = false; }, function () { b.disabled = false; }); }); return b; }
+
+  function renderMembers(gid, main) {
+    var uid = sInp("Member ID"), card = h("div", { class: "card rv" }, h("p", { class: "muted", text: "Look a member up by ID, or press Edit on the leaderboard below." }));
+    var MODES = [["level", "Set level"], ["xp", "Set total XP"], ["add", "Add XP"], ["reduce", "Remove XP"], ["reset", "Reset to 0"]];
+    var mode = h("select", { "aria-label": "Action" }, MODES.map(function (m) { return h("option", { value: m[0], text: m[1] }); }));
+    var val = sInp("Value"), conf = sInp("Type RESET to reset"), board = h("div", { class: "audit" }), pager = h("div", { class: "owner-bar" });
+    var page = 0, current = "";
+    function look(id) {
+      id = (id || uid.value).trim(); uid.value = id;
+      if (!/^\d{10,20}$/.test(id)) { toast("Paste a full member ID.", "bad"); return Promise.resolve(); }
+      return api("xp_member", { guild_id: gid, user_id: id }).then(function (r) {
+        current = r.user_id; card.textContent = "";
+        card.appendChild(h("h2", { text: r.name }));
+        card.appendChild(h("p", { class: "help", text: "Level " + r.level + " \u00b7 " + r.total_xp.toLocaleString() + " XP" + (r.rank ? " \u00b7 rank #" + r.rank : "") }));
+        card.appendChild(h("div", { class: "owner-bar" }, mode, val, conf, sBtn("Apply", "primary", apply)));
+        card.appendChild(h("p", { class: "help", text: "Setting a level puts them at the start of it. Level-reward roles are updated right away." }));
+      }).catch(sFail);
+    }
+    function apply() {
+      var m = mode.value;
+      if (m !== "reset" && !/^[\d,]+$/.test(val.value.trim())) { toast("Enter a whole number.", "bad"); return Promise.resolve(); }
+      return api("xp_change", {}, { guild_id: gid, user_id: current, mode: m, amount: val.value.trim(), confirm: conf.value.trim() }).then(function (r) {
+        toast("Level " + r.old_level + " to " + r.new_level + ", XP " + r.old_xp.toLocaleString() + " to " + r.new_xp.toLocaleString() + ".", "ok");
+        conf.value = ""; look(current); loadBoard();
+      }).catch(sFail);
+    }
+    function loadBoard() {
+      return api("xp_board", { guild_id: gid, page: page }).then(function (r) {
+        board.textContent = "";
+        r.rows.forEach(function (x) {
+          board.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "#" + x.rank + "  " + (x.name || x.user_id) }),
+            h("p", { class: "help", text: "Level " + x.level + " \u00b7 " + x.total_xp.toLocaleString() + " XP" })),
+            h("button", { class: "btn sm ghost", type: "button", text: "Edit", onclick: function () { look(x.user_id); window.scrollTo({ top: 0, behavior: "smooth" }); } })));
+        });
+        if (!r.rows.length) board.appendChild(h("p", { class: "muted", text: "Nobody has XP in this server yet." }));
+        pager.textContent = "";
+        pager.appendChild(sBtn("Previous", "ghost", function () { if (page > 0) { page--; return loadBoard(); } }));
+        pager.appendChild(h("span", { class: "help", text: "Page " + (page + 1) + " of " + Math.max(1, Math.ceil(r.total / r.per_page)) }));
+        pager.appendChild(sBtn("Next", "ghost", function () { if ((page + 1) * r.per_page < r.total) { page++; return loadBoard(); } }));
+      }).catch(sFail);
+    }
+    var wipe = sInp("Type RESET");
+    add(main, [sHead("Leveling", "Members & XP", "Look up a member, change their level or XP, and see the server leaderboard. Every change is written to the audit log.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, uid, sBtn("Look up", "primary", function () { return look(); }))), card,
+      h("div", { class: "card rv" }, h("h2", { text: "Leaderboard" }), board, pager),
+      h("div", { class: "card rv" }, h("h2", { text: "Reset the whole server" }), h("p", { class: "help", text: "Puts every member back to level 0 for a new season. This can't be undone." }),
+        h("div", { class: "owner-bar" }, wipe, sBtn("Reset everyone", "danger", function () {
+          return api("xp_reset_server", {}, { guild_id: gid, confirm: wipe.value.trim() }).then(function (r) { toast(r.reset + " member(s) reset.", "ok"); wipe.value = ""; page = 0; loadBoard(); }).catch(sFail);
+        })))]);
+    loadBoard();
+  }
+
+  function renderLevelRoles(gid, main) {
+    var list = h("div", { class: "audit" }), level = sInp("Level (1-500)");
+    var role = h("select", { "aria-label": "Role" }, [h("option", { value: "", text: "Pick a role" })].concat(S.meta.roles.map(function (r) { return h("option", { value: r.id, text: r.name }); })));
+    function nameOf(id) { var r = S.meta.roles.filter(function (x) { return x.id === id; })[0]; return r ? r.name : "(deleted role)"; }
+    function load() {
+      return api("level_roles", { guild_id: gid }).then(function (r) {
+        list.textContent = "";
+        r.rows.forEach(function (x) {
+          list.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "Level " + x.level }), h("p", { class: "help", text: "Gets " + nameOf(x.role_id) })),
+            h("button", { class: "btn sm ghost", type: "button", text: "Remove", onclick: function () {
+              api("level_role_remove", {}, { guild_id: gid, level: x.level }).then(function () { toast("Reward removed.", "ok"); load(); }).catch(sFail);
+            } })));
+        });
+        if (!r.rows.length) list.appendChild(h("p", { class: "muted", text: "No level rewards yet." }));
+      }).catch(sFail);
+    }
+    add(main, [sHead("Leveling", "Level rewards", "Members get a role when they reach a level. I need Manage Roles, and my role must sit above the reward role.", gid),
+      h("div", { class: "card rv" }, h("h2", { text: "Add a reward" }), h("div", { class: "owner-bar" }, level, role, sBtn("Add", "primary", function () {
+        return api("level_role_add", {}, { guild_id: gid, level: level.value.trim(), role_id: role.value }).then(function () { toast("Reward added.", "ok"); level.value = ""; load(); }).catch(sFail);
+      }))), h("div", { class: "card rv" }, list)]);
+    load();
+  }
+
+  function renderWarns(gid, main) {
+    var uid = sInp("Member ID"), reason = sInp("Reason (optional)"), mins = sInp("Timeout minutes (0 removes)"), conf = sInp("Type CLEAR"), box = h("div", { class: "card rv", hidden: true }), current = "";
+    function look() {
+      var id = uid.value.trim();
+      if (!/^\d{10,20}$/.test(id)) { toast("Paste a full member ID.", "bad"); return Promise.resolve(); }
+      return api("moderation", { guild_id: gid, user_id: id }).then(function (r) {
+        current = id; box.hidden = false; box.textContent = "";
+        box.appendChild(h("h2", { text: r.warn_count + (r.warn_count === 1 ? " warn" : " warns") }));
+        (r.warns || []).forEach(function (w) {
+          box.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "Warn #" + w.id }), h("span", { class: "help", text: "  " + fmtWhen(w.at) + (w.by ? " \u00b7 by " + w.by : "") }), h("p", { text: w.reason || "No reason given." })),
+            h("button", { class: "btn sm ghost", type: "button", text: "Remove", onclick: function () { api("warn_remove", null, { guild_id: gid, user_id: id, warn_id: w.id }).then(function (x) { toast(x.message); look(); }).catch(sFail); } })));
+        });
+        box.appendChild(h("h2", { text: "Actions" }));
+        box.appendChild(h("div", { class: "owner-bar" }, reason, sBtn("Add warn", "primary", function () {
+          return api("warn_add", {}, { guild_id: gid, user_id: id, reason: reason.value.trim() }).then(function (x) { toast(x.message, "ok"); reason.value = ""; look(); }).catch(sFail); })));
+        box.appendChild(h("div", { class: "owner-bar" }, mins, sBtn("Set timeout", "", function () {
+          return api("timeout_set", {}, { guild_id: gid, user_id: id, minutes: mins.value.trim(), reason: reason.value.trim() }).then(function (x) { toast(x.message, "ok"); }).catch(sFail); })));
+        box.appendChild(h("div", { class: "owner-bar" }, conf, sBtn("Clear all warns", "danger", function () {
+          return api("warns_clear", {}, { guild_id: gid, user_id: id, confirm: conf.value.trim() }).then(function (x) { toast(x.message, "ok"); conf.value = ""; look(); }).catch(sFail); })));
+      }).catch(sFail);
+    }
+    add(main, [sHead("Security", "Warns & timeouts", "Warn, time out or clear warns for a member. You need Timeout Members, and you can only act on people below your top role. Everything is logged.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, uid, sBtn("Look up", "primary", look))), box]);
+  }
+
+  function addHealthBanner(gid, main) {
+    var slot = h("div", null);
+    main.insertBefore(slot, main.children[1] || null);
+    api("server_health", { guild_id: gid }).then(function (r) {
+      (r.issues || []).forEach(function (i) { slot.appendChild(h("div", { class: "notice rv", text: (i.level === "bad" ? "\u26a0\ufe0f " : "\u23f3 ") + i.text })); });
+    }).catch(function () {});
   }
 
   /* ---------- boot ---------- */

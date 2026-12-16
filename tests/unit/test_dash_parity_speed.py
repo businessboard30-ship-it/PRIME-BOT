@@ -133,16 +133,19 @@ def test_http_session_is_replaced_when_the_loop_changes():
     # api_server intentionally wraps asyncio.run onto its shared loop; use two explicit loops
     # here so this test really exercises the cross-loop session replacement contract.
     loop1, loop2 = asyncio.new_event_loop(), asyncio.new_event_loop()
+    s1 = s2 = None
     try:
         s1 = loop1.run_until_complete(grab())
         s2 = loop2.run_until_complete(grab())
         assert s1 is not s2
-        loop1.run_until_complete(s1.close())
-        loop2.run_until_complete(s2.close())
     finally:
+        if s1 is not None:
+            loop1.run_until_complete(s1.close())
+        if s2 is not None:
+            loop2.run_until_complete(s2.close())
+        dash._http_state.update(loop=None, session=None)
         loop1.close()
         loop2.close()
-        dash._http_state.update(loop=None, session=None)
 
 
 # ───────────────────────── anime feed page ─────────────────────────

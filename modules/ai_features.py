@@ -448,6 +448,19 @@ def is_levelup_question(text: str) -> bool:
     return bool(text and _LEVELUP_Q.search(text))
 
 
+# An ADMIN ACTION on XP/levels/boosts ("give me level 50", "set John to level 25", "boost me 5x", "gift boost"). These
+# must reach the admin tools, not the canned "you gain XP by chatting" answer.
+_ADMIN_XP_ACTION = re.compile(
+    r"\b(?:give|gift|grant|set|add|remove|take|reset|boost|upgrade|make)\b.*\b(?:level|lvl|xp|boost|multiplier)\b|"
+    r"\b(?:level|lvl|xp|boost)\b.*\b(?:to|by)\s+\d+|\bgift\s*boost\b|\bboost\s+(?:me|him|her|them|<@)",
+    re.IGNORECASE,
+)
+
+
+def is_admin_xp_action(text: str) -> bool:
+    return bool(text and _ADMIN_XP_ACTION.search(text))
+
+
 def levelup_answer(in_server: bool) -> str:
     """Fixed reply to level-up/XP questions. Explains how XP works and nothing
     else: the AI never advertises the XP boost."""
