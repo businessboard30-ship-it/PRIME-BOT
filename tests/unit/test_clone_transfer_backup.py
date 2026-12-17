@@ -24,5 +24,5 @@ def test_checklist_always_warns_old_bot_messages_cannot_move():
 
 def test_transfer_backs_up_before_moving():
     src = open("modules/clone_server_takeover.py").read()
-    assert src.index("backup_guild(conn, p[") < src.index("ct.transfer_guild(conn, tables")
+    assert src.index("backup_guild(conn, dict") < src.index("ct.transfer_guild(conn, involved")
     assert "nothing was moved" in src

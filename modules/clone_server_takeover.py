@@ -17,6 +17,7 @@ Checks we cannot read (bot permissions, setup completeness) are reported as "una
 """
 from __future__ import annotations
 
+import json
 import logging
 import zlib
 from typing import Any, Dict, List, Optional
@@ -167,6 +168,35 @@ async def generated_columns(conn, table: str) -> List[str]:
         "AND is_generated = 'ALWAYS'", table)]
 
 
+BACKUP_ATTEMPTS = 3
+
+
+class BackupMismatch(Exception):
+    def __init__(self, mismatches: List[dict]):
+        super().__init__("; ".join(f"{m['table']} ({m['side']}): {m['missing']} row(s) missing from the backup, "
+                                   f"{m['stale']} stale" for m in mismatches))
+        self.mismatches = mismatches
+
+
+class _Abort(Exception):
+    """Raised inside the move transaction so that a run that is not fully verified changes nothing."""
+
+
+async def backup_mismatches(conn, tables, guild_id: int, old: int, new: int, run_key: str) -> List[dict]:
+    """Record-by-record comparison of the live rows with both backups. Call with the tables locked."""
+    out = []
+    for t in tables:
+        for side, store, clone in (("old clone", "clone_transfer_backup", old), ("replacement", "clone_transfer_backup_dest", new)):
+            live = f'SELECT to_jsonb(x) AS r FROM "{t}" x WHERE guild_id = $1 AND clone_id = $2'
+            saved = f"SELECT row_data AS r FROM {store} WHERE run_key = $3 AND table_name = $4"
+            r = await conn.fetchrow(
+                f"SELECT (SELECT COUNT(*) FROM (({live}) EXCEPT ALL ({saved})) a) AS missing, "
+                f"(SELECT COUNT(*) FROM (({saved}) EXCEPT ALL ({live})) b) AS stale", guild_id, clone, run_key, t)
+            if r["missing"] or r["stale"]:
+                out.append({"table": t, "side": side, "missing": r["missing"], "stale": r["stale"]})
+    return out
+
+
 # ───────────────────────── database side ─────────────────────────
 
 async def _pool():
@@ -182,6 +212,7 @@ async def _ensure(conn) -> None:
         "updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, from_clone, to_clone))")
     await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS departed_at TIMESTAMPTZ")
     await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS run_key TEXT")
+    await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS report JSONB")
     await conn.execute("ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS changed_left INTEGER NOT NULL DEFAULT 0")
     for col in ("replaced", "merged", "conflicts"):
         await conn.execute(f"ALTER TABLE clone_takeover_servers ADD COLUMN IF NOT EXISTS {col} INTEGER NOT NULL DEFAULT 0")
@@ -287,28 +318,72 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
         await tk._log(conn, "transfer_started", by_user, {"guild_id": guild_id, "from": old, "to": new, "planned": p["records"],
                                                           "automatic": automatic})
         tables, _ = await ct.discover_tables(conn)
-        import time
-        run_key = f"{guild_id}-{old}-{new}-{int(time.time())}"
-        try:
-            backed = await backup_guild(conn, p["tables"], guild_id, old, new, run_key)
-            await backup_destination(conn, p["tables"], guild_id, new, run_key)
-        except Exception:
-            logger.exception("[takeover] backup failed for guild %s; nothing moved", guild_id)
-            await tk._log(conn, "transfer_error", by_user, {"guild_id": guild_id, "from": old, "to": new, "why": "backup failed"})
-            return {"ok": False, "why": "Backup failed, so nothing was moved.", "plan": p}
-        if not backup_complete(p["tables"], backed):
-            return {"ok": False, "why": "Backup was incomplete, so nothing was moved.", "plan": p}
+        import uuid
         from modules import clone_progress as cp
 
         async def on_table(done: int, total: int, table: str) -> None:
             await cp.report(guild_id, old, done, total, table)
-        result = await ct.transfer_guild(conn, tables, guild_id, old, new, on_table=on_table, run_key=run_key)
+
+        history: List[dict] = []
+        out = None
+        for attempt in range(1, BACKUP_ATTEMPTS + 1):
+            run_key = f"{guild_id}-{old}-{new}-{uuid.uuid4().hex[:12]}"
+            try:
+                involved = sorted(set(await ct.plan_guild(conn, tables, guild_id, old))
+                                  | set(await ct.plan_guild(conn, tables, guild_id, new)))
+                backed = await backup_guild(conn, dict.fromkeys(involved, 0), guild_id, old, new, run_key)
+                await backup_destination(conn, dict.fromkeys(involved, 0), guild_id, new, run_key)
+                async with conn.transaction():
+                    await conn.execute("SET LOCAL lock_timeout = '5s'")
+                    if involved:                            # nobody can change these rows between the check and the move
+                        await conn.execute("LOCK TABLE " + ", ".join(f'"{t}"' for t in involved) + " IN SHARE ROW EXCLUSIVE MODE")
+                    bad = await backup_mismatches(conn, involved, guild_id, old, new, run_key)
+                    late = await ct.plan_guild(conn, [t for t in tables if t not in involved], guild_id, old)
+                    bad += [{"table": t, "side": "old clone", "missing": n, "stale": 0} for t, n in late.items()]
+                    if bad:
+                        raise BackupMismatch(bad)
+                    planned = await ct.plan_guild(conn, tables, guild_id, old)
+                    before = await ct.plan_guild(conn, tables, guild_id, new)
+                    result = await ct.transfer_guild(conn, involved, guild_id, old, new, on_table=on_table, run_key=run_key)
+                    remaining = await ct.plan_guild(conn, tables, guild_id, old)
+                    after = await ct.plan_guild(conn, tables, guild_id, new)
+                    v = verify_transfer(planned, result, remaining, after)
+                    report_tables = {}
+                    for t in sorted(set(planned) | set(before)):
+                        moved, removed = result["moved"].get(t, 0), result["removed"].get(t, 0)
+                        report_tables[t] = {
+                            "planned": planned.get(t, 0), "backed_up": backed.get(t, 0), "moved": moved,
+                            "replaced": result["replaced"].get(t, 0), "merged": result["merged"].get(t, 0),
+                            "skipped": result["skipped"].get(t, 0), "preserved": before.get(t, 0) - removed,
+                            "expected": before.get(t, 0) - removed + moved, "actual": after.get(t, 0)}
+                        if after.get(t, 0) != before.get(t, 0) - removed + moved:
+                            v.update(verified=False, status="failed")
+                    out = (v, result, report_tables, planned)
+                    if not v["verified"]:
+                        raise _Abort()
+            except _Abort:
+                pass
+            except Exception as e:
+                logger.warning("[takeover] attempt %s for guild %s did not run: %s", attempt, guild_id, e, exc_info=True)
+                history.append({"attempt": attempt, "reason": f"{e.__class__.__name__}: {e}"[:400],
+                                "mismatches": getattr(e, "mismatches", [])})
+                out = None
+                continue
+            break
+        if out is None:
+            why = f"Backup or move failed {BACKUP_ATTEMPTS} times, so nothing was moved. {history[-1]['reason']}"
+            await tk._log(conn, "transfer_error", by_user, {"guild_id": guild_id, "from": old, "to": new, "why": why})
+            await ct.log_run(conn, guild_id, old, new, "failed", None, why, by_user)
+            return {"ok": False, "why": why, "plan": p, "attempts": history}
+        v, result, report_tables, planned = out
+        aborted = not v["verified"]
+        if aborted:                                         # the whole move was undone: report that truthfully
+            v.update(status="failed", attempted=v["moved"], moved=0, replaced=0, merged=0, remaining=sum(planned.values()))
+        report = {"aborted": aborted, "tables": report_tables, "problems": result["problems"], "backup_retries": history}
         await cp.report(guild_id, old, len(tables), len(tables))
-        remaining = await ct.plan_guild(conn, tables, guild_id, old)
-        destination = await ct.plan_guild(conn, list(result["moved"]), guild_id, new)
-        v = verify_transfer(p["tables"], result, remaining, destination)
-        await ct.log_run(conn, guild_id, old, new, "moved" if v["verified"] else "partial", result,
-                         "takeover phase 5", by_user)
+        await ct.log_run(conn, guild_id, old, new, "moved" if v["verified"] else "failed",
+                         {**result, "moved": {}, "replaced": {}, "merged": {}} if aborted else result,
+                         "not verified: nothing was changed" if aborted else "takeover phase 5", by_user)
         await conn.execute(
             "INSERT INTO clone_takeover_servers (guild_id, from_clone, to_clone, status, planned, moved, skipped, failed, verified, by_user, run_key, "
             "replaced, merged, conflicts, automatic) "
@@ -318,10 +393,14 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             "replaced = EXCLUDED.replaced, merged = EXCLUDED.merged, conflicts = EXCLUDED.conflicts, automatic = EXCLUDED.automatic, updated_at = NOW()",
             guild_id, old, new, v["status"], v["planned"], v["moved"], v["skipped"], v["failed"], v["verified"], by_user, run_key,
             v["replaced"], v["merged"], v["replaced"] + v["merged"], automatic)
+        await conn.execute("UPDATE clone_takeover_servers SET report = $4::jsonb WHERE guild_id = $1 AND from_clone = $2 "
+                           "AND to_clone = $3", guild_id, old, new, json.dumps(report, default=str))
         await tk._ensure_approvals(conn)
         await tk._log(conn, "server_transfer", by_user, {"guild_id": guild_id, "from": old, "to": new, "automatic": automatic, **v})
-    return {"ok": v["verified"], "verification": v, "panels": post_migration_checklist(result["moved"]),
-            "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p, "result": result}
+    return {"ok": v["verified"], "verification": v, "panels": [] if aborted else post_migration_checklist(result["moved"]),
+            "aborted": aborted, "report": report,
+            "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p, "result": result,
+            "why": "" if not aborted else "Not fully verified, so nothing was changed."}
 
 
 async def request_departure(guild_id: int, old: int, by_user: int, auto: bool = False) -> Dict[str, Any]:
@@ -401,6 +480,8 @@ def rollback_refusal(row: Optional[dict], main_old) -> str:
         return "The old clone has already left this server; its data cannot be rolled back to it."
     if row.get("status") == "rolled_back":
         return "Already rolled back."
+    if row.get("status") == "failed" and row.get("moved") == 0:
+        return "Nothing was moved, so there is nothing to roll back."
     return ""
 
 

@@ -1116,6 +1116,12 @@
           ["Verification", !s.recorded ? "Not run" : s.verified ? "Passed" : s.status === "rolled_back" ? "Rolled back" : "Not passed"],
           ["Last transfer", s.finished_at ? fmt(s.finished_at) : "Never"]]),
         bad.length ? h("p", { class: "cm-warn", text: "Check these: " + bad.join(", ") }) : null,
+        s.report ? h("details", { class: "cm-conflicts" }, h("summary", { text: "Verification details" }),
+          s.report.aborted ? h("p", { class: "cm-warn", text: "Nothing was changed. The old bot's data is where it was. Fix the problems listed below, then press Resume or Retry transfer." }) : null,
+          h("ul", null,
+            (s.report.problems || []).map(function (x) { return h("li", { text: "Problem: " + x.table + (x.constraint ? " · " + x.constraint : "") + (x.key ? " · " + JSON.stringify(x.key) : "") + " · " + x.reason }); }),
+            (s.report.backup_retries || []).map(function (x) { return h("li", { text: "Retry " + x.attempt + ": " + x.reason }); }),
+            Object.keys(s.report.tables || {}).map(function (n) { var t = s.report.tables[n]; return h("li", { text: n + " · planned " + t.planned + ", backed up " + t.backed_up + (s.report.aborted ? ", nothing moved" : ", moved " + t.moved + ", replaced " + t.replaced + ", merged " + t.merged + ", preserved " + t.preserved + ", expected " + t.expected + ", found " + t.actual) + ", skipped " + t.skipped }); }))) : null,
         (s.conflicts && s.conflicts.length) ? h("details", { class: "cm-conflicts" }, h("summary", { text: "Conflicts resolved (old bot always wins): " + s.conflicts.length + (s.records_replaced + s.records_merged > s.conflicts.length ? " shown of " + (s.records_replaced + s.records_merged) : "") }),
           h("ul", null, s.conflicts.map(function (c) { return h("li", { text: c.table + " · " + c.resolution + " · old bot: " + JSON.stringify(c.old) + " · replacement had: " + JSON.stringify(c.replacement) }); }))) : null,
         acts);
