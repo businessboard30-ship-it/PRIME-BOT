@@ -1156,10 +1156,10 @@
         } });
       }
       var idle = s.migration !== "in_progress";
-      if (idle && !s.held && approved && sv.replacement_present && (s.migration === "ready" || s.retry_available)) acts.appendChild(go("owner_clone_server_transfer", "TRANSFER", s.retry_available ? "Retry transfer" : "Move now", "A backup is taken first.", true));
+      // Transfers run automatically after replacement selection; no per-server Move/Retry confirmation.
       if (idle && (s.held || (!s.recorded && s.has_data))) acts.appendChild(go("owner_clone_server_hold", "", s.held ? "Resume" : "Hold"));
       if (idle && s.rollback_available) acts.appendChild(go("owner_clone_server_rollback", "ROLLBACK", "Undo move", "Only unchanged rows are restored."));
-      if (idle && s.verified && !s.departed && !s.departure_ready) acts.appendChild(go("owner_clone_server_departure", "DEPART", "Let old bot leave", "The clone re-checks all conditions before leaving."));
+      // Departure is handled automatically after verification and policy checks.
       if (s.status === "rolled_back" && !s.departed) acts.appendChild(h("button", { class: "btn sm ghost", text: "Recover changed rows", onclick: function () {
         var b = { guild: s.guild_id, old: String(s.from_clone) };
         api("owner_clone_recover_preview", {}, b).then(function (r0) {
