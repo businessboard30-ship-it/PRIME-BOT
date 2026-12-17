@@ -8,7 +8,7 @@ def A(c):
     return {"enabled": True, "replacement_clone_id": c}
 
 
-ROW = {"guild_id": 99, "from_clone": 5, "to_clone": 11, "verified": True, "departure_ready": True, "departed_at": None}
+ROW = {"guild_id": 99, "from_clone": 5, "to_clone": 11, "status": "completed", "planned": 10, "moved": 10, "skipped": 0, "failed": 0, "verified": True, "departure_ready": True, "departed_at": None}
 APP = {"replacement_mode": A(11)}
 
 
@@ -30,8 +30,13 @@ def test_never_the_main_bot_or_someone_elses_takeover():
     assert not decide(me=None) and not decide(me=0) and not decide(me=6)
 
 
-def test_never_without_verification_or_after_departing():
+def test_never_without_full_100_percent_verification_or_after_departing():
     assert not decide(row={**ROW, "verified": False})
+    assert not decide(row={**ROW, "status": "partial"})
+    assert not decide(row={**ROW, "planned": 10, "moved": 9})
+    assert not decide(row={**ROW, "skipped": 1})
+    assert not decide(row={**ROW, "failed": 1})
+    assert not decide(row={**ROW, "planned": None})
     assert not decide(row={**ROW, "departed_at": "x"})
 
 
