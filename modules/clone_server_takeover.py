@@ -7,12 +7,10 @@ Hard rules (pure functions, unit tested):
   * nothing runs unless a replacement is proposed and operations are not paused (no per-switch approval: migration is automatic);
   * the OLD clone wins every data conflict (clone_transfer._move_table); both sides are backed up first;
   * the main bot (clone_id None) is never a source, and the replacement is never its own source;
-  * a LIVE source is refused (clone_transfer.check_pair), the replacement must be installed in the server, online
-    and its database reachable, otherwise nothing is moved;
-  * every transfer is verified afterwards; only a verified, fully moved server can ever be eligible to depart;
-  * a failed, partial or unverified transfer never makes a clone eligible to leave;
-  * this module never makes a bot leave. It only answers "may it?" and records a ready-to-depart request that the
-    owner (or the separately enabled auto-departure switch) acts on in a later phase.
+  * the old clone is quieted per server before transfer; the replacement must be installed, online and its database reachable;
+  * only a 100% verified transfer (planned = moved, zero skipped and failed) makes the old clone eligible to leave that server;
+  * failed, partial, skipped or unverified transfers never make a clone eligible to leave;
+  * this module never makes a bot leave; modules/clone_departure.py performs the later, guarded per-server departure.
 Checks we cannot read (bot permissions, setup completeness) are reported as "unavailable", never guessed.
 """
 from __future__ import annotations
@@ -90,8 +88,7 @@ def verify_transfer(before: Dict[str, int], result: Dict[str, dict], remaining: 
 
 def departure_gate(*, verification: Optional[dict], replacement_state: str, approvals: Dict[str, dict],
                    selected: Optional[int], paused: bool, old: Optional[int], auto: bool) -> Dict[str, Any]:
-    """Pure. May this old clone leave this server? `auto` asks about the automatic path (needs the auto_departure switch);
-    otherwise the owner is asking by hand. Both paths require a fully verified transfer and replacement mode; no separate departure switch is needed."""
+    """Pure. Both manual and automatic departure require a fully verified transfer and replacement mode; no separate departure switch is needed."""
     from modules import main_bot_guard as mb
     if mb.is_main(old):
         return {"allowed": False, "why": mb.MAIN_MSG}
