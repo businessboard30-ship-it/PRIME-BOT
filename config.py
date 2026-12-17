@@ -928,9 +928,10 @@ DASH_PAGES_URL = "https://prime-bot-dash.pages.dev"
 SERVER_PAGES_URL = "https://my-server-site.pages.dev"
 DASH_OAUTH_REDIRECT_URI = f"{PUBLIC_BASE_URL}/api/dash"
 DASH_SESSION_MINUTES = int(os.getenv("DASH_SESSION_MINUTES", "720"))
-# Owner area (Phase 0): shorter sessions, step-up window, and an env-driven owner list.
-DASH_OWNER_SESSION_MINUTES = int(os.getenv("DASH_OWNER_SESSION_MINUTES", "120"))
-DASH_STEPUP_MINUTES = int(os.getenv("DASH_STEPUP_MINUTES", "5"))
+# Owner area: keep the owner dashboard signed in and step-up verified for 72 hours.
+# Sensitive actions still retain their typed confirmations, permission checks and audit trail.
+DASH_OWNER_SESSION_MINUTES = int(os.getenv("DASH_OWNER_SESSION_MINUTES", "4320"))
+DASH_STEPUP_MINUTES = int(os.getenv("DASH_STEPUP_MINUTES", "4320"))
 # Developer mode C4 (GitHub connect, read-only). Create a GitHub OAuth App whose callback URL is exactly
 # DASH_OAUTH_REDIRECT_URI, then set the two values on the web service. The feature stays off until both are set.
 # GITHUB_OAUTH_SCOPE defaults to NO scope = read-only access to public data. Never add a write scope: nothing in the
