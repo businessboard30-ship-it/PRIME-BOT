@@ -141,7 +141,10 @@ def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data,
         return {"rows": [{"payment_id": 9, "paystack_reference": "PAY_123", "user_id": BIG,
                           "amount": 5, "payment_type": "premium", "provider": "paystack",
                           "chat_id": BIG, "created_date": NOW}], "total": 11}
+    async def gateways():
+        return [{"gateway": "gumroad", "currency": "USD", "orders": 2, "buyers": 2, "gross": 30, "average_order": 15}]
     monkeypatch.setattr(am, "paid_summary", summary)
+    monkeypatch.setattr(am, "paid_gateway_summary", gateways)
     monkeypatch.setattr(am, "list_paid", paid)
     status, payload, _ = call("GET", {"action": "owner_payments", "view": "paid", "page": "1",
                                       "product": "premium", "user_id": str(BIG)}, token="owner")
@@ -152,3 +155,7 @@ def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data,
     assert call("GET", {"action": "owner_payments", "view": "paid", "user_id": "not-an-id"}, token="owner")[0] == 422
     assert call("GET", {"action": "owner_payments", "view": "paid", "product": "unknown-product"}, token="owner")[0] == 422
     assert call("GET", {"action": "owner_payments", "view": "paid"}, token="sid")[0] == 403
+    status, payload, _ = call("GET", {"action": "owner_payments", "view": "paid", "export": "1",
+                                      "product": "premium", "user_id": str(BIG)}, token="owner")
+    assert status == 200 and payload["gateways"][0]["currency"] == "USD"
+    assert payload["export_limit"] == am.PAID_EXPORT_LIMIT and len(payload["export_rows"]) == 1
