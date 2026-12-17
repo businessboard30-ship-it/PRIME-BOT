@@ -8,7 +8,7 @@ def A(c):
     return {"enabled": True, "replacement_clone_id": c}
 
 
-ROW = {"guild_id": 99, "from_clone": 5, "to_clone": 11, "verified": True, "departure_ready": True, "departed_at": None}
+ROW = {"guild_id": 99, "from_clone": 5, "to_clone": 11, "status": "completed", "planned": 100, "moved": 100, "skipped": 0, "failed": 0, "verified": True, "departure_ready": False, "departed_at": None}
 APP = {"replacement_mode": A(11)}
 
 
@@ -43,11 +43,12 @@ def test_never_when_selection_changed_paused_or_mode_off():
     assert not decide(selected=12) and not decide(paused=True) and not decide(approvals={})
 
 
-def test_without_owner_mark_only_the_separate_auto_switch_allows_it():
-    auto = {**ROW, "departure_ready": False}
-    assert not decide(row=auto)
-    assert decide(row=auto, approvals={**APP, "auto_departure": A(11)})
-    assert not decide(row=auto, approvals={**APP, "auto_departure": A(12)})
+def test_automatic_departure_needs_no_extra_switch_after_full_verification():
+    assert decide(row={**ROW, "departure_ready": False})
+    assert not decide(row={**ROW, "planned": 100, "moved": 98})  # 98% is not complete
+    assert not decide(row={**ROW, "skipped": 1})
+    assert not decide(row={**ROW, "failed": 1})
+    assert not decide(row={**ROW, "status": "partial"})
 
 
 class G:
