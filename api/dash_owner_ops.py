@@ -256,7 +256,7 @@ async def prep_clone_approval(sess, body) -> dict:
         return {"key": key, "enabled": enable,
                 "message": f"{tk.APPROVALS[key]['title']}: {'approved' if enable else 'withdrawn'}. Nothing has been executed."}
     plan = {"target": f"clone_approval:{key}", "fn": fn}
-    if enable:                       # granting needs a fresh sign-in and the typed word; withdrawing never blocks the owner
+    if enable:
         plan.update({"fresh": True, "confirm": "APPROVE"})
     return plan
 
@@ -461,6 +461,14 @@ async def prep_clone_unretire(sess, body) -> dict:
     return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNRETIRE"}
 
 
+async def prep_clone_recover_all(sess, body) -> dict:
+    """Recover every eligible rolled-back server with a retained backup."""
+    async def fn():
+        from modules import clone_recovery as rc
+        return await rc.recover_all(_actor(sess))
+    return {"target": "clone_recover:all_eligible", "fn": fn, "fresh": True, "confirm": "RECOVER ALL"}
+
+
 async def prep_clone_server_rejoin(sess, body) -> dict:
     gid, old = _server_args(body)
     if gid is None or old is None:
@@ -510,6 +518,7 @@ WRITES = {
     "owner_clone_backup_purge": ("servers", 3, prep_backup_purge),
     "owner_clone_recover_preview": ("servers", 20, _prep_recovery(False)),
     "owner_clone_recover": ("servers", 5, _prep_recovery(True)),
+    "owner_clone_recover_all": ("servers", 5, prep_clone_recover_all),
     "owner_clone_unretire": ("servers", 3, prep_clone_unretire),
     "owner_clone_server_rejoin": ("servers", 5, prep_clone_server_rejoin),
     "owner_db_cleanup_stale": ("database", 2, prep_db_cleanup_stale),

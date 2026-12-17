@@ -1126,8 +1126,16 @@
     var q = h("input", { type: "search", placeholder: "Search server name or ID", "aria-label": "Search servers" });
     var cloneSel = h("select", { "aria-label": "Filter by clone" }), statusSel = h("select", { "aria-label": "Filter by status" });
     var info = h("p", { class: "muted cm-info", role: "status" }), list = h("div"), pager = h("nav", { class: "cm-pager", "aria-label": "Server pages" });
+    var selectedPairs = Object.create(null), bulkBar = h("div", { class: "cm-actions cm-bulk-actions" }), bulkStatus = h("span", { class: "muted", text: "Select servers to apply actions in bulk." });
     root.appendChild(cards);
-    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
+    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) {
+      typedTakeover("RECOVER ALL", "Recover changed rows for every eligible server?").then(function (confirm) {
+        if (confirm === null) return;
+        var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Recovering…";
+        api("owner_clone_recover_all", {}, { confirm: confirm }).then(function (r) { toast(r.message || "Bulk recovery finished.", r.servers_failed ? "warn" : "ok"); load(true); }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Recover all eligible"; });
+      });
+    } }), h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
+    bulkBar.appendChild(bulkStatus); root.appendChild(bulkBar);
     [info, list, pager].forEach(function (x) { root.appendChild(x); });
     q.value = tmState.search;
     var seq = 0, timer = null;
@@ -1141,32 +1149,88 @@
     function facts(items) {
       return h("dl", { class: "cm-facts" }, items.map(function (m) { return h("div", null, h("dt", { text: m[0] }), h("dd", { text: m[1] })); }));
     }
+    function bulkRun(action, label, eligible) {
+      var targets = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(eligible);
+      if (!targets.length) { toast("No selected servers are eligible for " + label.toLowerCase() + ".", "warn"); return; }
+      var buttons = bulkBar.querySelectorAll("button"); Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+      bulkStatus.textContent = label + " on " + targets.length + " server(s)…";
+      var word = action === "recover" ? "RECOVER" : action === "rollback" ? "ROLLBACK" : action === "rejoin" ? "REJOIN" : "";
+      var confirm = word ? typedTakeover(word, label + " for " + targets.length + " selected server(s).") : Promise.resolve("");
+      confirm.then(function (confirmation) {
+        if (confirmation === null) return;
+        return targets.reduce(function (chain, s) {
+          return chain.then(function (out) {
+            var body = { guild: s.guild, old: String(s.old) };
+            if (action === "hold" || action === "resume") body.hold = action === "hold";
+            if (word) body.confirm = confirmation;
+            return api(action === "hold" || action === "resume" ? "owner_clone_server_hold" :
+              action === "recover" ? "owner_clone_recover" :
+              action === "rollback" ? "owner_clone_server_rollback" : "owner_clone_server_rejoin", {}, body)
+              .then(function () { out.ok++; }).catch(function () { out.failed++; }).then(function () { return out; });
+          });
+        }, Promise.resolve({ ok: 0, failed: 0 })).then(function (out) {
+          toast(label + ": " + out.ok + " succeeded, " + out.failed + " failed or were skipped.", out.failed ? "warn" : "ok");
+          selectedPairs = Object.create(null); load(true);
+        });
+      }).finally(function () { Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; }); });
+    }
+    function updateBulkBar() {
+      bulkBar.textContent = "";
+      var n = Object.keys(selectedPairs).length;
+      bulkStatus.textContent = n + " server pair(s) selected.";
+      bulkBar.appendChild(bulkStatus);
+      [
+        ["hold", "Hold selected", function (s) { return s.idle && !s.held; }],
+        ["resume", "Resume selected", function (s) { return s.idle && s.held; }],
+        ["rollback", "Undo selected moves", function (s) { return s.rollback; }],
+        ["recover", "Recover selected", function (s) { return s.recover; }],
+        ["rejoin", "Rejoin selected", function (s) { return s.rejoin; }]
+      ].forEach(function (item) {
+        var eligible = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(item[2]).length;
+        if (eligible) bulkBar.appendChild(h("button", { class: "btn sm ghost", text: item[1] + " (" + eligible + ")", onclick: function () { bulkRun(item[0], item[1], item[2]); } }));
+      });
+    }
     function pairBox(sv, p, approved) {
       var s = Object.assign({}, p, { guild_id: sv.guild_id });
       var acts = h("div", { class: "cm-actions" });
+      var selection = h("input", { type: "checkbox", "aria-label": "Select server " + s.guild_id + " for bulk actions",
+        checked: !!selectedPairs[s.guild_id + ":" + s.from_clone], onchange: function (e) {
+          var key = s.guild_id + ":" + s.from_clone;
+          if (e.target.checked) selectedPairs[key] = { guild: s.guild_id, old: s.from_clone,
+            idle: s.migration !== "in_progress", held: !!s.held, rollback: !!s.rollback_available,
+            recover: s.status === "rolled_back" && !s.departed, rejoin: !!s.departed };
+          else delete selectedPairs[key];
+          updateBulkBar();
+        } });
+      acts.appendChild(selection);
       function go(act, word, label, extra, main) {
         return h("button", { class: "btn sm " + (main ? "" : "ghost"), text: label, onclick: function () {
-          (word ? typedTakeover(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : Promise.resolve("")).then(function (c) {
-            if (c === null) return;
-            var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
+          var run = function (confirmation) {
+            var b = { guild: s.guild_id, old: String(s.from_clone) };
+            if (word) b.confirm = confirmation;
             if (act === "owner_clone_server_hold") b.hold = !s.held;
             var stop = act === "owner_clone_server_transfer" ? watchProgress(acts.parentNode, s) : function () {};
             api(act, {}, b).then(function (r) { stop(); toast(r.message || "Done.", "ok"); load(true); }).catch(function (e) { stop(); fail(e); load(true); });
+          };
+          if (word) typedTakeover(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")).then(function (confirmation) {
+            if (confirmation !== null) run(confirmation);
           });
+          else run("");
         } });
       }
       var idle = s.migration !== "in_progress";
-      if (idle && !s.held && approved && sv.replacement_present && (s.migration === "ready" || s.retry_available)) acts.appendChild(go("owner_clone_server_transfer", "TRANSFER", s.retry_available ? "Retry transfer" : "Move now", "A backup is taken first.", true));
+      // Transfers run automatically after replacement selection; no per-server Move/Retry confirmation.
       if (idle && (s.held || (!s.recorded && s.has_data))) acts.appendChild(go("owner_clone_server_hold", "", s.held ? "Resume" : "Hold"));
       if (idle && s.rollback_available) acts.appendChild(go("owner_clone_server_rollback", "ROLLBACK", "Undo move", "Only unchanged rows are restored."));
-      if (idle && s.verified && !s.departed && !s.departure_ready) acts.appendChild(go("owner_clone_server_departure", "DEPART", "Let old bot leave", "The clone re-checks all conditions before leaving."));
+      // Departure is handled automatically after verification and policy checks.
       if (s.status === "rolled_back" && !s.departed) acts.appendChild(h("button", { class: "btn sm ghost", text: "Recover changed rows", onclick: function () {
         var b = { guild: s.guild_id, old: String(s.from_clone) };
         api("owner_clone_recover_preview", {}, b).then(function (r0) {
-          return typedTakeover("RECOVER", r0.message + " Rows keep their current values.").then(function (c) {
-            if (c === null) return;
-            b.confirm = c;
-            return api("owner_clone_recover", {}, b).then(function (r) { toast(r.message, "ok"); load(true); });
+          return typedTakeover("RECOVER", r0.message + " Rows keep their current values.").then(function (confirm) {
+            if (confirm !== null) {
+              b.confirm = confirm;
+              return api("owner_clone_recover", {}, b).then(function (r) { toast(r.message, "ok"); load(true); });
+            }
           });
         }).catch(fail);
       } }));
@@ -1237,6 +1301,7 @@
       list.textContent = "";
       if (!data.servers.length) list.appendChild(h("p", { class: "cm-empty", text: data.summary.detected ? "No servers match these filters." : "No servers yet. They show up here once you choose the new bot and it or an old clone is in a server." }));
       data.servers.forEach(function (sv) { list.appendChild(row(sv, data)); });
+      updateBulkBar();
       pager.textContent = "";
       if (data.pages > 1) {
         var btn = function (label, to) { var b = h("button", { type: "button", class: "btn sm ghost", text: label, onclick: function () { tmState.page = to; load(); } }); b.disabled = to < 1 || to > data.pages || to === data.page; return b; };
@@ -1299,8 +1364,8 @@
         on && !it.active ? h("p", { class: "cm-warn", text: "On, but not in effect right now." }) : null),
       h("button", { type: "button", class: "cm-switch", role: "switch", "aria-checked": String(on), "aria-label": SWITCHES[it.key] || it.title, disabled: !on && locked, onclick: function () {
         if (on) return send({ key: it.key, enable: false });
-        typedTakeover("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + ".").then(function (c) {
-          if (c !== null) send({ key: it.key, enable: true, confirm: c });
+        typedTakeover("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + ".").then(function (confirm) {
+          if (confirm !== null) send({ key: it.key, enable: true, confirm: confirm });
         });
       } }));
   }
@@ -1357,7 +1422,7 @@
           to.onchange = function () { post("owner_clone_replacement_set", { clone: to.value }); };
           box.appendChild(step(1, "Choose the bots", "Changing the new bot switches everything in step 2 off.",
             h("div", { class: "cm-route" }, field("Move from", from), h("span", { class: "cm-arrow", "aria-hidden": "true", text: "→" }), field("Move to", to))));
-          box.appendChild(step(2, "Choose what happens", "Each switch asks you to confirm. These act on every server the old bot is in.",
+          box.appendChild(step(2, "Choose what happens", "Switches take effect immediately for the selected replacement. You can turn them off any time.",
             h("div", null, sw("replacement_mode"),
               h("h4", { text: "Tell people" }), sw("command_redirect"), sw("interaction_redirect"),
               h("h4", { text: "Move their data" }), sw("server_transfer"), sw("auto_transfer_new"), sw("auto_departure"))));
@@ -1374,19 +1439,20 @@
             cards.filter(function (c) { return !term || [c.clone_id, c.bot_username, c.bot_user_id, c.application_id].join(" ").toLowerCase().indexOf(term) >= 0; }).forEach(function (c) {
               var r = rows[c.clone_id], isNew = c.clone_id === chosen, acts = h("div", { class: "cm-actions" });
               if (c.role === "Retired") acts.appendChild(h("button", { class: "btn sm ghost", text: "Unretire", onclick: function () {
-                typedTakeover("UNRETIRE", "Make clone #" + c.clone_id + " active again. All takeover approvals are switched off.").then(function (w) {
-                  if (w !== null) post("owner_clone_unretire", { clone: String(c.clone_id), confirm: w });
+                typedTakeover("UNRETIRE", "Make clone #" + c.clone_id + " active again. All takeover approvals are switched off.").then(function (confirm) {
+                  if (confirm !== null) post("owner_clone_unretire", { clone: String(c.clone_id), confirm: confirm });
                 });
               } }));
               else if (isNew) acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop using as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: "" }); } }));
               else if (c.eligible) acts.appendChild(h("button", { class: "btn sm", text: "Use as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: String(c.clone_id) }); } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
-                var w = typed("STOP", "Stop clone #" + c.clone_id + ". Its servers lose the bot until it is relinked."); if (w === null) return;
-                post("owner_clone_stop", { clone: String(c.clone_id), confirm: w });
+                typedTakeover("STOP", "Stop clone #" + c.clone_id + ". Its servers lose the bot until it is relinked.").then(function (confirm) {
+                  if (confirm !== null) post("owner_clone_stop", { clone: String(c.clone_id), confirm: confirm });
+                });
               } }));
               if (c.eligible && !isNew && c.role !== "Retired" && j.selection) acts.appendChild(h("button", { class: "btn sm danger ghost", text: "Retire", onclick: function () {
-                typedTakeover("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.").then(function (cf) {
-                  if (cf !== null) post("owner_clone_retire", { clone: String(c.clone_id), confirm: cf });
+                typedTakeover("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.").then(function (confirm) {
+                  if (confirm !== null) post("owner_clone_retire", { clone: String(c.clone_id), confirm: confirm });
                 });
               } }));
               list.appendChild(h("article", { class: "cm-bot" + (isNew ? " is-new" : "") },

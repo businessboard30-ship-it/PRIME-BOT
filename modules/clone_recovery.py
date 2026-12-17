@@ -109,3 +109,42 @@ async def recover(guild_id: int, old: int, by_user: int, apply: bool) -> Dict[st
     return {"ok": True, "applied": apply, "tables": tables, **total,
             "message": f"{verb} {total['recovered']} row(s). Conflicts: {total['conflict']}, deleted since: {total['missing']}, "
                        f"no usable key: {total['no_key']}."}
+
+
+async def recover_all(by_user: int) -> Dict[str, Any]:
+    """Recover every eligible rolled-back server with a retained backup.
+
+    Each server is recovered in its own transaction by recover(), so one bad server
+    cannot prevent the remaining eligible servers from being processed.
+    """
+    pool = await sv._pool()
+    async with pool.acquire() as conn:
+        await sv._ensure(conn)
+        rows = await conn.fetch(
+            "SELECT DISTINCT ON (guild_id, from_clone) guild_id, from_clone "
+            "FROM clone_takeover_servers s "
+            "WHERE s.status = 'rolled_back' AND s.departed_at IS NULL AND s.run_key IS NOT NULL "
+            "AND EXISTS (SELECT 1 FROM clone_transfer_backup b WHERE b.run_key = s.run_key) "
+            "ORDER BY guild_id, from_clone, updated_at DESC"
+        )
+    results = []
+    totals = {"recovered": 0, "conflict": 0, "missing": 0, "no_key": 0, "failed": 0}
+    for item in rows:
+        gid, old = int(item["guild_id"]), int(item["from_clone"])
+        try:
+            result = await recover(gid, old, by_user, True)
+            if not result.get("ok"):
+                totals["failed"] += 1
+                results.append({"guild_id": str(gid), "old_clone": old, "ok": False, "message": result.get("why", "Recovery refused.")})
+                continue
+            for key in ("recovered", "conflict", "missing", "no_key"):
+                totals[key] += int(result.get(key, 0))
+            results.append({"guild_id": str(gid), "old_clone": old, "ok": True, "message": result["message"]})
+        except Exception as exc:
+            logger.exception("[takeover] bulk recovery failed for guild %s", gid)
+            totals["failed"] += 1
+            results.append({"guild_id": str(gid), "old_clone": old, "ok": False, "message": str(exc)[:240]})
+    return {"ok": True, "servers_checked": len(rows), "servers_recovered": sum(1 for r in results if r["ok"]),
+            "servers_failed": totals["failed"], **totals, "results": results,
+            "message": f"Recovery finished: {sum(1 for r in results if r['ok'])} server(s) processed, "
+                       f"{totals['recovered']} row(s) recovered, {totals['failed']} server(s) failed or were refused."}
