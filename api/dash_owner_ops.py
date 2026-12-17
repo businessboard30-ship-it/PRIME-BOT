@@ -162,7 +162,11 @@ async def clone_overview(q) -> dict:
 
 async def clone_transfer_monitor(q) -> dict:
     from modules import clone_transfer_monitor as mon
-    return await mon.monitor()
+    status = q("status") or ""
+    if status not in ("", "awaiting", "attention", *mon.PRESENCE_LABEL, *mon.MIGRATION_LABEL):
+        status = ""
+    return await mon.monitor(page=_int(q("page")) or 1, per_page=_int(q("per_page"), 1, mon.PER_PAGE_MAX) or mon.PER_PAGE_DEFAULT,
+                             search=(q("search") or "")[:100], clone=_int(q("clone")), status=status, fresh=q("fresh") == "1")
 
 
 async def clone_timeline(q) -> dict:
