@@ -1126,8 +1126,10 @@
     var q = h("input", { type: "search", placeholder: "Search server name or ID", "aria-label": "Search servers" });
     var cloneSel = h("select", { "aria-label": "Filter by clone" }), statusSel = h("select", { "aria-label": "Filter by status" });
     var info = h("p", { class: "muted cm-info", role: "status" }), list = h("div"), pager = h("nav", { class: "cm-pager", "aria-label": "Server pages" });
+    var selectedPairs = Object.create(null), bulkBar = h("div", { class: "cm-actions cm-bulk-actions" }), bulkStatus = h("span", { class: "muted", text: "Select servers to apply actions in bulk." });
     root.appendChild(cards);
     root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) { var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Recovering…"; api("owner_clone_recover_all", {}, {}).then(function (r) { toast(r.message || "Bulk recovery finished.", r.servers_failed ? "warn" : "ok"); load(true); }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Recover all eligible"; }); } }), h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
+    bulkBar.appendChild(bulkStatus); root.appendChild(bulkBar);
     [info, list, pager].forEach(function (x) { root.appendChild(x); });
     q.value = tmState.search;
     var seq = 0, timer = null;
@@ -1141,9 +1143,54 @@
     function facts(items) {
       return h("dl", { class: "cm-facts" }, items.map(function (m) { return h("div", null, h("dt", { text: m[0] }), h("dd", { text: m[1] })); }));
     }
+    function bulkRun(action, label, eligible) {
+      var targets = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(eligible);
+      if (!targets.length) { toast("No selected servers are eligible for " + label.toLowerCase() + ".", "warn"); return; }
+      var buttons = bulkBar.querySelectorAll("button"); Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+      bulkStatus.textContent = label + " on " + targets.length + " server(s)…";
+      targets.reduce(function (chain, s) {
+        return chain.then(function (out) {
+          var body = { guild: s.guild, old: String(s.old) };
+          if (action === "hold" || action === "resume") body.hold = action === "hold";
+          return api(action === "hold" || action === "resume" ? "owner_clone_server_hold" :
+            action === "recover" ? "owner_clone_recover" :
+            action === "rollback" ? "owner_clone_server_rollback" : "owner_clone_server_rejoin", {}, body)
+            .then(function (r) { out.ok++; }).catch(function () { out.failed++; }).then(function () { return out; });
+        });
+      }, Promise.resolve({ ok: 0, failed: 0 })).then(function (out) {
+        toast(label + ": " + out.ok + " succeeded, " + out.failed + " failed or were skipped.", out.failed ? "warn" : "ok");
+        selectedPairs = Object.create(null); load(true);
+      }).finally(function () { Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; }); });
+    }
+    function updateBulkBar() {
+      bulkBar.textContent = "";
+      var n = Object.keys(selectedPairs).length;
+      bulkStatus.textContent = n + " server pair(s) selected.";
+      bulkBar.appendChild(bulkStatus);
+      [
+        ["hold", "Hold selected", function (s) { return s.idle && !s.held; }],
+        ["resume", "Resume selected", function (s) { return s.idle && s.held; }],
+        ["rollback", "Undo selected moves", function (s) { return s.rollback; }],
+        ["recover", "Recover selected", function (s) { return s.recover; }],
+        ["rejoin", "Rejoin selected", function (s) { return s.rejoin; }]
+      ].forEach(function (item) {
+        var eligible = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(item[2]).length;
+        if (eligible) bulkBar.appendChild(h("button", { class: "btn sm ghost", text: item[1] + " (" + eligible + ")", onclick: function () { bulkRun(item[0], item[1], item[2]); } }));
+      });
+    }
     function pairBox(sv, p, approved) {
       var s = Object.assign({}, p, { guild_id: sv.guild_id });
       var acts = h("div", { class: "cm-actions" });
+      var selection = h("input", { type: "checkbox", "aria-label": "Select server " + s.guild_id + " for bulk actions",
+        checked: !!selectedPairs[s.guild_id + ":" + s.from_clone], onchange: function (e) {
+          var key = s.guild_id + ":" + s.from_clone;
+          if (e.target.checked) selectedPairs[key] = { guild: s.guild_id, old: s.from_clone,
+            idle: s.migration !== "in_progress", held: !!s.held, rollback: !!s.rollback_available,
+            recover: s.status === "rolled_back" && !s.departed, rejoin: !!s.departed };
+          else delete selectedPairs[key];
+          updateBulkBar();
+        } });
+      acts.appendChild(selection);
       function go(act, word, label, extra, main) {
         return h("button", { class: "btn sm " + (main ? "" : "ghost"), text: label, onclick: function () {
           var b = { guild: s.guild_id, old: String(s.from_clone) };
@@ -1231,6 +1278,7 @@
       list.textContent = "";
       if (!data.servers.length) list.appendChild(h("p", { class: "cm-empty", text: data.summary.detected ? "No servers match these filters." : "No servers yet. They show up here once you choose the new bot and it or an old clone is in a server." }));
       data.servers.forEach(function (sv) { list.appendChild(row(sv, data)); });
+      updateBulkBar();
       pager.textContent = "";
       if (data.pages > 1) {
         var btn = function (label, to) { var b = h("button", { type: "button", class: "btn sm ghost", text: label, onclick: function () { tmState.page = to; load(); } }); b.disabled = to < 1 || to > data.pages || to === data.page; return b; };
