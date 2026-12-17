@@ -1146,9 +1146,7 @@
       var acts = h("div", { class: "cm-actions" });
       function go(act, word, label, extra, main) {
         return h("button", { class: "btn sm " + (main ? "" : "ghost"), text: label, onclick: function () {
-          (word ? typedTakeover(word, label + " for server " + s.guild_id + " (clone #" + s.from_clone + "). " + (extra || "")) : Promise.resolve("")).then(function (c) {
-            if (c === null) return;
-            var b = { guild: s.guild_id, old: String(s.from_clone) }; if (word) b.confirm = c;
+          var b = { guild: s.guild_id, old: String(s.from_clone) };
             if (act === "owner_clone_server_hold") b.hold = !s.held;
             var stop = act === "owner_clone_server_transfer" ? watchProgress(acts.parentNode, s) : function () {};
             api(act, {}, b).then(function (r) { stop(); toast(r.message || "Done.", "ok"); load(true); }).catch(function (e) { stop(); fail(e); load(true); });
@@ -1163,11 +1161,7 @@
       if (s.status === "rolled_back" && !s.departed) acts.appendChild(h("button", { class: "btn sm ghost", text: "Recover changed rows", onclick: function () {
         var b = { guild: s.guild_id, old: String(s.from_clone) };
         api("owner_clone_recover_preview", {}, b).then(function (r0) {
-          return typedTakeover("RECOVER", r0.message + " Rows keep their current values.").then(function (c) {
-            if (c === null) return;
-            b.confirm = c;
-            return api("owner_clone_recover", {}, b).then(function (r) { toast(r.message, "ok"); load(true); });
-          });
+          return api("owner_clone_recover", {}, b).then(function (r) { toast(r.message, "ok"); load(true); });
         }).catch(fail);
       } }));
       if (s.departed) acts.appendChild(go("owner_clone_server_rejoin", "REJOIN", "Confirm rejoin", "Invite the old clone back in Discord first. No data is moved."));
@@ -1299,9 +1293,7 @@
         on && !it.active ? h("p", { class: "cm-warn", text: "On, but not in effect right now." }) : null),
       h("button", { type: "button", class: "cm-switch", role: "switch", "aria-checked": String(on), "aria-label": SWITCHES[it.key] || it.title, disabled: !on && locked, onclick: function () {
         if (on) return send({ key: it.key, enable: false });
-        typedTakeover("APPROVE", it.title + ". " + it.effect + " This applies only to clone #" + t.selected + ".").then(function (c) {
-          if (c !== null) send({ key: it.key, enable: true, confirm: c });
-        });
+        send({ key: it.key, enable: true });
       } }));
   }
 
@@ -1357,7 +1349,7 @@
           to.onchange = function () { post("owner_clone_replacement_set", { clone: to.value }); };
           box.appendChild(step(1, "Choose the bots", "Changing the new bot switches everything in step 2 off.",
             h("div", { class: "cm-route" }, field("Move from", from), h("span", { class: "cm-arrow", "aria-hidden": "true", text: "→" }), field("Move to", to))));
-          box.appendChild(step(2, "Choose what happens", "Each switch asks you to confirm. These act on every server the old bot is in.",
+          box.appendChild(step(2, "Choose what happens", "Switches take effect immediately for the selected replacement. You can turn them off any time.",
             h("div", null, sw("replacement_mode"),
               h("h4", { text: "Tell people" }), sw("command_redirect"), sw("interaction_redirect"),
               h("h4", { text: "Move their data" }), sw("server_transfer"), sw("auto_transfer_new"), sw("auto_departure"))));
@@ -1374,20 +1366,15 @@
             cards.filter(function (c) { return !term || [c.clone_id, c.bot_username, c.bot_user_id, c.application_id].join(" ").toLowerCase().indexOf(term) >= 0; }).forEach(function (c) {
               var r = rows[c.clone_id], isNew = c.clone_id === chosen, acts = h("div", { class: "cm-actions" });
               if (c.role === "Retired") acts.appendChild(h("button", { class: "btn sm ghost", text: "Unretire", onclick: function () {
-                typedTakeover("UNRETIRE", "Make clone #" + c.clone_id + " active again. All takeover approvals are switched off.").then(function (w) {
-                  if (w !== null) post("owner_clone_unretire", { clone: String(c.clone_id), confirm: w });
-                });
+                post("owner_clone_unretire", { clone: String(c.clone_id) });
               } }));
               else if (isNew) acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop using as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: "" }); } }));
               else if (c.eligible) acts.appendChild(h("button", { class: "btn sm", text: "Use as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: String(c.clone_id) }); } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
-                var w = typed("STOP", "Stop clone #" + c.clone_id + ". Its servers lose the bot until it is relinked."); if (w === null) return;
-                post("owner_clone_stop", { clone: String(c.clone_id), confirm: w });
+                post("owner_clone_stop", { clone: String(c.clone_id) });
               } }));
               if (c.eligible && !isNew && c.role !== "Retired" && j.selection) acts.appendChild(h("button", { class: "btn sm danger ghost", text: "Retire", onclick: function () {
-                typedTakeover("RETIRE", "Final retirement of clone #" + c.clone_id + ". It is stopped for good. It is refused unless it is in no server, every transfer is verified and the replacement is online. Data and the clone record are kept.").then(function (cf) {
-                  if (cf !== null) post("owner_clone_retire", { clone: String(c.clone_id), confirm: cf });
-                });
+                post("owner_clone_retire", { clone: String(c.clone_id) });
               } }));
               list.appendChild(h("article", { class: "cm-bot" + (isNew ? " is-new" : "") },
                 h("img", { src: c.avatar_url, alt: "", loading: "lazy", width: "44", height: "44" }),
