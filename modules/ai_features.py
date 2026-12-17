@@ -106,7 +106,7 @@ CAT_TOKEN = "[[CAT]]"
 BOT_NAME = "Maxwell"  # what the AI says when asked its name
 
 AI_VISION_MODEL = os.getenv("AI_VISION_MODEL", "").strip() or "qwen/qwen3.8-27b"  # reads attached images (Groq retired llama-4-scout on 2026-07-17 and qwen3.6-27b since; set AI_VISION_MODEL to override)
-AI_CHAT_MODEL = "openai/gpt-oss-120b"  # Groq's current recommended general-purpose model
+AI_CHAT_MODEL = os.getenv("AI_CHAT_MODEL", "").strip() or "openai/gpt-oss-20b"  # Fast default for Discord text chat; override per deployment if needed.
 # Shared rules appended to every prompt. Length is enforced three ways —
 # this prompt, a low max_completion_tokens, and trim_reply() — because a
 # prompt-only length limit isn't reliable.
