@@ -1,35 +1,33 @@
 # path: modules/dev_chat.py
-"""Developer-mode AI chat helpers (bot-provided source). Pure rules plus one provider call.
+"""Fast Developer-mode AI chat helpers.
 
-The conversation lives in the browser; nothing here stores message text. Only a per-week counter is kept
-(modules.ai_usage, source "dev"). The browser never decides the limit, the week or the model.
+The conversation lives in the browser; only the weekly usage counter is stored.
 """
-MAX_TURNS = 20                    # messages kept from the browser's conversation
-MAX_CHARS = 4000                  # per message
-MAX_TOTAL_CHARS = 16000
+import os
+
+MAX_TURNS = 12
+MAX_CHARS = 4000
+MAX_TOTAL_CHARS = 8000
+MAX_COMPLETION_TOKENS = 900
+MODEL = os.getenv("DEV_CHAT_MODEL", "openai/gpt-oss-20b").strip() or "openai/gpt-oss-20b"
 ROLES = ("user", "assistant")
 
 SYSTEM_PROMPT = (
     "You are a helpful, friendly assistant for developers using this Discord bot's website. "
-    "Help with code, debugging, design and writing. Be concise and accurate; if you are unsure, say so. "
-    "You cannot browse, run code or access accounts. Never reveal or ask for API keys, tokens or passwords."
+    "Help with code, debugging, design and writing. Be concise, accurate and practical. "
+    "Use code blocks when useful. If unsure, say so. You cannot browse, run code or access accounts. "
+    "Never reveal or ask for API keys, tokens or passwords."
 )
 
 MEMBER_SYSTEM_PROMPT = (
     "You are a helpful, friendly assistant on this Discord bot's website, answering a member who has the custom "
-    "level-up card plan. Help with ideas for their card design, writing, questions and everyday tasks. Be concise and "
-    "accurate; if you are unsure, say so. You cannot browse, run code or access accounts. Never reveal or ask for "
-    "API keys, tokens or passwords."
+    "level-up card plan. Help with card design, writing, questions and everyday tasks. Be concise and accurate. "
+    "You cannot browse, run code or access accounts. Never reveal or ask for API keys, tokens or passwords."
 )
-
-# BOT_RULES rule 1 caps replies at ~900 plain-text characters for Discord; a developer chat on the website needs code blocks.
-RULE_OVERRIDE = ("\nOverride for this website developer chat only: rule 1's length and plain-text limits do not apply. "
-                 "Use fenced code blocks and longer answers when the task needs them. All other rules still apply.")
 
 
 def clean_messages(raw):
-    """Validate the browser's conversation. Returns (messages, error). Roles are allowlisted, the last turn
-    must be the user's, and sizes are capped; anything else is rejected rather than trimmed silently."""
+    """Validate browser history; retain only the most recent turns."""
     if not isinstance(raw, list) or not raw:
         return None, "Send at least one message."
     if len(raw) > MAX_TURNS:
@@ -53,7 +51,7 @@ def clean_messages(raw):
 
 
 def _transfer(messages) -> str:
-    """The move facts when either of the last two questions is about it (website chat has no support-button markers)."""
+    """Include relevant migration facts only when the recent user messages ask about them."""
     from modules import ai_features
     asked = [m.get("content") or "" for m in messages if m.get("role") == "user"][-2:]
     facts = next((p for p in (ai_features.transfer_prompt(q) for q in reversed(asked)) if p), "")
@@ -61,12 +59,18 @@ def _transfer(messages) -> str:
 
 
 async def ask(messages, system=None) -> str:
-    """One call to the bot's own model. Raises RuntimeError with a SAFE message on any failure."""
+    """One low-latency call to the website chat model."""
     from modules import ai_features
-    payload = {"model": ai_features.AI_CHAT_MODEL,
-               "messages": [{"role": "system", "content": (system or SYSTEM_PROMPT) + "\n" + ai_features.BOT_RULES + RULE_OVERRIDE + _transfer(messages)}] + messages,
-               "temperature": 0.7, "max_completion_tokens": 1200, "reasoning_effort": "low", "top_p": 1.0}
-    status, data, err = await ai_features._groq_post(payload, timeout_seconds=45)
+    prompt = (system or SYSTEM_PROMPT) + _transfer(messages)
+    payload = {
+        "model": MODEL,
+        "messages": [{"role": "system", "content": prompt}] + messages,
+        "temperature": 0.7,
+        "max_completion_tokens": MAX_COMPLETION_TOKENS,
+        "reasoning_effort": "low",
+        "top_p": 1.0,
+    }
+    status, data, err = await ai_features._groq_post(payload, timeout_seconds=30)
     if status != 200 or not data:
         raise RuntimeError("The AI service is busy. Try again in a moment.")
     text = ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""

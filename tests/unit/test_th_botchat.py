@@ -170,6 +170,7 @@ def test_a_bot_turn_never_builds_command_tools_or_runs_quick_writes(monkeypatch)
     me._command_context = AsyncMock(return_value="")
     me._with_choice_tool = MagicMock(return_value=([], ""))
     me._voice_setting = AsyncMock(return_value=None)
+    me._retirement_notice = MagicMock(return_value="")
     seen = {}
 
     async def fake_ai_chat(*a, **k):
