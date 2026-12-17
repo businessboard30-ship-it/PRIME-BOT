@@ -1018,8 +1018,8 @@
     api("owner_clone_results", { guild: s.guild_id, old: String(s.from_clone) }).then(function (j) {
       var old = card.querySelector(".clone-results"); if (old) old.remove();
       card.appendChild(h("div", { class: "clone-results", style: "overflow-x:auto" },
-        j.tables.length ? table(["Table", "Backed up", "Moved", "Skipped", "Result"], j.tables.map(function (t) {
-          return [t.table, t.backed_up == null ? "Unavailable" : String(t.backed_up), String(t.moved), String(t.skipped), t.error ? t.status + " (" + t.error + ")" : t.status];
+        j.tables.length ? table(["Table", "Backed up", "Moved", "Replaced (old won)", "Merged", "Skipped", "Result"], j.tables.map(function (t) {
+          return [t.table, t.backed_up == null ? "Unavailable" : String(t.backed_up), String(t.moved), String(t.replaced || 0), String(t.merged || 0), String(t.skipped), t.error ? t.status + " (" + t.error + ")" : t.status];
         })) : h("p", { class: "muted", text: "No per-table results recorded for this server." })));
     }).catch(fail);
   }
@@ -1112,9 +1112,12 @@
         facts([["Tables discovered", v(s.tables_discovered)], ["Records available to move", v(s.records_available)],
           ["Records backed up", s.recorded ? v(s.records_backed_up) : "Not run"], ["Records moved", s.recorded ? v(s.records_transferred) : "Not run"],
           ["Records skipped", s.recorded ? v(s.records_skipped) : "Not run"], ["Tables failed", s.recorded ? v(s.records_failed) : "Not run"],
+          ["Conflicts: old bot's value kept", s.recorded ? v(s.records_replaced) : "Not run"], ["Duplicates merged", s.recorded ? v(s.records_merged) : "Not run"],
           ["Verification", !s.recorded ? "Not run" : s.verified ? "Passed" : s.status === "rolled_back" ? "Rolled back" : "Not passed"],
           ["Last transfer", s.finished_at ? fmt(s.finished_at) : "Never"]]),
         bad.length ? h("p", { class: "cm-warn", text: "Check these: " + bad.join(", ") }) : null,
+        (s.conflicts && s.conflicts.length) ? h("details", { class: "cm-conflicts" }, h("summary", { text: "Conflicts resolved (old bot always wins): " + s.conflicts.length + (s.records_replaced + s.records_merged > s.conflicts.length ? " shown of " + (s.records_replaced + s.records_merged) : "") }),
+          h("ul", null, s.conflicts.map(function (c) { return h("li", { text: c.table + " · " + c.resolution + " · old bot: " + JSON.stringify(c.old) + " · replacement had: " + JSON.stringify(c.replacement) }); }))) : null,
         acts);
     }
     function row(sv, data) {
@@ -1133,7 +1136,7 @@
           h("h4", { text: "Transfer history" }),
           sv.history.length ? h("ul", { class: "cm-history" }, sv.history.map(function (e) {
             var f = Object.keys(e.failed_tables);
-            return h("li", { text: fmt(e.at) + " · #" + e.from_clone + " → #" + e.to_clone + " · " + e.status + " · " + e.moved + " moved, " + e.skipped + " skipped" + (f.length ? ", failed: " + f.join(", ") : "") + (e.note ? " · " + e.note : "") });
+            return h("li", { text: fmt(e.at) + " · #" + e.from_clone + " → #" + e.to_clone + " · " + e.status + " · " + e.moved + " moved, " + (e.replaced || 0) + " replaced, " + (e.merged || 0) + " merged, " + e.skipped + " skipped" + (f.length ? ", failed: " + f.join(", ") : "") + (e.note ? " · " + e.note : "") });
           })) : h("p", { class: "muted", text: "No transfers recorded." })));
       d.open = !!tmState.open[sv.guild_id];
       d.addEventListener("toggle", function () { if (d.open) tmState.open[sv.guild_id] = 1; else delete tmState.open[sv.guild_id]; });

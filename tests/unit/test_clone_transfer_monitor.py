@@ -21,7 +21,7 @@ def view(row, approved=True, found=10):
 
 def test_waiting_server_has_no_fake_transfer_numbers():
     v = view(None, approved=False)
-    assert v["status_label"] == "Waiting for approval" and v["records_transferred"] is None and v["progress"] == 0.0
+    assert v["status_label"] == "Paused" and v["records_transferred"] is None and v["progress"] == 0.0
 
 
 def test_failed_run_offers_retry_only_when_approved():

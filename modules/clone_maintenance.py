@@ -23,13 +23,15 @@ def retention_refusal(days: Optional[int]) -> str:
     return ""
 
 
-def table_rows(backed: Dict[str, int], moved: dict, skipped: dict, failed: dict) -> List[Dict[str, Any]]:
+def table_rows(backed: Dict[str, int], moved: dict, skipped: dict, failed: dict,
+               replaced: Optional[dict] = None, merged: Optional[dict] = None) -> List[Dict[str, Any]]:
     """Pure. One row per table seen anywhere in the run. backed None/absent = no backup left for that table."""
     out = []
     for t in sorted(set(backed) | set(moved) | set(skipped) | set(failed)):
         status = "failed" if t in failed else "skipped" if skipped.get(t) else "moved" if moved.get(t) else "nothing moved"
         out.append({"table": t, "backed_up": backed.get(t), "moved": moved.get(t, 0), "skipped": skipped.get(t, 0),
-                    "error": failed.get(t), "status": status})
+                    "error": failed.get(t), "status": status,
+                    "replaced": (replaced or {}).get(t, 0), "merged": (merged or {}).get(t, 0)})
     return out
 
 
@@ -110,7 +112,9 @@ async def results(guild_id: int, old: int) -> Dict[str, Any]:
     log = dict(log) if log else {}
     return {"found": True, "guild_id": str(guild_id), "from_clone": old, "to_clone": row["to_clone"], "status": row["status"],
             "verified": row["verified"], "at": row["updated_at"],
-            "tables": table_rows(backed, js(log.get("moved")), js(log.get("skipped")), js(log.get("failed")))}
+            "tables": table_rows(backed, js(log.get("moved")), js(log.get("skipped")), js(log.get("failed")),
+                                 js(js(log.get("detail")).get("replaced")), js(js(log.get("detail")).get("merged"))),
+            "replaced": row["replaced"], "merged": row["merged"]}
 
 
 async def unretire(clone_id: int, by_user: int) -> Dict[str, Any]:

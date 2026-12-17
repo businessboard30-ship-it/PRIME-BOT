@@ -66,7 +66,8 @@ def test_panel_checklist_only_for_things_that_moved():
 
 def test_wiring():
     bot = (ROOT / "discord_bot/bot.py").read_text()
-    assert "clone_transfer.auto_migrate_on_join(guild.id, self.clone_id)" in bot
+    assert "clone_transfer.auto_migrate_on_join(guild_id, self.clone_id)" in bot
+    assert "asyncio.create_task(self._auto_migrate_after_join(guild.id))" in bot         # background: never blocks the join flow
     assert "db.migrate_guild_data_if_orphaned(guild.id" not in bot                      # the unconditional migration is gone
     assert bot.index("cogs.clone_admin") < bot.index("cogs.clone_transfer")             # /admin exists before we mount under it
     cog = (ROOT / "discord_bot/cogs/clone_transfer.py").read_text()
@@ -192,20 +193,24 @@ def test_discovery_finds_every_guild_clone_table_and_explains_the_ones_it_skips(
 
 
 @needs_pg
-def test_move_keeps_the_new_clones_rows_skips_collisions_and_touches_nothing_else():
+def test_move_old_clone_wins_collisions_and_touches_nothing_else():
     async def body(conn, pool):
         tables, _ = await ct.discover_tables(conn)
         plan = await ct.plan_guild(conn, tables, 111, 1)
         assert plan["discord_xp"] == 2 and plan["discord_tickets"] == 2
-        res = await ct.transfer_guild(conn, tables, 111, 1, 2)
+        res = await ct.transfer_guild(conn, tables, 111, 1, 2, run_key="k1")
         assert res["moved"]["discord_tickets"] == 2 and res["moved"]["discord_reaction_roles"] == 2
-        assert res["moved"]["discord_xp"] == 1 and res["skipped"]["discord_xp"] == 1           # user 8 moved, user 7 collided
-        assert res["skipped"]["discord_welcome_config"] == 1
-        assert dict(await conn.fetchrow("SELECT xp FROM discord_xp WHERE user_id = 7 AND clone_id = 2")) == {"xp": 10}   # new clone's row won
+        assert res["moved"]["discord_xp"] == 2 and res["replaced"]["discord_xp"] == 1 and not res["skipped"]   # user 7 collided: old won
+        assert res["replaced"]["discord_welcome_config"] == 1
+        assert dict(await conn.fetchrow("SELECT xp FROM discord_xp WHERE user_id = 7 AND clone_id = 2")) == {"xp": 500}   # OLD clone's row won
+        assert await conn.fetchval("SELECT channel_id FROM discord_welcome_config WHERE clone_id = 2") == 5
         assert await conn.fetchval("SELECT COUNT(*) FROM discord_tickets WHERE clone_id = 3") == 1        # another clone's data untouched
         assert await conn.fetchval("SELECT clone_id FROM discord_premium_groups") == 1                    # billing untouched
         assert await conn.fetchval("SELECT clone_id FROM bump_queue") == 1
         assert await conn.fetchval("SELECT COUNT(*) FROM discord_xp WHERE guild_id = 222 AND clone_id = 1") == 1   # other servers untouched
+        # nothing silently discarded: the replacement's overwritten rows are backed up and the conflicts are recorded
+        assert await conn.fetchval("SELECT COUNT(*) FROM clone_transfer_replaced WHERE run_key = 'k1'") == 2
+        assert await conn.fetchval("SELECT COUNT(*) FROM clone_migration_conflicts WHERE run_key = 'k1' AND resolution = 'replaced'") == 2
     with_db(body)
 
 
@@ -228,55 +233,41 @@ def test_servers_to_move_only_lists_servers_where_the_new_clone_is_present_now()
     with_db(body)
 
 
-def _gate(monkeypatch, pool, state, dashboard_ok=True):
+def _gate(monkeypatch, pool, allowed=True):
+    calls = []
+
     async def p():
         return pool
-    async def st(old):
-        return state
+
     async def ok(new):
-        return dashboard_ok                                  # the dashboard approval is tested in test_clone_takeover_acceptance.py
+        return allowed                                       # the dashboard rule is tested in test_clone_takeover_acceptance.py
+
+    async def migrate_pair(guild_id, old, sel):
+        calls.append((guild_id, old, sel))
+        return "verified"
+    from modules import clone_quiet as cq
     monkeypatch.setattr(ct, "_takeover_allows", ok)
     monkeypatch.setattr(ct, "_pool", p)
-    monkeypatch.setattr(ct, "source_state", st)
+    monkeypatch.setattr(cq, "migrate_pair", migrate_pair)
+    return calls
 
 
 @needs_pg
-def test_live_source_is_never_touched_even_if_approved(monkeypatch):
+def test_join_migrates_every_old_clone_with_data_automatically_without_confirmation(monkeypatch):
     async def body(conn, pool):
-        _gate(monkeypatch, pool, ct.LIVE)
-        await ct.authorize(1, 2, 42)
-        assert await ct.auto_migrate_on_join(111, 2) == []
-        assert await conn.fetchval("SELECT COUNT(*) FROM discord_tickets WHERE clone_id = 1") == 2
-        assert await conn.fetchval("SELECT COUNT(*) FROM clone_transfer_log") == 0
+        calls = _gate(monkeypatch, pool)
+        assert await ct.auto_migrate_on_join(111, 2) == [1, 3]                              # no per-pair confirmation needed
+        assert sorted(calls) == [(111, 1, 2), (111, 3, 2)]
+        assert await ct.auto_migrate_on_join(444, 2) == []                                  # nothing stored for that server
     with_db(body)
 
 
 @needs_pg
-def test_down_source_without_confirmation_is_blocked_and_logged_not_moved(monkeypatch):
+def test_join_does_nothing_when_not_the_active_replacement_or_paused(monkeypatch):
     async def body(conn, pool):
-        _gate(monkeypatch, pool, ct.DOWN)
-        assert await ct.auto_migrate_on_join(111, 2) == []
+        calls = _gate(monkeypatch, pool, allowed=False)
+        assert await ct.auto_migrate_on_join(111, 2) == [] and calls == []
         assert await conn.fetchval("SELECT COUNT(*) FROM discord_tickets WHERE clone_id = 1") == 2
-        row = await conn.fetchrow("SELECT status, from_clone, to_clone FROM clone_transfer_log")
-        assert (row["status"], row["from_clone"], row["to_clone"]) == ("blocked", 1, 2)
-    with_db(body)
-
-
-@needs_pg
-def test_after_the_one_time_confirmation_joins_migrate_automatically_and_revoking_stops_it(monkeypatch):
-    async def body(conn, pool):
-        _gate(monkeypatch, pool, ct.DOWN)
-        await ct.authorize(1, 2, 42)
-        assert await ct.is_authorized(1, 2) and not await ct.is_authorized(2, 1)           # a pair, in one direction only
-        assert await ct.auto_migrate_on_join(111, 2) == [1]
-        assert await conn.fetchval("SELECT COUNT(*) FROM discord_tickets WHERE clone_id = 2") == 2
-        assert await conn.fetchval("SELECT status FROM clone_transfer_log WHERE from_clone = 1") == "partial"   # discord_broken failed
-        # server 111 also holds an unapproved third clone's data: it is reported as blocked, never moved
-        assert await conn.fetchval("SELECT status FROM clone_transfer_log WHERE from_clone = 3") == "blocked"
-        assert await conn.fetchval("SELECT COUNT(*) FROM discord_tickets WHERE clone_id = 3") == 1
-        assert await ct.revoke(1, 2) and not await ct.is_authorized(1, 2)
-        assert await ct.auto_migrate_on_join(222, 2) == []                                  # no longer approved: blocked again
-        assert await conn.fetchval("SELECT status FROM clone_transfer_log WHERE guild_id = 222") == "blocked"
     with_db(body)
 
 

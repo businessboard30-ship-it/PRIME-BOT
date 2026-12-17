@@ -24,10 +24,9 @@ def allows(monkeypatch, sel, approvals, new, paused=False):
     return asyncio.run(ct._takeover_allows(new))
 
 
-def test_automatic_join_transfer_is_off_without_dashboard_approval(monkeypatch):
-    assert not allows(monkeypatch, None, {}, 11)
-    assert not allows(monkeypatch, 11, {}, 11)                                          # selecting is not approving
-    assert not allows(monkeypatch, 11, {"replacement_mode": A(11)}, 11)                 # mode alone is not enough
+def test_automatic_join_transfer_needs_a_replacement_but_no_switch(monkeypatch):
+    assert not allows(monkeypatch, None, {}, 11)                                        # nothing proposed: nothing runs
+    assert allows(monkeypatch, 11, {}, 11)                                              # proposed replacement: automatic, no approval
 
 
 def test_automatic_join_transfer_only_for_the_approved_replacement(monkeypatch):
@@ -38,10 +37,10 @@ def test_automatic_join_transfer_only_for_the_approved_replacement(monkeypatch):
     assert not allows(monkeypatch, 12, ap, 12, paused=True)
 
 
-def test_revoked_approval_stops_automatic_transfer(monkeypatch):
-    on = {"replacement_mode": A(11), "auto_transfer_new": A(11)}
-    assert allows(monkeypatch, 11, on, 11)
-    assert not allows(monkeypatch, 11, {"replacement_mode": A(11), "auto_transfer_new": {**A(11), "enabled": False}}, 11)
+def test_revoking_switches_does_not_stop_it_but_pause_does(monkeypatch):
+    off = {"replacement_mode": {**A(11), "enabled": False}}
+    assert allows(monkeypatch, 11, off, 11)
+    assert not allows(monkeypatch, 11, off, 11, paused=True)
 
 
 def test_unreadable_approval_counts_as_not_approved(monkeypatch):
