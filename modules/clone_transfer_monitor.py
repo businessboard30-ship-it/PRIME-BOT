@@ -61,45 +61,87 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
 
 
 async def monitor(limit: int = 200) -> Dict[str, Any]:
+    """Return a bounded, lightweight transfer list for large clone networks.
+
+    Detailed per-table counts are calculated by the explicit per-server plan
+    endpoint, not for every waiting server while the dashboard is loading.
+    """
     import json
     from modules import clone_server_takeover as sv
     st = await tk.get_approval_state()
     sel = st["selected"]
     approved = tk.usable("server_transfer", st["approvals"], sel, st["paused"])
     pool = await sv._pool()
-    out: List[Dict[str, Any]] = []
+    limit = max(1, min(int(limit or 200), 200))
     async with pool.acquire() as conn:
         await sv._ensure(conn)
         await ct._ensure(conn)
-        recorded = {(r["guild_id"], r["from_clone"], r["to_clone"]): dict(r) for r in await conn.fetch(
-            "SELECT * FROM clone_takeover_servers ORDER BY updated_at DESC LIMIT $1", limit)}
+        recorded_rows = await conn.fetch(
+            "SELECT * FROM clone_takeover_servers ORDER BY updated_at DESC LIMIT $1", limit)
+        recorded = {(r["guild_id"], r["from_clone"], r["to_clone"]): dict(r) for r in recorded_rows}
+
         logs = {}
-        for r in await conn.fetch("SELECT DISTINCT ON (guild_id, from_clone, to_clone) guild_id, from_clone, to_clone, skipped, failed, note, created_at "
-                                  "FROM clone_transfer_log ORDER BY guild_id, from_clone, to_clone, id DESC"):
-            logs[(r["guild_id"], r["from_clone"], r["to_clone"])] = {
-                "skipped": json.loads(r["skipped"]) if isinstance(r["skipped"], str) else r["skipped"],
-                "failed": json.loads(r["failed"]) if isinstance(r["failed"], str) else r["failed"]}
-        names = {r["guild_id"]: r["guild_name"] for r in await conn.fetch(
-            "SELECT DISTINCT ON (guild_id) guild_id, guild_name FROM discord_guilds ORDER BY guild_id, joined_at DESC")}
-        holds = {(r["guild_id"], r["from_clone"]) for r in await conn.fetch("SELECT guild_id, from_clone FROM clone_takeover_holds")}
-        for key, row in recorded.items():
-            out.append(server_view(key[0], names.get(key[0]), key[1], key[2], row, approved, None, None, logs.get(key),
-                                   held=(key[0], key[1]) in holds))
-        waiting = 0
-        holds = {(r["guild_id"], r["from_clone"]) for r in await conn.fetch("SELECT guild_id, from_clone FROM clone_takeover_holds")}
-        if sel is not None:
+        if recorded:
+            await conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_clone_transfer_log_pair_latest "
+                "ON clone_transfer_log (guild_id, from_clone, to_clone, id DESC)")
+            for r in await conn.fetch(
+                "SELECT DISTINCT ON (l.guild_id, l.from_clone, l.to_clone) "
+                "l.guild_id, l.from_clone, l.to_clone, l.skipped, l.failed "
+                "FROM clone_transfer_log l JOIN clone_takeover_servers s "
+                "ON s.guild_id = l.guild_id AND s.from_clone = l.from_clone AND s.to_clone = l.to_clone "
+                "WHERE (s.guild_id, s.from_clone, s.to_clone) IN "
+                "(SELECT guild_id, from_clone, to_clone FROM clone_takeover_servers "
+                "ORDER BY updated_at DESC LIMIT $1) "
+                "ORDER BY l.guild_id, l.from_clone, l.to_clone, l.id DESC", limit):
+                logs[(r["guild_id"], r["from_clone"], r["to_clone"])] = {
+                    "skipped": json.loads(r["skipped"]) if isinstance(r["skipped"], str) else r["skipped"],
+                    "failed": json.loads(r["failed"]) if isinstance(r["failed"], str) else r["failed"]}
+
+        waiting_keys = []
+        if sel is not None and len(recorded) < limit:
+            source = st.get("source")
+            olds = {r["clone_id"] for r in await conn.fetch(
+                "SELECT clone_id FROM discord_cloned_bots WHERE clone_id <> $1", sel)
+                if tk.in_scope(r["clone_id"], source)}
             tables, _ = await ct.discover_tables(conn)
-            olds = {r["clone_id"] for r in await conn.fetch("SELECT clone_id FROM discord_cloned_bots WHERE clone_id <> $1", sel)}
+            remaining = limit - len(recorded)
             for old in sorted(olds):
-                for gid in await ct.servers_to_move(conn, tables, old, sel):
-                    if (gid, old, sel) in recorded:
-                        continue
-                    plan = await ct.plan_guild(conn, tables, gid, old)
-                    out.append(server_view(gid, names.get(gid), old, sel, None, approved, sum(plan.values()), len(plan), None,
-                                           held=(gid, old) in holds))
-                    waiting += 1
-    return {"selected": sel, "approved": approved, "paused": st["paused"], "servers": out[:limit], "waiting": waiting,
-            "events": await events(20)}
+                if remaining <= 0:
+                    break
+                excluded = [gid for gid, from_id, to_id in recorded if from_id == old and to_id == sel]
+                candidates = await ct.servers_to_move(
+                    conn, tables, old, sel, limit=remaining, exclude=excluded)
+                for gid in candidates:
+                    waiting_keys.append((gid, old, sel))
+                remaining -= len(candidates)
+
+        all_keys = list(recorded) + waiting_keys
+        guild_ids = list({int(k[0]) for k in all_keys})
+        names, holds = {}, set()
+        if guild_ids:
+            for r in await conn.fetch(
+                "SELECT DISTINCT ON (guild_id) guild_id, guild_name FROM discord_guilds "
+                "WHERE guild_id = ANY($1::bigint[]) ORDER BY guild_id, joined_at DESC", guild_ids):
+                names[r["guild_id"]] = r["guild_name"]
+            for r in await conn.fetch(
+                "SELECT guild_id, from_clone FROM clone_takeover_holds "
+                "WHERE guild_id = ANY($1::bigint[])", guild_ids):
+                holds.add((r["guild_id"], r["from_clone"]))
+
+        out = []
+        for key, row in recorded.items():
+            gid, old, new = key
+            out.append(server_view(gid, names.get(gid), old, new, row, approved,
+                                   None, None, logs.get(key), held=(gid, old) in holds))
+        for gid, old, new in waiting_keys:
+            out.append(server_view(gid, names.get(gid), old, new, None, approved,
+                                   None, None, None, held=(gid, old) in holds))
+
+    return {"selected": sel, "approved": approved, "paused": st["paused"],
+            "servers": out[:limit],
+            "waiting": sum(1 for x in out if x["status"] in ("waiting", "approved")),
+            "has_more": len(out) >= limit, "events": await events(20)}
 
 
 async def events(limit: int = 50) -> List[Dict[str, Any]]:
