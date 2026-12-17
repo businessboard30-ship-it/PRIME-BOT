@@ -72,6 +72,7 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
     if not tk.in_scope(my_clone_id, st.get("source")):
         _state = dict(OFF)
+    _state["timed"] = bool(_state["invite"]) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
     if _state["commands"] or _state["interactions"]:
         await load_paid(my_clone_id)
     _at = time.monotonic()
@@ -150,6 +151,7 @@ async def on_join(bot, guild) -> bool:
     return True
 
 
+LEAVE_AFTER_HOURS = 48
 NOTICES_PER_PASS = 20          # paced so a big clone does not send a burst of messages
 
 
@@ -159,17 +161,19 @@ async def _notice_table(conn) -> None:
 
 
 async def notify_transfers(bot) -> None:
-    """Announce the move in each server and DM its owner and admins. No notice starts a countdown to leaving."""
+    """Announce the move in each server and DM its owner and admins. The 48 hour clock starts at the timed notice."""
     import discord
     if not (_state["commands"] or _state["interactions"]) or not _state["invite"]:
         return
-    my_id, invite = bot.clone_id, _state["invite"]
+    my_id, invite, timed = bot.clone_id, _state["invite"], bool(_state.get("timed"))
     async with (await tk._pool()).acquire() as conn:
         await _notice_table(conn)
         done = {r["guild_id"] for r in await conn.fetch(
-            "SELECT guild_id FROM clone_leave_notices WHERE clone_id = $1", my_id)}
+            "SELECT guild_id FROM clone_leave_notices WHERE clone_id = $1 AND timed = $2", my_id, timed)}
     for guild in [g for g in bot.guilds if g.id not in done and g.id not in _paid][:NOTICES_PER_PASS]:
         text = choice_text(f"This bot is moving ({guild.name})") + "\nData that has already moved stays with the new bot."
+        if timed:
+            text += f"\nIf the new bot is not added within {LEAVE_AFTER_HOURS} hours, this bot will leave the server."
         sent = False
         for channel in [guild.system_channel] + list(guild.text_channels):
             if channel and channel.permissions_for(guild.me).send_messages:
@@ -186,10 +190,10 @@ async def notify_transfers(bot) -> None:
                 sent = True
             except discord.HTTPException:
                 pass
-        if sent:       # nobody told: it is retried on a later pass
+        if sent:       # nobody told means no countdown; it is retried on a later pass
             async with (await tk._pool()).acquire() as conn:
-                await conn.execute("INSERT INTO clone_leave_notices (guild_id, clone_id, timed) VALUES ($1, $2, FALSE) "
-                                   "ON CONFLICT DO NOTHING", guild.id, my_id)
+                await conn.execute("INSERT INTO clone_leave_notices (guild_id, clone_id, timed) VALUES ($1, $2, $3) "
+                                   "ON CONFLICT DO NOTHING", guild.id, my_id, timed)
         await asyncio.sleep(2)
 
 
