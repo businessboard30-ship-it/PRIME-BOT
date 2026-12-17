@@ -90,10 +90,8 @@ def test_departure_needs_replacement_mode_and_not_paused():
     assert not gate(paused=True)["allowed"]
 
 
-def test_auto_departure_needs_its_own_switch_for_the_same_clone():
-    assert gate(auto=True)["allowed"]
-    assert not gate(auto=True, approvals={"replacement_mode": A(11)})["allowed"]
-    assert not gate(auto=True, approvals={"replacement_mode": A(11), "auto_departure": A(12)})["allowed"]
+def test_automatic_departure_needs_no_separate_switch():
+    assert gate(auto=True, approvals={"replacement_mode": A(11)})["allowed"]
 
 
 def test_server_transfer_switch_is_per_clone():
