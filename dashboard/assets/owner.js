@@ -354,7 +354,7 @@
       function look() {
         loadInto(res, "owner_payment", { reference: ref.value.trim() }, function (j) {
           var p = j.payment;
-          res.appendChild(kv([["Payment", p.payment_id], ["User", p.user_id], ["Amount", money(p.amount)], ["Type", p.payment_type], ["Status", p.status], ["Server", p.chat_id], ["Created", fmt(p.created_date)]]));
+          res.appendChild(kv([["Payment", p.payment_id], ["User", p.user_id], ["Amount", money(p.amount)], ["Type", p.payment_type], ["Provider", p.provider], ["Status", p.status], ["Server", p.chat_id], ["Created", fmt(p.created_date)]]));
           if (!j.can_reverse) { res.appendChild(h("p", { class: "muted", text: j.problem })); return; }
           res.appendChild(h("button", { class: "btn", text: "Reverse this payment", onclick: function () {
             var c = typed("REVERSE", "This takes the premium days back off the server and marks the payment reversed. Refund the money at the gateway yourself."); if (c === null) return;
@@ -363,7 +363,7 @@
         });
       }
       out.appendChild(h("div", { class: "owner-bar" }, ref, h("button", { class: "btn sm", text: "Look up", onclick: look })));
-      out.appendChild(h("p", { class: "muted", text: "Only completed Premium payments can be reversed. Needs a fresh Discord sign-in and typing REVERSE." }));
+      out.appendChild(h("p", { class: "muted", text: "Only completed Premium payments can be reversed. Needs a fresh Discord sign-in and typed REVERSE. Refunds must still be handled at the payment provider." }));
       out.appendChild(res);
     }
     function drawCoupons() {
@@ -392,10 +392,45 @@
       } })));
       out.appendChild(list); reload();
     }
+    function drawPaid() {
+      out.textContent = "";
+      var page = 0, product = h("select", { "aria-label": "Filter by product" }, h("option", { value: "", text: "All products" }));
+      var buyer = h("input", { type: "text", placeholder: "Discord buyer ID", "aria-label": "Filter by buyer ID", inputmode: "numeric" });
+      var rows = h("div", null), pager = h("div", { class: "owner-bar" }), current = 0, totalPages = 1;
+      function loadPaid() {
+        rows.textContent = ""; pager.textContent = "";
+        loadInto(rows, "owner_payments", { view: "paid", page: page, product: product.value, user_id: buyer.value.trim() }, function (j) {
+          var sum = j.summary || [];
+          rows.appendChild(h("div", { class: "stats" }, 
+            h("div", { class: "card stat" }, h("b", { text: String(sum.reduce(function (n, x) { return n + Number(x.n || 0); }, 0)) }), h("span", { text: "Completed purchases" })),
+            h("div", { class: "card stat" }, h("b", { text: String(sum.reduce(function (n, x) { return n + Number(x.buyers || 0); }, 0)) }), h("span", { text: "Product-buyer totals (not deduplicated)" })),
+            h("div", { class: "card stat" }, h("b", { text: String(sum.length) }), h("span", { text: "Product / currency groups" }))));
+          if (!product.options.length || product.options.length === 1) sum.forEach(function (x) {
+            if (!Array.from(product.options).some(function (o) { return o.value === x.product; })) product.appendChild(h("option", { value: x.product, text: x.product }));
+          });
+          rows.appendChild(sum.length ? table(["Product", "Currency", "Sales", "Gross", "Buyers", "Last sale"], sum.map(function (x) { return [x.product, x.currency, x.n, money(x.total) + " " + x.currency, x.buyers, fmt(x.last)]; })) : h("p", { class: "muted", text: "No completed sales yet." }));
+          rows.appendChild(h("h3", { text: "Completed transactions" }));
+          rows.appendChild(j.rows.length ? table(["Date", "Product", "Buyer ID", "Amount", "Gateway", "Server", "Reference"], j.rows.map(function (r) {
+            return [fmt(r.created_date), r.payment_type || "unknown", r.user_id, money(r.amount) + " " + (r.provider === "gumroad" ? "USD" : "GHS"), r.provider || "Paystack", r.chat_id || "—", r.paystack_reference || "—"];
+          })) : h("p", { class: "muted", text: "No completed payments match these filters." }));
+          current = j.page || 0; totalPages = Math.max(1, Math.ceil((j.total || 0) / (j.page_size || 10)));
+          pager.appendChild(h("span", { class: "muted", text: "Page " + (current + 1) + " of " + totalPages + " · " + j.total + " matching payments" }));
+          pager.appendChild(h("button", { class: "btn sm ghost", text: "Previous", disabled: current <= 0, onclick: function () { page = Math.max(0, page - 1); loadPaid(); } }));
+          pager.appendChild(h("button", { class: "btn sm ghost", text: "Next", disabled: current + 1 >= totalPages, onclick: function () { page += 1; loadPaid(); } }));
+        });
+      }
+      product.onchange = function () { page = 0; loadPaid(); };
+      var search = h("button", { class: "btn sm", text: "Filter", onclick: function () { page = 0; loadPaid(); } });
+      out.appendChild(h("p", { class: "muted", text: "All completed purchases from every supported payment gateway. Revenue is kept separate by currency; product totals are all-time." }));
+      out.appendChild(h("div", { class: "owner-bar" }, product, buyer, search));
+      out.appendChild(rows); out.appendChild(pager); loadPaid();
+    }
     function draw() {
-      nav.textContent = ""; [tab("pending", "Pending"), tab("failures", "Failed"), tab("revenue", "Revenue"), tab("expiries", "Expiries"), tab("reverse", "Reverse"), tab("coupons", "Coupons")].forEach(function (b) { nav.appendChild(b); });
+      nav.textContent = "";
+      [["pending", "Pending"], ["paid", "Paid products"], ["failures", "Failed"], ["revenue", "Revenue"], ["expiries", "Expiries"], ["reverse", "Reverse"], ["coupons", "Coupons"]].forEach(function (x) { nav.appendChild(tab(x[0], x[1])); });
       if (view === "reverse") return drawReverse();
       if (view === "coupons") return drawCoupons();
+      if (view === "paid") return drawPaid();
       if (view === "expiries") return loadInto(out, "owner_expiries", { days: 7 }, function (j) {
         out.appendChild(j.rows.length ? table(["Server", "Bot", "Expires", "Auto-renews"], j.rows.map(function (r) { return [r.guild_id, r.clone_id ? "clone " + r.clone_id : "main", fmt(r.expires_at), r.auto_renews ? "yes" : "no"]; })) : h("p", { class: "muted", text: "Nothing expires in the next 7 days." }));
       });
@@ -415,7 +450,7 @@
             } }));
           });
         } else {
-          ["GHS", "USD"].forEach(function (cur) {
+          [ "GHS", "USD" ].forEach(function (cur) {
             var rows = j.series[cur] || [], sum = rows.reduce(function (a, r) { return a + r.total; }, 0);
             out.appendChild(h("h3", { text: cur + ": " + money(sum) + " over " + rows.length + " days" }));
             out.appendChild(barChart(rows.map(function (r) { return dayLabel(r.start); }), [{ name: cur, cls: cur === "USD" ? "b" : "a", values: rows.map(function (r) { return r.total; }) }], { title: "Revenue per day in " + cur, legend: true }));
