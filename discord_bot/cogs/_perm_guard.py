@@ -125,7 +125,11 @@ async def global_interaction_check(interaction: discord.Interaction) -> bool:
         raise ControlBlocked("This server is moving to the new bot. Try again in a few minutes.")
     if getattr(interaction.client, "clone_id", None) is not None:   # clones only; the main bot never redirects
         text = clone_redirect.current("commands", interaction.guild_id)
-        if text:
+        # Keep conversational AI available on retiring clones. Its normal
+        # answer includes a deterministic replacement-invite footer; other
+        # slash commands continue to use the retirement redirect.
+        command_name = getattr(getattr(interaction, "command", None), "qualified_name", None)
+        if text and command_name != "aichat":
             raise ControlBlocked(text)
     from modules.admin_controls import block_reason
     reason = await block_reason(interaction)
