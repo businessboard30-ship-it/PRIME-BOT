@@ -331,12 +331,20 @@ async def prep_clone_server_transfer(sess, body) -> dict:
         return {"_error": (422, "Give a server id and the old clone number.")}
 
     async def fn():
-        from modules import clone_server_takeover as st
-        r = await st.execute_server(gid, old, _actor(sess))
-        if not r["ok"] and "verification" not in r:
-            _refuse(409, r["why"])
-        return {"ok": r["ok"], "verification": r.get("verification"), "panels": r.get("panels", []),
-                "message": "Transfer verified." if r["ok"] else "Transfer did not fully verify. The old clone was not touched further."}
+        # Route every owner-triggered transfer through the same per-server quiet,
+        # settle, backup, merge and verification path used by automatic migration.
+        # Calling execute_server() directly would bypass the quiet window.
+        from modules import clone_quiet as cq
+        outcome = await cq.migrate_pair(gid, old, _actor(sess))
+        if outcome == "verified":
+            return {"ok": True, "status": outcome, "message": "Transfer verified. The old clone can now depart when the departure rules allow it."}
+        if outcome == "busy":
+            _refuse(409, "A transfer for this server is already running.")
+        if outcome == "held":
+            _refuse(409, "Transfer did not fully verify. It was rolled back and placed on hold; the old clone remains.")
+        if outcome == "skipped":
+            _refuse(409, "This server is already transferred, on hold, or not eligible for migration.")
+        _refuse(409, "Transfer could not start safely. The old clone remains active; check the transfer monitor and retry.");
     return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
 
 
