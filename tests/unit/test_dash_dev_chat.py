@@ -124,7 +124,10 @@ def test_ask_uses_fast_model_and_compact_website_prompt(monkeypatch):
     monkeypatch.setattr(ai_features, "_groq_post", post)
     assert asyncio.run(dev_chat.ask(MSGS)) == "ok"
     sys_prompt = seen["messages"][0]["content"]
-    assert seen["model"] == dev_chat.MODEL == "openai/gpt-oss-20b"\n    assert ai_features.BOT_RULES not in sys_prompt and "developers" in sys_prompt\n    assert seen["max_completion_tokens"] == dev_chat.MAX_COMPLETION_TOKENS\n    assert seen["messages"][1:] == MSGS
+    assert seen["model"] == dev_chat.MODEL == "openai/gpt-oss-20b"
+    assert ai_features.BOT_RULES not in sys_prompt and "developers" in sys_prompt
+    assert seen["max_completion_tokens"] == dev_chat.MAX_COMPLETION_TOKENS
+    assert seen["messages"][1:] == MSGS
 
 
 def test_no_message_text_reaches_the_database_layer():
