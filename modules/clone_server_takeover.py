@@ -437,6 +437,32 @@ async def cancel_pending(by_user: int) -> int:
     return n
 
 
+async def resume_all(by_user: int) -> dict:
+    """Release every currently held server transfer; each server is handled independently."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        rows = await conn.fetch(
+            "SELECT guild_id, from_clone FROM clone_takeover_holds ORDER BY guild_id, from_clone"
+        )
+    resumed = failed = 0
+    for row in rows:
+        guild_id, old = int(row["guild_id"]), int(row["from_clone"])
+        try:
+            await set_hold(guild_id, old, False, by_user)
+            resumed += 1
+        except Exception:
+            logger.exception("[takeover] resume-all failed for guild %s clone %s", guild_id, old)
+            failed += 1
+    return {
+        "ok": failed == 0,
+        "resumed": resumed,
+        "failed": failed,
+        "message": f"Resume all finished: {resumed} server transfer(s) resumed, {failed} failed."
+            if rows else "No held server transfers to resume."
+    }
+
+
 async def set_hold(guild_id: int, old: int, hold: bool, by_user: int) -> None:
     """Per-server cancel: a held server is refused by plan()/execute_server() until released. Moves nothing."""
     from modules import main_bot_guard as mb
