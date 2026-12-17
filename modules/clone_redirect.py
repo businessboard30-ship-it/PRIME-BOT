@@ -72,7 +72,7 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
     if not tk.in_scope(my_clone_id, st.get("source")):
         _state = dict(OFF)
-    _state["timed"] = bool(_state["invite"]) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
+    _state["timed"] = False  # no time-based departure: an old clone leaves only after a fully verified migration
     if _state["commands"] or _state["interactions"]:
         await load_paid(my_clone_id)
     _at = time.monotonic()
