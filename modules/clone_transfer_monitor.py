@@ -82,9 +82,6 @@ async def monitor(limit: int = 200) -> Dict[str, Any]:
 
         logs = {}
         if recorded:
-            await conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_clone_transfer_log_pair_latest "
-                "ON clone_transfer_log (guild_id, from_clone, to_clone, id DESC)")
             for r in await conn.fetch(
                 "SELECT DISTINCT ON (l.guild_id, l.from_clone, l.to_clone) "
                 "l.guild_id, l.from_clone, l.to_clone, l.skipped, l.failed "
