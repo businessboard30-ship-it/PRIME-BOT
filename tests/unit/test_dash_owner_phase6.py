@@ -26,11 +26,16 @@ def data(own, monkeypatch):
     async def beats(): return []
     async def fails(limit=25): return [{"id": 1}, {"id": 2}]
     async def clearable(hours=6): return 3
+    async def expiries(days, limit=40): return [{"guild_id": BIG, "clone_id": None, "expires_at": NOW, "auto_renews": False}]
+    async def suboverview(days=7): return {"active": 12, "expired": 3, "expiring": 2, "auto_renews": 4}
     async def rcount(): return {"new": 7}
     async def series(days, now=None): return [{"start": NOW, "joined": 3, "left": 1}, {"start": NOW, "joined": 0, "left": 2}]
     monkeypatch.setattr(ai, "server_list", slist); monkeypatch.setattr(ai, "clone_heartbeats", beats)
     monkeypatch.setattr(am, "find_payment", find); monkeypatch.setattr(am, "list_failures", fails)
-    monkeypatch.setattr(am, "count_clearable_pending", clearable); monkeypatch.setattr(sf, "report_counts", rcount)
+    monkeypatch.setattr(am, "count_clearable_pending", clearable)
+    monkeypatch.setattr(am, "upcoming_expiries", expiries)
+    monkeypatch.setattr(am, "subscription_overview", suboverview)
+    monkeypatch.setattr(sf, "report_counts", rcount)
     monkeypatch.setattr(ins, "growth_series", series)
     own.slist = slist
     return own
@@ -159,3 +164,10 @@ def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data,
                                       "product": "premium", "user_id": str(BIG)}, token="owner")
     assert status == 200 and payload["gateways"][0]["currency"] == "USD"
     assert payload["export_limit"] == am.PAID_EXPORT_LIMIT and len(payload["export_rows"]) == 1
+
+def test_subscription_centre_overview_and_window_validation(data):
+    status, payload, _ = call("GET", {"action": "owner_expiries", "days": "14"}, token="owner")
+    assert status == 200
+    assert payload["overview"] == {"active": 12, "expired": 3, "expiring": 2, "auto_renews": 4}
+    assert payload["days"] == 14 and payload["rows"][0]["guild_id"] == str(BIG)
+    assert call("GET", {"action": "owner_expiries", "days": "21"}, token="owner")[0] == 422
