@@ -91,7 +91,7 @@ def verify_transfer(before: Dict[str, int], result: Dict[str, dict], remaining: 
 def departure_gate(*, verification: Optional[dict], replacement_state: str, approvals: Dict[str, dict],
                    selected: Optional[int], paused: bool, old: Optional[int], auto: bool) -> Dict[str, Any]:
     """Pure. May this old clone leave this server? `auto` asks about the automatic path (needs the auto_departure switch);
-    otherwise the owner is asking by hand, which still needs replacement mode and a verified transfer."""
+    otherwise the owner is asking by hand. Both paths require a fully verified transfer and replacement mode; no separate departure switch is needed."""
     from modules import main_bot_guard as mb
     if mb.is_main(old):
         return {"allowed": False, "why": mb.MAIN_MSG}
@@ -101,8 +101,6 @@ def departure_gate(*, verification: Optional[dict], replacement_state: str, appr
         return {"allowed": False, "why": "Replacement is offline."}
     if not tk.usable("replacement_mode", approvals, selected, paused):
         return {"allowed": False, "why": "Replacement mode is not approved (or operations are paused)."}
-    if auto and not tk.usable("auto_departure", approvals, selected, paused):
-        return {"allowed": False, "why": "Automatic departure is not approved."}
     return {"allowed": True, "why": ""}
 
 
