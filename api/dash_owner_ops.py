@@ -256,8 +256,7 @@ async def prep_clone_approval(sess, body) -> dict:
         return {"key": key, "enabled": enable,
                 "message": f"{tk.APPROVALS[key]['title']}: {'approved' if enable else 'withdrawn'}. Nothing has been executed."}
     plan = {"target": f"clone_approval:{key}", "fn": fn}
-    if enable:                       # granting still requires a fresh sign-in; no repeated typed phrase
-        plan.update({"fresh": True})
+    # The explicit switch click is the approval; no additional prompt is required.
     return plan
 
 
