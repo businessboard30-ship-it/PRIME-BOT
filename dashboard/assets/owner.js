@@ -435,7 +435,7 @@
             return [r.payment_id, r.created_date, r.payment_type || "unknown", r.user_id, r.amount,
               r.provider === "gumroad" ? "USD" : "GHS", r.provider, r.chat_id, r.paystack_reference].map(cell).join(",");
           }));
-          var blob = new Blob([lines.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+          var blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
           var url = URL.createObjectURL(blob), link = h("a", { href: url, download: "paid-transactions.csv" });
           document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
           if ((j.export_rows || []).length >= (j.export_limit || 5000)) toast("Export capped at " + j.export_limit + " rows. Apply filters for a smaller export.", "bad");
