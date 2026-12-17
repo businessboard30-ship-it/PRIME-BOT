@@ -1127,7 +1127,7 @@
     var cloneSel = h("select", { "aria-label": "Filter by clone" }), statusSel = h("select", { "aria-label": "Filter by status" });
     var info = h("p", { class: "muted cm-info", role: "status" }), list = h("div"), pager = h("nav", { class: "cm-pager", "aria-label": "Server pages" });
     root.appendChild(cards);
-    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
+    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) { var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Recovering…"; api("owner_clone_recover_all", {}, {}).then(function (r) { toast(r.message || "Bulk recovery finished.", r.servers_failed ? "warn" : "ok"); load(true); }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Recover all eligible"; }); } }), h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
     [info, list, pager].forEach(function (x) { root.appendChild(x); });
     q.value = tmState.search;
     var seq = 0, timer = null;
