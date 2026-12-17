@@ -152,6 +152,22 @@ async def paid_summary() -> List[dict]:
     return [dict(r) for r in rows]
 
 
+async def paid_gateway_summary() -> List[dict]:
+    """Completed sales grouped by gateway and currency; never combines currencies."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT COALESCE(NULLIF(provider, ''), 'unknown') AS gateway, "
+            "CASE WHEN provider = 'gumroad' THEN 'USD' ELSE 'GHS' END AS currency, "
+            "COUNT(*) AS orders, COUNT(DISTINCT user_id) AS buyers, "
+            "COALESCE(SUM(amount), 0) AS gross, COALESCE(AVG(amount), 0) AS average_order "
+            "FROM payment_logs WHERE status = 'completed' GROUP BY 1, 2 ORDER BY orders DESC, gateway")
+    return [dict(r) for r in rows]
+
+
+PAID_EXPORT_LIMIT = 5000
+
+
 async def list_paid(offset: int = 0, limit: int = PAID_PAGE, product: Optional[str] = None,
                     user_id: Optional[int] = None) -> Dict[str, object]:
     """Completed payments, newest first, optionally for one product and/or one buyer. Read-only.
