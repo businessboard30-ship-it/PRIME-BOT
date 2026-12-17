@@ -790,6 +790,17 @@ class AnimeBotDiscord(commands.Bot):
         logger.info(f"Joined guild: {guild.name} ({guild.id})")
         await self._handle_new_guild(guild)
 
+    async def _auto_migrate_after_join(self, guild_id: int):
+        """Background: carry an old clone's data for this server over to this clone if it is the proposed replacement."""
+        try:
+            if getattr(self, "clone_id", None) is None:
+                return
+            migrated_from = await clone_transfer.auto_migrate_on_join(guild_id, self.clone_id)
+            if migrated_from:
+                logger.info(f"[join] migrated guild {guild_id} data from clone(s) {migrated_from} to #{self.clone_id}")
+        except Exception:
+            logger.exception(f"[join] automatic migration failed for guild {guild_id}; reconciliation will retry")
+
     async def _handle_new_guild(self, guild: discord.Guild):
         """Everything that should happen the first time this bot process
         (main or clone) ever observes itself being in this guild — shared
@@ -831,12 +842,16 @@ class AnimeBotDiscord(commands.Bot):
         # docstring. Guild-triggered only, no owner action needed.
         # GATED (modules/clone_transfer.py): moves data only if the owner confirmed old -> new with /admin clonedata transfer AND the old
         # clone is not live. Otherwise it logs a "blocked" row (shown by /admin clonedata status) and moves nothing.
-        migrated_from = await clone_transfer.auto_migrate_on_join(guild.id, self.clone_id)
-        if migrated_from:
-            logger.info(f"[join] migrated guild {guild.id} data from clone(s) {migrated_from} to #{self.clone_id}")
         invite_url = await self._best_effort_invite(guild)
         await db.upsert_discord_guild(guild.id, guild.name, guild.member_count, self.clone_id, invite_url,
                                        owner_id=guild.owner_id)
+        # Automatic migration (modules/clone_transfer.py): runs in the background so the join flow is never blocked. Only the proposed
+        # replacement migrates; the old clone wins any conflict, and nothing here ever makes a bot leave. Servers missed here are
+        # picked up by the periodic reconciliation in modules/clone_quiet.py.
+        task = asyncio.create_task(self._auto_migrate_after_join(guild.id))
+        self._migration_tasks = getattr(self, "_migration_tasks", set())
+        self._migration_tasks.add(task)                       # keep a reference so the task is not garbage collected mid-run
+        task.add_done_callback(self._migration_tasks.discard)
         await self._alert_owners_of_join(guild)
         # A moved clone added to a new server shows "new bot or pay" instead of the normal welcome.
         from modules import clone_redirect

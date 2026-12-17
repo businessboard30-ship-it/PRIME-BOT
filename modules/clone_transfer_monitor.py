@@ -19,7 +19,7 @@ from modules import clone_transfer as ct
 
 logger = logging.getLogger(__name__)
 
-STATUS_LABEL = {"cancelled": "Cancelled", "rolled_back": "Rolled back", "waiting": "Waiting for approval", "approved": "Approved", "completed": "Completed",
+STATUS_LABEL = {"cancelled": "Cancelled", "rolled_back": "Rolled back", "waiting": "Paused", "approved": "Queued (automatic)", "completed": "Completed",
                 "partial": "Partially completed", "failed": "Failed"}
 
 
@@ -47,10 +47,14 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
     skipped = int(row["skipped"]) if row and row.get("skipped") is not None else 0
     failed = int(row["failed"]) if row and row.get("failed") is not None else 0
     planned = row.get("planned") if row else records_found
+    replaced = int(row.get("replaced") or 0) if row else 0
+    merged = int(row.get("merged") or 0) if row else 0
     return {"guild_id": str(guild_id), "guild_name": name, "from_clone": old, "to_clone": new,
             "status": st, "status_label": STATUS_LABEL[st], "tables_discovered": tables_found,
             "records_identified": planned, "records_transferred": moved if row else None,
             "records_skipped": skipped if row else None, "records_failed": failed if row else None,
+            "records_replaced": replaced if row else None, "records_merged": merged if row else None,
+            "conflicts_resolved": replaced + merged if row else None, "automatic": bool(row and row.get("automatic")),
             "progress": progress(planned, moved, skipped, failed) if row else (0.0 if planned else None),
             "verified": bool(row and row.get("verified")), "departure_ready": bool(row and row.get("departure_ready")),
             "departed": bool(row and row.get("departed_at")),
@@ -69,7 +73,7 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
 PRESENCE_LABEL = {"new_detected": "New bot detected", "both": "Both bots present", "old_only": "Old bot only",
                   "departed": "Old bot departed", "none": "Neither bot present"}
 MIGRATION_LABEL = {"in_progress": "Transfer in progress", "failed": "Failed / needs attention", "partial": "Partially transferred",
-                   "ready": "Ready to transfer", "waiting": "Waiting for approval", "no_replacement": "Waiting for new bot to join",
+                   "ready": "Queued: starts automatically", "waiting": "Paused (resumes when operations resume)", "no_replacement": "Waiting for new bot to join",
                    "verified": "Transferred and verified", "no_data": "No movable data"}
 # a server with several old clones shows its most urgent pair
 MIGRATION_ORDER = ["in_progress", "failed", "partial", "ready", "waiting", "no_replacement", "verified", "no_data"]
@@ -77,6 +81,7 @@ MIGRATION_ORDER = ["in_progress", "failed", "partial", "ready", "waiting", "no_r
 PER_PAGE_DEFAULT, PER_PAGE_MAX = 25, 100
 DATA_TTL, COUNT_TTL, COUNT_CACHE_MAX = 120.0, 60.0, 5000
 HISTORY_PER_SERVER = 10
+CONFLICT_SAMPLE = 10          # conflict examples shown per migration; the full record is in clone_migration_conflicts
 
 _data_cache: Dict[Any, Any] = {}      # tuple(old clone ids) -> (expires, {(guild_id, clone_id)})
 _count_cache: Dict[Any, Any] = {}     # (guild_id, clone_id) -> (expires, {table: rows})
@@ -220,7 +225,7 @@ async def monitor(page: int = 1, per_page: int = PER_PAGE_DEFAULT, search: str =
     from modules import clone_progress as cp
     st = await tk.get_approval_state()
     sel = st["selected"]
-    approved = tk.usable("server_transfer", st["approvals"], sel, st["paused"])
+    approved = sel is not None and not st["paused"]            # migration is automatic: only a pause holds it back
     per_page = min(max(1, int(per_page)), PER_PAGE_MAX)
     pool = await sv._pool()
     async with pool.acquire() as conn:
@@ -308,16 +313,25 @@ async def monitor(page: int = 1, per_page: int = PER_PAGE_DEFAULT, search: str =
         if runs and await conn.fetchval("SELECT to_regclass('clone_transfer_backup') IS NOT NULL"):
             backed = {r["run_key"]: int(r["n"]) for r in await conn.fetch(
                 "SELECT run_key, COUNT(*) AS n FROM clone_transfer_backup WHERE run_key = ANY($1::text[]) GROUP BY run_key", runs)}
+        conflicts: Dict[str, List[dict]] = {}
+        if runs and await conn.fetchval("SELECT to_regclass('clone_migration_conflicts') IS NOT NULL"):
+            for r in await conn.fetch(
+                    "SELECT * FROM (SELECT run_key, table_name, resolution, old_row, new_row, ROW_NUMBER() OVER (PARTITION BY run_key ORDER BY id) AS rn "
+                    "FROM clone_migration_conflicts WHERE run_key = ANY($1::text[])) x WHERE rn <= $2 ORDER BY run_key, rn", runs, CONFLICT_SAMPLE):
+                conflicts.setdefault(r["run_key"], []).append({
+                    "table": r["table_name"], "resolution": r["resolution"],
+                    "old": _json(r["old_row"]), "replacement": _json(r["new_row"])})
         history: Dict[int, List[dict]] = {}
         if page_ids:
             for r in await conn.fetch(
-                    "SELECT * FROM (SELECT guild_id, from_clone, to_clone, status, moved, skipped, failed, note, created_at, "
+                    "SELECT * FROM (SELECT guild_id, from_clone, to_clone, status, moved, skipped, failed, note, created_at, detail, "
                     "ROW_NUMBER() OVER (PARTITION BY guild_id ORDER BY id DESC) AS rn FROM clone_transfer_log "
                     "WHERE guild_id = ANY($1::bigint[])) x WHERE rn <= $2 ORDER BY guild_id, rn", page_ids, HISTORY_PER_SERVER):
                 history.setdefault(r["guild_id"], []).append({
                     "at": r["created_at"], "from_clone": r["from_clone"], "to_clone": r["to_clone"], "status": r["status"],
                     "moved": _total(r["moved"]), "skipped": _total(r["skipped"]), "failed_tables": _json(r["failed"]) or {},
-                    "skipped_tables": _json(r["skipped"]) or {}, "note": r["note"] or ""})
+                    "skipped_tables": _json(r["skipped"]) or {}, "note": r["note"] or "",
+                    "replaced": _total((_json(r["detail"]) or {}).get("replaced")), "merged": _total((_json(r["detail"]) or {}).get("merged"))})
         for s in shown:
             gid = int(s["guild_id"])
             s["history"] = history.get(gid, [])
@@ -326,6 +340,7 @@ async def monitor(page: int = 1, per_page: int = PER_PAGE_DEFAULT, search: str =
                 p["records_available"] = None if c is None else sum(c.values())
                 p["tables_discovered"] = None if c is None else len(c)
                 p["records_backed_up"] = backed.get(p["_run_key"]) if p["_run_key"] else None
+                p["conflicts"] = conflicts.get(p["_run_key"], []) if p["_run_key"] else []
                 if not p["recorded"]:
                     p["records_identified"] = p["records_available"]
                 last = next((e for e in s["history"] if (e["from_clone"], e["to_clone"]) == (p["from_clone"], p["to_clone"])), None)
