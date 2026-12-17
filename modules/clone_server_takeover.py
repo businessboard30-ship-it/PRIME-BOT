@@ -246,12 +246,18 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
         ctx = await _replacement_context(conn, guild_id, sel)
         checks = preflight_checks(replacement_row=ctx["row"], replacement_state=ctx["state"],
                                   installed=ctx["installed"], db_ok=ctx["db_ok"])
-        # a server the old clone has gone quiet in may be moved while that clone stays online for its other servers
+        # A live source is safe to migrate only through clone_quiet.migrate_pair(), which
+        # pauses writes/events for this guild, waits for in-flight work, then re-checks
+        # the plan. Keep the read-only plan actionable and tell the caller that pausing
+        # is required; never let execute_server() bypass the quieting workflow.
         from modules import clone_quiet as cq
         state = await ct.source_state(old) if old is not None else ""
-        if state == ct.LIVE and await cq.is_quiet(conn, guild_id, old):
+        already_quiet = bool(old is not None and await cq.is_quiet(conn, guild_id, old))
+        source_pause_required = state == ct.LIVE and not already_quiet
+        if already_quiet and state == ct.LIVE:
             state = ct.INACTIVE
-        why = source_refusal(old, sel, state, ctx["row"]) if old is not None else source_refusal(None, sel, "", None)
+        why = source_refusal(old, sel, state, ctx["row"]) if old is not None and not source_pause_required else (
+            source_refusal(None, sel, "", None) if old is None else "")
         tables, skipped = await ct.discover_tables(conn)
         rows = await ct.plan_guild(conn, tables, guild_id, old) if old is not None else {}
         held = bool(old is not None and await conn.fetchval(
@@ -268,7 +274,7 @@ async def plan(guild_id: int, old: int) -> Dict[str, Any]:
     approved = sel is not None and not st["paused"]       # automatic: only a pause stops it
     return {"replacement": sel, "old": old, "guild_id": guild_id, "checks": checks, "tables": rows,
             "records": sum(rows.values()), "never_moved": skipped, "source_refusal": why,
-            "approved": approved, "held": held,
+            "approved": approved, "held": held, "source_pause_required": source_pause_required,
             "allowed": approved and not why and preflight_passed(checks) and bool(rows),
             "why": why or ("" if approved else "Clone operations are paused on the dashboard.")}
 
