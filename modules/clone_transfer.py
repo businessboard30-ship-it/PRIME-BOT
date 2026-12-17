@@ -235,14 +235,23 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
     return {"moved": moved, "skipped": skipped, "failed": failed}
 
 
-async def servers_to_move(conn, tables: List[str], old: int, new: int) -> List[int]:
-    """Servers where the NEW clone is present (not left) and the OLD clone still has data."""
+async def servers_to_move(conn, tables: List[str], old: int, new: int,
+                          limit: Optional[int] = None, exclude: Optional[List[int]] = None) -> List[int]:
+    """Servers where NEW is present and OLD still has data; optionally return a bounded page."""
     present = {r["guild_id"] for r in await conn.fetch(
         "SELECT guild_id FROM discord_guilds WHERE clone_id = $1 AND left_at IS NULL", new)}
     if not present or not tables:
         return []
-    union = " UNION ".join(f'SELECT guild_id FROM "{t}" WHERE clone_id = $1 AND guild_id = ANY($2::bigint[])' for t in tables)
-    return sorted(r["guild_id"] for r in await conn.fetch(union, old, list(present)))
+    union = " UNION ALL ".join(
+        f'SELECT guild_id FROM "{t}" WHERE clone_id = $1 AND guild_id = ANY($2::bigint[])'
+        for t in tables)
+    query = ("SELECT DISTINCT guild_id FROM (" + union + ") AS candidates "
+             "WHERE NOT (guild_id = ANY($3::bigint[])) ORDER BY guild_id")
+    args = [old, list(present), list(exclude or [])]
+    if limit is not None:
+        query += " LIMIT $4"
+        args.append(max(1, int(limit)))
+    return [r["guild_id"] for r in await conn.fetch(query, *args)]
 
 
 async def log_run(conn, guild_id: int, old: int, new: int, status: str, result: Optional[dict] = None, note: str = "",
