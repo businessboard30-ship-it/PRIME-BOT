@@ -152,7 +152,7 @@ async def prep_clone_stop(sess, body) -> dict:
         if problem:
             _refuse(404 if problem.startswith("No clone") else 409, problem)
         return {"clone_id": cid, "message": acl.STOP_NOTE}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "STOP"}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
 
 
 async def clone_overview(q) -> dict:
@@ -256,8 +256,8 @@ async def prep_clone_approval(sess, body) -> dict:
         return {"key": key, "enabled": enable,
                 "message": f"{tk.APPROVALS[key]['title']}: {'approved' if enable else 'withdrawn'}. Nothing has been executed."}
     plan = {"target": f"clone_approval:{key}", "fn": fn}
-    if enable:                       # granting needs a fresh sign-in and the typed word; withdrawing never blocks the owner
-        plan.update({"fresh": True, "confirm": "APPROVE"})
+    if enable:                       # granting still requires a fresh sign-in; no repeated typed phrase
+        plan.update({"fresh": True})
     return plan
 
 
@@ -273,7 +273,7 @@ async def prep_clone_retire(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return {"clone_id": cid, "message": r["message"]}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "RETIRE"}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
 
 
 async def prep_clone_pending_cancel(sess, body) -> dict:
@@ -370,7 +370,7 @@ async def prep_clone_server_rollback(sess, body) -> dict:
         if "why" in r:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "ROLLBACK"}
+    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True}
 
 
 async def prep_clone_server_departure(sess, body) -> dict:
@@ -424,7 +424,7 @@ def _prep_recovery(apply: bool):
             return r
         plan = {"target": f"clone_recover:{gid}:{old}", "fn": fn}
         if apply:
-            plan.update({"fresh": True, "confirm": "RECOVER"})
+            plan.update({"fresh": True})
         return plan
     return prep
 
@@ -461,7 +461,7 @@ async def prep_clone_unretire(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNRETIRE"}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
 
 
 async def prep_clone_server_rejoin(sess, body) -> dict:
@@ -475,7 +475,7 @@ async def prep_clone_server_rejoin(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone_rejoin:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "REJOIN"}
+    return {"target": f"clone_rejoin:{gid}:{old}", "fn": fn, "fresh": True}
 
 
 # ───────────────────────── named database cleanup ─────────────────────────
