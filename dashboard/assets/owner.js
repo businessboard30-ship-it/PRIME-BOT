@@ -560,14 +560,14 @@
   // so the page sends it for you.
   function typed(word) { return word; }
 
-  /* One-click confirmation: nothing to type. Resolves with the phrase the server expects, or null on Cancel / Escape. */
+  /* A single, cancellable confirmation before takeover actions; the server independently validates it. */
   function typedTakeover(phrase, body) {
     return new Promise(function (resolve) {
       var ok = h("button", { class: "btn sm danger", text: "Confirm" });
       var no = h("button", { class: "btn sm ghost", text: "Cancel" });
       var wrap = h("div", { role: "dialog", "aria-modal": "true", style: "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px" },
         h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }), h("div", { class: "owner-bar" }, no, ok)));
-      function done(v) { wrap.remove(); resolve(v); }
+      function done(value) { wrap.remove(); resolve(value); }
       ok.onclick = function () { done(phrase); };
       no.onclick = function () { done(null); };
       wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); };
@@ -1126,22 +1126,29 @@
     var q = h("input", { type: "search", placeholder: "Search server name or ID", "aria-label": "Search servers" });
     var cloneSel = h("select", { "aria-label": "Filter by clone" }), statusSel = h("select", { "aria-label": "Filter by status" });
     var info = h("p", { class: "muted cm-info", role: "status" }), list = h("div"), pager = h("nav", { class: "cm-pager", "aria-label": "Server pages" });
-    var selectedPairs = Object.create(null), bulkBar = h("div", { class: "cm-actions cm-bulk-actions" }), bulkStatus = h("span", { class: "muted", text: "Select servers to apply actions in bulk." });
+    var bulkBar = h("div", { class: "cm-actions cm-bulk-actions" }), bulkStatus = h("span", { class: "muted", text: "Fleet-wide actions apply to every eligible server across all pages." });
     root.appendChild(cards);
-    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Resume all", onclick: function (e) {
-      var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Resuming…";
-      api("owner_clone_resume_all", {}, {}).then(function (r) {
-        toast(r.message || "All eligible held transfers resumed.", r.failed ? "warn" : "ok");
-        load(true);
-      }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Resume all"; });
-    } }), h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) {
+    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) {
       typedTakeover("RECOVER ALL", "Recover changed rows for every eligible server?").then(function (confirm) {
         if (confirm === null) return;
         var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Recovering…";
         api("owner_clone_recover_all", {}, { confirm: confirm }).then(function (r) { toast(r.message || "Bulk recovery finished.", r.servers_failed ? "warn" : "ok"); load(true); }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Recover all eligible"; });
       });
     } }), h("button", { class: "btn sm ghost", text: "Refresh", onclick: function () { load(); } })));
-    bulkBar.appendChild(bulkStatus); root.appendChild(bulkBar);
+    bulkBar.appendChild(bulkStatus);
+    [
+      ["hold", "Hold all"],
+      ["resume", "Resume all"],
+      ["rollback", "Undo all moves"],
+      ["recover", "Recover all"],
+      ["rejoin", "Rejoin all"]
+    ].forEach(function (item) {
+      bulkBar.appendChild(h("button", { class: "btn sm ghost", text: item[1], onclick: function (e) {
+        var btn = e.currentTarget; btn.disabled = true;
+        bulkRunAll(item[0], item[1]).finally(function () { btn.disabled = false; });
+      } }));
+    });
+    root.appendChild(bulkBar);
     [info, list, pager].forEach(function (x) { root.appendChild(x); });
     q.value = tmState.search;
     var seq = 0, timer = null;
@@ -1155,60 +1162,54 @@
     function facts(items) {
       return h("dl", { class: "cm-facts" }, items.map(function (m) { return h("div", null, h("dt", { text: m[0] }), h("dd", { text: m[1] })); }));
     }
-    function bulkRun(action, label, eligible) {
-      var targets = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(eligible);
-      if (!targets.length) { toast("No selected servers are eligible for " + label.toLowerCase() + ".", "warn"); return; }
-      var buttons = bulkBar.querySelectorAll("button"); Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
-      bulkStatus.textContent = label + " on " + targets.length + " server(s)…";
-      var word = action === "recover" ? "RECOVER" : action === "rollback" ? "ROLLBACK" : action === "rejoin" ? "REJOIN" : "";
-      var confirm = word ? typedTakeover(word, label + " for " + targets.length + " selected server(s).") : Promise.resolve("");
-      confirm.then(function (confirmation) {
-        if (confirmation === null) return;
-        return targets.reduce(function (chain, s) {
-          return chain.then(function (out) {
-            var body = { guild: s.guild, old: String(s.old) };
-            if (action === "hold" || action === "resume") body.hold = action === "hold";
-            if (word) body.confirm = confirmation;
-            return api(action === "hold" || action === "resume" ? "owner_clone_server_hold" :
-              action === "recover" ? "owner_clone_recover" :
-              action === "rollback" ? "owner_clone_server_rollback" : "owner_clone_server_rejoin", {}, body)
-              .then(function () { out.ok++; }).catch(function () { out.failed++; }).then(function () { return out; });
-          });
-        }, Promise.resolve({ ok: 0, failed: 0 })).then(function (out) {
-          toast(label + ": " + out.ok + " succeeded, " + out.failed + " failed or were skipped.", out.failed ? "warn" : "ok");
-          selectedPairs = Object.create(null); load(true);
+    function bulkRunAll(action, label) {
+      var pages = [], page = 1;
+      bulkStatus.textContent = "Loading all servers…";
+      function fetchPage() {
+        return api("owner_clone_transfer_monitor", { page: page, per_page: 100 }).then(function (data) {
+          pages = pages.concat(data.servers || []);
+          if (page < (data.pages || 1)) { page++; return fetchPage(); }
         });
-      }).finally(function () { Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; }); });
-    }
-    function updateBulkBar() {
-      bulkBar.textContent = "";
-      var n = Object.keys(selectedPairs).length;
-      bulkStatus.textContent = n + " server pair(s) selected.";
-      bulkBar.appendChild(bulkStatus);
-      [
-        ["hold", "Hold selected", function (s) { return s.idle && !s.held; }],
-        ["resume", "Resume selected", function (s) { return s.idle && s.held; }],
-        ["rollback", "Undo selected moves", function (s) { return s.rollback; }],
-        ["recover", "Recover selected", function (s) { return s.recover; }],
-        ["rejoin", "Rejoin selected", function (s) { return s.rejoin; }]
-      ].forEach(function (item) {
-        var eligible = Object.keys(selectedPairs).map(function (k) { return selectedPairs[k]; }).filter(item[2]).length;
-        if (eligible) bulkBar.appendChild(h("button", { class: "btn sm ghost", text: item[1] + " (" + eligible + ")", onclick: function () { bulkRun(item[0], item[1], item[2]); } }));
-      });
+      }
+      return fetchPage().then(function () {
+        var targets = [];
+        pages.forEach(function (server) {
+          (server.pairs || []).forEach(function (s) {
+            var eligible = action === "hold" ? s.migration !== "in_progress" && !s.held && !s.recorded && s.has_data :
+              action === "resume" ? !!s.held && s.migration !== "in_progress" :
+              action === "rollback" ? !!s.rollback_available :
+              action === "recover" ? s.status === "rolled_back" && !s.departed :
+              !!s.departed;
+            if (eligible) targets.push({ guild: server.guild_id, old: String(s.from_clone) });
+          });
+        });
+        if (!targets.length) { bulkStatus.textContent = "No eligible servers for " + label.toLowerCase() + "."; toast("No eligible servers for " + label.toLowerCase() + ".", "warn"); return; }
+        var word = action === "rollback" ? "ROLLBACK" : action === "recover" ? "RECOVER" : action === "rejoin" ? "REJOIN" : "";
+        var ask = word ? typedTakeover(word, label + " for " + targets.length + " eligible server(s).") : Promise.resolve("");
+        return ask.then(function (confirmation) {
+          if (confirmation === null) return;
+          bulkStatus.textContent = label + " on " + targets.length + " server(s)…";
+          return targets.reduce(function (chain, target) {
+            return chain.then(function (out) {
+              var body = { guild: target.guild, old: target.old };
+              if (action === "hold" || action === "resume") body.hold = action === "hold";
+              if (word) body.confirm = confirmation;
+              var endpoint = action === "hold" || action === "resume" ? "owner_clone_server_hold" :
+                action === "rollback" ? "owner_clone_server_rollback" :
+                action === "recover" ? "owner_clone_recover" : "owner_clone_server_rejoin";
+              return api(endpoint, {}, body).then(function () { out.ok++; }).catch(function () { out.failed++; }).then(function () { return out; });
+            });
+          }, Promise.resolve({ ok: 0, failed: 0 })).then(function (out) {
+            bulkStatus.textContent = label + ": " + out.ok + " succeeded, " + out.failed + " failed.";
+            toast(label + ": " + out.ok + " succeeded, " + out.failed + " failed.", out.failed ? "warn" : "ok");
+            load(true);
+          });
+        });
+      }).catch(fail);
     }
     function pairBox(sv, p, approved) {
       var s = Object.assign({}, p, { guild_id: sv.guild_id });
       var acts = h("div", { class: "cm-actions" });
-      var selection = h("input", { type: "checkbox", "aria-label": "Select server " + s.guild_id + " for bulk actions",
-        checked: !!selectedPairs[s.guild_id + ":" + s.from_clone], onchange: function (e) {
-          var key = s.guild_id + ":" + s.from_clone;
-          if (e.target.checked) selectedPairs[key] = { guild: s.guild_id, old: s.from_clone,
-            idle: s.migration !== "in_progress", held: !!s.held, rollback: !!s.rollback_available,
-            recover: s.status === "rolled_back" && !s.departed, rejoin: !!s.departed };
-          else delete selectedPairs[key];
-          updateBulkBar();
-        } });
-      acts.appendChild(selection);
       function go(act, word, label, extra, main) {
         return h("button", { class: "btn sm " + (main ? "" : "ghost"), text: label, onclick: function () {
           var run = function (confirmation) {
