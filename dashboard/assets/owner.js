@@ -560,20 +560,9 @@
   // so the page sends it for you.
   function typed(word) { return word; }
 
-  /* One-click confirmation: nothing to type. Resolves with the phrase the server expects, or null on Cancel / Escape. */
-  function typedTakeover(phrase, body) {
-    return new Promise(function (resolve) {
-      var ok = h("button", { class: "btn sm danger", text: "Confirm" });
-      var no = h("button", { class: "btn sm ghost", text: "Cancel" });
-      var wrap = h("div", { role: "dialog", "aria-modal": "true", style: "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px" },
-        h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }), h("div", { class: "owner-bar" }, no, ok)));
-      function done(v) { wrap.remove(); resolve(v); }
-      ok.onclick = function () { done(phrase); };
-      no.onclick = function () { done(null); };
-      wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); };
-      document.body.appendChild(wrap); no.focus();
-    });
-  }
+  /* No confirmation popups: actions execute on click. Server-side permissions, step-up authentication,
+     validation and audit logging remain enforced. */
+  function typedTakeover(phrase) { return Promise.resolve(phrase); }
   function fail(e) {
     if (e.message === "401") return;
     toast(e.payload && e.payload.code === "stepup_required" ? "Confirm it's you first: Security page, then try again." : e.message, "bad");
