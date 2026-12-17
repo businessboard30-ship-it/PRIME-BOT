@@ -118,3 +118,8 @@ deleted one, and skips tables with no usable key. Backups with rows still left o
 ## Full-schema test
 `tests/integration/test_clone_full_schema_postgres.py` builds the real schema on an empty Postgres and runs backup, transfer and the rollback row
 match over every movable table it can seed with generic values (at least 90%). Tables needing special values or parent rows are printed as not seeded.
+
+## Fleet view (Servers tab)
+`owner_clone_transfer_monitor` lists one entry per server, paginated (`page`, `per_page`, `search`, `clone`, `status`). Each server has two
+separate statuses: presence (who is installed) and migration (what happened to the data). Only a recorded, verified run shows as transferred.
+Whether movable data exists is one existence query cached for 120 s; row counts, backup counts and history are read only for the visible page.
