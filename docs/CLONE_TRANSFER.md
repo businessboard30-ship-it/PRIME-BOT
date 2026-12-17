@@ -4,10 +4,10 @@ Per-server data is keyed by (server, clone), so a replacement clone starts empty
 
 ## Steps
 1. Invite clone B to the servers. (Until you approve, nothing is moved: B sees empty settings.)
-2. **Shut clone A down** (set it inactive / stop it). **Blocker:** while A is online (heartbeat within 20 min) the command refuses, and so does
-   the automatic step. Two live bots in one server would be a conflict, not a replacement.
-3. Run `/admin clonedata transfer source_clone_id:A target_clone_id:B`. It shows how many servers/rows/tables will move and what is never moved,
-   then asks you to **Confirm**. The blocker is re-checked at the moment you press Confirm.
+2. Keep clone A running for its other servers. For each server being migrated, the system first quiets A **in that server only**: it blocks
+   further database writes, ignores that server's events/interactions, waits for in-flight work, then re-checks the plan.
+3. The owner dashboard transfer action and automatic migration use the same quiet -> backup -> merge -> verify path. A live source is not
+   globally stopped; the transfer remains blocked if the replacement is offline, the server is held, or preflight/verification fails.
 4. Confirming (a) moves every server where B is present, and (b) approves the pair A -> B **once**: servers B joins later are carried over
    automatically. `/admin clonedata status` lists approvals, servers waiting for approval (data found under another clone, nothing moved) and
    recent runs, and can revoke an approval.
