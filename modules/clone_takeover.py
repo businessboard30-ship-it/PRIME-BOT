@@ -140,7 +140,7 @@ async def overview(limit: int = 100) -> Dict[str, Any]:
 
 
 # ───────────────────────── phase 3: approval controls ─────────────────────────
-# Seven separate switches, all OFF by default. Turning one on only records the owner's permission for the clone
+# Six separate switches, all OFF by default. Turning one on only records the owner's permission for the clone
 # currently proposed; this module never executes anything. Later phases must call is_enabled() before acting.
 # MAIN_BOT_PROTECTED: the main bot has no switch here at all (phase 9 adds a separate, double-confirmed path).
 
@@ -154,9 +154,7 @@ APPROVALS: Dict[str, Dict[str, str]] = {
     "server_transfer": {"title": "Enable server-by-server data transfer",
                         "effect": "Allows transferring a server's data to the replacement, one server at a time, each after its own plan is shown."},
     "auto_transfer_new": {"title": "Auto-transfer (no tapping)",
-                          "effect": "When the new bot joins, the old one goes quiet in that server, moves its data, checks it and leaves. Needs server transfer and auto departure on too."},
-    "auto_departure": {"title": "Enable automatic departure of old clones after verification",
-                       "effect": "An old clone leaves a server by itself, only after that server's transfer is verified and the replacement is online."},
+                          "effect": "The replacement automatically receives eligible server data. The old clone leaves that server only after 100% transfer verification."},
     "final_retirement": {"title": "Enable final retirement of old clones",
                          "effect": "Allows an old clone to be retired for good once all its servers are handled."},
 }
