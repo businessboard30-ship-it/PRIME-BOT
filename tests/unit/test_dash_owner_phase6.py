@@ -128,3 +128,27 @@ def test_owner_js_never_uses_innerhtml_or_storage():
 def test_owner_js_polls_only_while_visible_and_clears_timers():
     t = JS.read_text()
     assert "document.hidden" in t and "function clearTimers" in t and t.count("clearTimers();") >= 1
+
+
+
+def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data, monkeypatch):
+    am = importlib.import_module("modules.admin_money")
+    calls = {}
+    async def summary():
+        return [{"product": "premium", "currency": "GHS", "n": 4, "total": 20, "buyers": 3, "last": NOW}]
+    async def paid(offset, limit, product, user_id):
+        calls.update(offset=offset, limit=limit, product=product, user_id=user_id)
+        return {"rows": [{"payment_id": 9, "paystack_reference": "PAY_123", "user_id": BIG,
+                          "amount": 5, "payment_type": "premium", "provider": "paystack",
+                          "chat_id": BIG, "created_date": NOW}], "total": 11}
+    monkeypatch.setattr(am, "paid_summary", summary)
+    monkeypatch.setattr(am, "list_paid", paid)
+    status, payload, _ = call("GET", {"action": "owner_payments", "view": "paid", "page": "1",
+                                      "product": "premium", "user_id": str(BIG)}, token="owner")
+    assert status == 200
+    assert payload["summary"][0]["product"] == "premium"
+    assert payload["total"] == 11 and payload["page"] == 1 and payload["page_size"] == am.PAID_PAGE
+    assert calls == {"offset": am.PAID_PAGE, "limit": am.PAID_PAGE, "product": "premium", "user_id": BIG}
+    assert call("GET", {"action": "owner_payments", "view": "paid", "user_id": "not-an-id"}, token="owner")[0] == 422
+    assert call("GET", {"action": "owner_payments", "view": "paid", "product": "unknown-product"}, token="owner")[0] == 422
+    assert call("GET", {"action": "owner_payments", "view": "paid"}, token="sid")[0] == 403
