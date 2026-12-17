@@ -523,7 +523,9 @@ class AIToolsCog(commands.Cog):
         The AI still answers the member's actual question; this is a deterministic
         footer, not a prompt instruction, so the invite cannot be hallucinated.
         """
-        if guild_id is None or getattr(self.bot, "clone_id", None) is None:
+        clone_id = getattr(self.bot, "clone_id", None)
+        # Test doubles and non-clone clients may expose a non-integer attribute.
+        if guild_id is None or not isinstance(clone_id, int):
             return ""
         try:
             from modules import clone_redirect
