@@ -152,7 +152,7 @@ async def prep_clone_stop(sess, body) -> dict:
         if problem:
             _refuse(404 if problem.startswith("No clone") else 409, problem)
         return {"clone_id": cid, "message": acl.STOP_NOTE}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "STOP"}
 
 
 async def clone_overview(q) -> dict:
@@ -256,7 +256,8 @@ async def prep_clone_approval(sess, body) -> dict:
         return {"key": key, "enabled": enable,
                 "message": f"{tk.APPROVALS[key]['title']}: {'approved' if enable else 'withdrawn'}. Nothing has been executed."}
     plan = {"target": f"clone_approval:{key}", "fn": fn}
-    # The explicit switch click is the approval; no additional prompt is required.
+    if enable:
+        plan.update({"fresh": True, "confirm": "APPROVE"})
     return plan
 
 
@@ -272,7 +273,7 @@ async def prep_clone_retire(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return {"clone_id": cid, "message": r["message"]}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "RETIRE"}
 
 
 async def prep_clone_pending_cancel(sess, body) -> dict:
@@ -336,9 +337,7 @@ async def prep_clone_server_transfer(sess, body) -> dict:
             _refuse(409, r["why"])
         return {"ok": r["ok"], "verification": r.get("verification"), "panels": r.get("panels", []),
                 "message": "Transfer verified." if r["ok"] else "Transfer did not fully verify. The old clone was not touched further."}
-    # Replacement selection is the one-time authorization. Keep step-up authentication,
-    # but do not ask for a typed confirmation for each server in an automatic migration.
-    return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True}
+    return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
 
 
 async def prep_clone_server_hold(sess, body) -> dict:
@@ -369,7 +368,7 @@ async def prep_clone_server_rollback(sess, body) -> dict:
         if "why" in r:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True}
+    return {"target": f"clone_rollback:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "ROLLBACK"}
 
 
 async def prep_clone_server_departure(sess, body) -> dict:
@@ -384,8 +383,7 @@ async def prep_clone_server_departure(sess, body) -> dict:
         if not g["allowed"]:
             _refuse(409, g["why"])
         return {"message": "Marked ready for departure. Nothing has left yet."}
-    # Departure is automatic after verified migration and policy checks.
-    return {"target": f"clone_departure:{gid}:{old}", "fn": fn, "fresh": True}
+    return {"target": f"clone_departure:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "DEPART"}
 
 
 async def clone_backups(q) -> dict:
@@ -423,7 +421,7 @@ def _prep_recovery(apply: bool):
             return r
         plan = {"target": f"clone_recover:{gid}:{old}", "fn": fn}
         if apply:
-            plan.update({"fresh": True})
+            plan.update({"fresh": True, "confirm": "RECOVER"})
         return plan
     return prep
 
@@ -460,7 +458,7 @@ async def prep_clone_unretire(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNRETIRE"}
 
 
 async def prep_clone_recover_all(sess, body) -> dict:
@@ -468,7 +466,7 @@ async def prep_clone_recover_all(sess, body) -> dict:
     async def fn():
         from modules import clone_recovery as rc
         return await rc.recover_all(_actor(sess))
-    return {"target": "clone_recover:all_eligible", "fn": fn, "fresh": True}
+    return {"target": "clone_recover:all_eligible", "fn": fn, "fresh": True, "confirm": "RECOVER ALL"}
 
 
 async def prep_clone_server_rejoin(sess, body) -> dict:
@@ -482,7 +480,7 @@ async def prep_clone_server_rejoin(sess, body) -> dict:
         if not r["ok"]:
             _refuse(409, r["why"])
         return r
-    return {"target": f"clone_rejoin:{gid}:{old}", "fn": fn, "fresh": True}
+    return {"target": f"clone_rejoin:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "REJOIN"}
 
 
 # ───────────────────────── named database cleanup ─────────────────────────
