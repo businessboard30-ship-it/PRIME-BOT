@@ -1210,7 +1210,7 @@
 
   var SWITCHES = {
     replacement_mode: "Start the move", command_redirect: "Commands point to the new bot", interaction_redirect: "Old buttons point to the new bot",
-    server_transfer: "Allow data to be moved", auto_transfer_new: "Move each server automatically", auto_departure: "Old bot leaves when done",
+    server_transfer: "Allow data to be moved", auto_transfer_new: "Move each server automatically",
     final_retirement: "Allow old bots to be retired"
   };
 
