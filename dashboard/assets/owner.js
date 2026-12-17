@@ -411,12 +411,12 @@
             return [g.gateway, g.currency, g.orders, money(g.gross) + " " + g.currency, g.buyers, money(g.average_order) + " " + g.currency];
           })) : h("p", { class: "muted", text: "No gateway sales yet." }));
           if (!product.options.length || product.options.length === 1) sum.forEach(function (x) {
-            if (!Array.from(product.options).some(function (o) { return o.value === x.product; })) product.appendChild(h("option", { value: x.product, text: x.product }));
+            if (!Array.from(product.options).some(function (o) { return o.value === x.product; })) product.appendChild(h("option", { value: x.product, text: x.product === "keep_clone" ? "Keep this bot" : x.product }));
           });
-          rows.appendChild(sum.length ? table(["Product", "Currency", "Sales", "Gross", "Buyers", "Last sale"], sum.map(function (x) { return [x.product, x.currency, x.n, money(x.total) + " " + x.currency, x.buyers, fmt(x.last)]; })) : h("p", { class: "muted", text: "No completed sales yet." }));
+          rows.appendChild(sum.length ? table(["Product", "Currency", "Sales", "Gross", "Buyers", "Last sale"], sum.map(function (x) { return [x.product === "keep_clone" ? "Keep this bot" : x.product, x.currency, x.n, money(x.total) + " " + x.currency, x.buyers, fmt(x.last)]; })) : h("p", { class: "muted", text: "No completed sales yet." }));
           rows.appendChild(h("h3", { text: "Completed transactions" }));
           rows.appendChild(j.rows.length ? table(["Date", "Product", "Buyer ID", "Amount", "Gateway", "Server", "Reference"], j.rows.map(function (r) {
-            return [fmt(r.created_date), r.payment_type || "unknown", r.user_id, money(r.amount) + " " + (r.provider === "gumroad" ? "USD" : "GHS"), r.provider || "Paystack", r.chat_id || "—", r.paystack_reference || "—"];
+            return [fmt(r.created_date), r.payment_type === "keep_clone" ? "Keep this bot" : (r.payment_type || "unknown"), r.user_id, money(r.amount) + " " + (r.provider === "gumroad" ? "USD" : "GHS"), r.provider || "Paystack", r.chat_id || "—", r.paystack_reference || "—"];
           })) : h("p", { class: "muted", text: "No completed payments match these filters." }));
           current = j.page || 0; totalPages = Math.max(1, Math.ceil((j.total || 0) / (j.page_size || 10)));
           pager.appendChild(h("span", { class: "muted", text: "Page " + (current + 1) + " of " + totalPages + " · " + j.total + " matching payments" }));
