@@ -7,8 +7,8 @@ A clone leaves a server only when ALL of these hold at the moment it acts (re-ch
   * that takeover was verified (clone_takeover_servers.verified) and has not already departed;
   * the dashboard still has replacement mode on for the same proposed clone and operations are not paused;
   * the replacement clone is online, installed in that server and its database is reachable;
-  * the owner either marked the server ready for departure (an explicit dashboard action), or the SEPARATE auto-departure approval is on.
-Any failed check leaves the bot where it is. A failed or partial transfer is never verified, so it can never reach this point.
+  * the transfer is 100% complete: status is completed, planned equals moved, and skipped/failed are both zero.
+No per-server departure approval is needed. Any failed, partial, skipped or unverified transfer leaves the old bot in that server.
 """
 from __future__ import annotations
 
@@ -26,6 +26,15 @@ logger = logging.getLogger(__name__)
 INTERVAL_SECONDS = 60
 
 
+def fully_transferred(row: dict) -> bool:
+    """Only a complete, verified transfer qualifies; 98% is not enough."""
+    if not row.get("verified") or row.get("status") != "completed":
+        return False
+    planned = int(row.get("planned") or 0)
+    moved = int(row.get("moved") or 0)
+    return planned == moved and int(row.get("skipped") or 0) == 0 and int(row.get("failed") or 0) == 0
+
+
 def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, db_ok: bool,
            approvals: Dict[str, dict], selected: Optional[int], paused: bool) -> Tuple[bool, str]:
     """Pure. (leave now?, reason when not)."""
@@ -35,6 +44,8 @@ def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, d
         return False, "Not this clone's takeover."
     if row.get("departed_at"):
         return False, "Already departed."
+    if not fully_transferred(row):
+        return False, "Transfer is not 100% complete and verified; the old bot must stay."
     if row.get("to_clone") != selected:
         return False, "The proposed replacement changed."
     if not installed:
@@ -43,7 +54,7 @@ def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, d
         return False, "Database is not reachable."
     gate = sv.departure_gate(verification={"verified": bool(row.get("verified"))}, replacement_state=replacement_state,
                              approvals=approvals, selected=selected, paused=paused, old=my_clone_id,
-                             auto=not row.get("departure_ready"))
+                             auto=True)
     return gate["allowed"], gate["why"]
 
 
@@ -95,7 +106,9 @@ async def run_once(bot) -> Dict[str, int]:
     async with pool.acquire() as conn:
         await sv._ensure(conn)
         rows = [dict(r) for r in await conn.fetch(
-            "SELECT * FROM clone_takeover_servers WHERE from_clone = $1 AND to_clone = $2 AND verified AND departed_at IS NULL",
+            "SELECT * FROM clone_takeover_servers WHERE from_clone = $1 AND to_clone = $2 AND status = 'completed' AND verified "
+            "AND COALESCE(planned, 0) = COALESCE(moved, 0) AND COALESCE(skipped, 0) = 0 AND COALESCE(failed, 0) = 0 "
+            "AND departed_at IS NULL",
             my, st["selected"])]
         ctxs = []
         for r in rows:
@@ -115,58 +128,21 @@ async def run_once(bot) -> Dict[str, int]:
 
 
 async def leave_overdue(bot) -> int:
-    """Leave servers told 48+ hours ago that still have not added the new bot. Paid and held servers stay."""
-    from modules import clone_redirect as cr
-    my = getattr(bot, "clone_id", None)
-    if mb.is_main(my):
-        return 0
-    st = await tk.get_approval_state()
-    sel = st["selected"]
-    if sel is None or my == sel or not tk.in_scope(my, st.get("source")):
-        return 0
-    if not all(tk.usable(k, st["approvals"], sel, st["paused"]) for k in ("replacement_mode", "auto_departure")):
-        return 0
-    async with (await sv._pool()).acquire() as conn:
-        await sv._ensure(conn)
-        await cr._table(conn)
-        await cr._notice_table(conn)
-        due = await conn.fetch(
-            "SELECT guild_id FROM clone_leave_notices n WHERE clone_id = $1 AND timed AND sent_at < NOW() - make_interval(hours => $2) "
-            "AND NOT EXISTS (SELECT 1 FROM clone_moved_guilds m WHERE m.clone_id = $1 AND m.guild_id = n.guild_id AND m.paid) "
-            "AND NOT EXISTS (SELECT 1 FROM clone_takeover_holds h WHERE h.from_clone = $1 AND h.guild_id = n.guild_id)",
-            my, cr.LEAVE_AFTER_HOURS)
-        gone = []
-        for r in due:
-            ctx = await sv._replacement_context(conn, r["guild_id"], sel)
-            if ctx["state"] == ct.LIVE and ctx["db_ok"] and not ctx["installed"]:
-                gone.append(r["guild_id"])
-    left = 0
-    for guild_id in gone:
-        guild = bot.get_guild(guild_id)
-        if guild is None:
-            continue
-        try:
-            await guild.leave()
-            left += 1
-            await _record("left_after_48h", guild_id, {"from_clone": my, "to_clone": sel})
-        except Exception:
-            logger.exception("[clone-departure] leaving guild %s failed", guild_id)
-    return left
-
+    """Legacy compatibility stub: never leave a server without a fully verified migration."""
+    return 0
 
 async def _loop(bot) -> None:
     await bot.wait_until_ready()
     while True:
         try:
             await run_once(bot)
-            await leave_overdue(bot)
         except Exception:
             logger.exception("[clone-departure] pass failed")
         await asyncio.sleep(INTERVAL_SECONDS)
 
 
 def install(bot) -> None:
-    """Clones only. Idle unless a verified takeover exists AND the dashboard approvals allow leaving."""
+    """Clones only. A clone leaves a server automatically after a 100% verified transfer."""
     if mb.is_main(getattr(bot, "clone_id", None)) or getattr(bot, "_clone_departure_installed", False):
         return
     bot._clone_departure_installed = True
