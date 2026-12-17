@@ -196,7 +196,11 @@ async def expiries(q) -> dict:
     days = q("days") or "7"
     if not days.isdigit():
         return {"_error": (422, "Bad window.")}
-    return {"rows": await am.upcoming_expiries(int(days))}
+    window = int(days)
+    if window not in am.EXPIRY_WINDOWS:
+        return {"_error": (422, "Choose 7, 14 or 30 days.")}
+    return {"rows": await am.upcoming_expiries(window),
+            "overview": await am.subscription_overview(window), "days": window}
 
 
 # ───────────────────────── Phase 2: safe controls ─────────────────────────
