@@ -930,7 +930,7 @@ async def start_dual_mode_payment(interaction: discord.Interaction, *, payment_t
         gateway.initialize_payment,
         email, amount_minor_units, user.id,
         f"{payment_type}_{user.id}_{guild_id or 0}",
-        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord"},
+        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord", "clone_id": clone_id},
         api_key=api_key, currency=charge_currency,
     )
     if not payment_result or payment_result.get("status") != "success":
