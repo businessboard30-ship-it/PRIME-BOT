@@ -451,9 +451,24 @@
       if (view === "reverse") return drawReverse();
       if (view === "coupons") return drawCoupons();
       if (view === "paid") return drawPaid();
-      if (view === "expiries") return loadInto(out, "owner_expiries", { days: 7 }, function (j) {
-        out.appendChild(j.rows.length ? table(["Server", "Bot", "Expires", "Auto-renews"], j.rows.map(function (r) { return [r.guild_id, r.clone_id ? "clone " + r.clone_id : "main", fmt(r.expires_at), r.auto_renews ? "yes" : "no"]; })) : h("p", { class: "muted", text: "Nothing expires in the next 7 days." }));
-      });
+      if (view === "expiries") {
+        var days = 7;
+        function drawExpiries() {
+          out.textContent = "";
+          loadInto(out, "owner_expiries", { days: days }, function (j) {
+            var s = j.overview || {};
+            out.appendChild(h("div", { class: "owner-bar" },
+              [7, 14, 30].map(function (n) { return h("button", { class: "btn sm " + (days === n ? "primary" : "ghost"), text: n + " days", onclick: function () { days = n; drawExpiries(); } }); })));
+            out.appendChild(h("div", { class: "stats" },
+              h("div", { class: "card stat" }, h("b", { text: String(s.active || 0) }), h("span", { text: "Active subscriptions" })),
+              h("div", { class: "card stat" }, h("b", { text: String(s.expiring || 0) }), h("span", { text: "Expiring in " + days + " days" })),
+              h("div", { class: "card stat" }, h("b", { text: String(s.expired || 0) }), h("span", { text: "Expired subscriptions" })),
+              h("div", { class: "card stat" }, h("b", { text: String(s.auto_renews || 0) }), h("span", { text: "Active auto-renewals" }))));
+            out.appendChild(j.rows.length ? table(["Server", "Bot", "Expires", "Auto-renews"], j.rows.map(function (r) { return [r.guild_id, r.clone_id ? "clone " + r.clone_id : "main", fmt(r.expires_at), r.auto_renews ? "yes" : "no"]; })) : h("p", { class: "muted", text: "Nothing expires in the next " + days + " days." }));
+          });
+        }
+        return drawExpiries();
+      }
       loadInto(out, "owner_payments", { view: view }, function (j) {
         if (view === "pending") {
           out.appendChild(h("p", { class: "muted", text: j.total + " pending (showing " + j.rows.length + "). Approve and reject stay in Discord for now." }));
