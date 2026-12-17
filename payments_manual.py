@@ -846,7 +846,7 @@ async def create_checkout_for_intent(intent: dict, country: Optional[str]) -> Op
         gateway.initialize_payment,
         f"user_{user_id}@animebot.com", amount_minor_units, user_id,
         f"{payment_type}_{user_id}_{guild_id or 0}",
-        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord"},
+        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord", "clone_id": clone_id},
         api_key=api_key, currency=charge_currency,
     )
     if not result or result.get("status") != "success":
@@ -930,7 +930,7 @@ async def start_dual_mode_payment(interaction: discord.Interaction, *, payment_t
         gateway.initialize_payment,
         email, amount_minor_units, user.id,
         f"{payment_type}_{user.id}_{guild_id or 0}",
-        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord"},
+        payment_type=payment_type, extra_metadata={"guild_id": guild_id, "provider": "discord", "clone_id": clone_id},
         api_key=api_key, currency=charge_currency,
     )
     if not payment_result or payment_result.get("status") != "success":
@@ -945,7 +945,7 @@ async def start_dual_mode_payment(interaction: discord.Interaction, *, payment_t
     payment_link = payment_result["authorization_url"]
     await db.log_payment(
         user.id, price_usd, reference, status="pending",
-        payment_type=payment_type, chat_id=guild_id, provider=provider,
+        payment_type=payment_type, chat_id=guild_id, provider=provider, clone_id=clone_id,
     )
 
     charged_amount_display = (
