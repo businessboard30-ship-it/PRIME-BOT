@@ -340,6 +340,13 @@ async def prep_clone_server_transfer(sess, body) -> dict:
     return {"target": f"clone_server:{gid}:{old}", "fn": fn, "fresh": True, "confirm": "TRANSFER"}
 
 
+async def prep_clone_resume_all(sess, body) -> dict:
+    async def fn():
+        from modules import clone_server_takeover as st
+        return await st.resume_all(_actor(sess))
+    return {"target": "clone_resume:all_held", "fn": fn}
+
+
 async def prep_clone_server_hold(sess, body) -> dict:
     gid, old = _server_args(body)
     if gid is None or old is None:
@@ -510,6 +517,7 @@ WRITES = {
     "owner_main_bot_authorize": ("servers", 3, prep_main_bot_authorize),
     "owner_main_bot_revoke": ("servers", 10, prep_main_bot_revoke),
     "owner_clone_server_hold": ("servers", 30, prep_clone_server_hold),
+    "owner_clone_resume_all": ("servers", 5, prep_clone_resume_all),
     "owner_clone_server_rollback": ("servers", 5, prep_clone_server_rollback),
     "owner_clone_server_plan": ("servers", 30, prep_clone_server_plan),
     "owner_clone_server_transfer": ("servers", 10, prep_clone_server_transfer),
