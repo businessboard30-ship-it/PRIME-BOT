@@ -18,7 +18,6 @@ from typing import Any, Dict, Optional, Tuple
 
 from modules import clone_server_takeover as sv
 from modules import clone_takeover as tk
-from modules import clone_transfer as ct
 from modules import main_bot_guard as mb
 
 logger = logging.getLogger(__name__)
