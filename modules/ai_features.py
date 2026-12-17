@@ -6,6 +6,7 @@ Gated behind premium tier system (superbot_adapter.get_user_tier)
 """
 
 import aiohttp
+import time
 import asyncio
 import logging
 import re
@@ -126,6 +127,7 @@ BOT_NAME = "Maxwell"  # what the AI says when asked its name
 
 AI_VISION_MODEL = os.getenv("AI_VISION_MODEL", "").strip() or "qwen/qwen3.8-27b"  # reads attached images (Groq retired llama-4-scout on 2026-07-17 and qwen3.6-27b since; set AI_VISION_MODEL to override)
 AI_CHAT_MODEL = os.getenv("AI_CHAT_MODEL", "").strip() or "openai/gpt-oss-20b"  # Fast default for Discord text chat; override per deployment if needed.
+AI_CHAT_TIMEOUT = int(os.getenv("AI_CHAT_TIMEOUT", "").strip() or 12)  # seconds per key for a text reply
 # Shared rules appended to every prompt. Length is enforced three ways —
 # this prompt, a low max_completion_tokens, and trim_reply() — because a
 # prompt-only length limit isn't reliable.
@@ -805,12 +807,59 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
             ai_chat.last_error = "GROQ_API_KEY is not set in the environment."
             return "⚠️ AI service not configured. Admin needs to set GROQ_API_KEY."
 
-        # Get conversation history for this specific session, both sides of
-        # each turn (not just past user prompts), oldest first.
+        # Every lookup the prompt needs is independent, so they all run at once: the wait before the
+        # model call is the slowest one, not the sum of them.
+        started = time.monotonic()
         turn_limit = AI_HISTORY_TURNS.get(tier, AI_HISTORY_TURNS["basic"])
-        # Reply/DM chat passes its own context (the reply chain) as ready-made
-        # {"role", "content"} messages instead of a per-user session.
-        history = [] if history_override is not None else await get_ai_conversation_history(session_id, limit_turns=turn_limit)
+        from modules import ai_prefs, ai_voice, ai_web
+
+        async def _history():
+            # Reply/DM chat passes its own context (the reply chain) as ready-made
+            # {"role", "content"} messages instead of a per-user session.
+            if history_override is not None:
+                return []
+            return await get_ai_conversation_history(session_id, limit_turns=turn_limit)
+
+        async def _memory():
+            try:                              # long-term memory: UNTRUSTED notes, clearly fenced (modules/ai_memory.py)
+                from modules import ai_memory
+                return ai_memory.prompt_block(*await ai_memory.notes_for_prompt(user_id, guild_id))
+            except Exception:
+                logger.debug("ai memory block failed", exc_info=True)
+
+        async def _server_name():             # the server's own name for the AI (Bot profile wizard)
+            if not guild_id:
+                return None
+            from modules import ai_name
+            return await ai_name.get_name(guild_id)
+
+        async def _server_guide():            # the server's own rules, purpose and who to point members to
+            if not guild_id:
+                return None
+            try:
+                from modules import ai_server_guide
+                return ai_server_guide.prompt_block(await ai_server_guide.get_guide(guild_id))
+            except Exception:
+                logger.debug("ai server guide block failed", exc_info=True)
+
+        async def _site():                    # GuildAtlas site questions get the site's own public knowledge
+            try:
+                from modules import guildatlas as _ga
+                return await _ga.knowledge_cache.context_for(message)
+            except Exception:
+                logger.exception("guildatlas knowledge context failed")
+
+        async def _queue():                   # THEIR OWN live queue numbers (only for queue questions)
+            try:
+                from modules import guildatlas as _ga
+                return await _ga.queue_context_for(message, user_id)
+            except Exception:
+                logger.exception("guildatlas queue context failed")
+
+        (history, (character, _), _mem_block, server_ai_name, _guide_block, _site_ctx, _queue_ctx,
+         link_block) = await asyncio.gather(
+            _history(), ai_prefs.get_prefs(user_id), _memory(), _server_name(), _server_guide(),
+            _site(), _queue(), ai_web.build_link_context(message))
 
         # Build conversation with context
         system_content = SYSTEM_PROMPT_ANIME if is_anime_question else SYSTEM_PROMPT_GENERAL
@@ -834,46 +883,22 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
                 "here. If a question is too hard or you're unsure, just say so and suggest they ask "
                 "their question here (e.g. wait for a staff member), not that they go find support."
             )
-        from modules import ai_prefs, ai_voice
-        character, _ = await ai_prefs.get_prefs(user_id)
         system_content = f"{ai_prefs.style_prompt(character)}\n\n{system_content}"
-        try:                              # long-term memory: UNTRUSTED notes, clearly fenced (modules/ai_memory.py)
-            from modules import ai_memory
-            _u_notes, _s_notes = await ai_memory.notes_for_prompt(user_id, guild_id)
-            _mem_block = ai_memory.prompt_block(_u_notes, _s_notes)
-            if _mem_block:
-                system_content += "\n\n" + _mem_block
-        except Exception:
-            logger.debug("ai memory block failed", exc_info=True)
-        if guild_id:                      # the server's own name for the AI (Bot profile wizard); default stays Maxwell
+        if _mem_block:
+            system_content += "\n\n" + _mem_block
+        if server_ai_name:                # default stays Maxwell
             from modules import ai_name
-            server_ai_name = await ai_name.get_name(guild_id)
-            if server_ai_name:
-                system_content += ai_name.prompt_line(server_ai_name)
-            try:                          # the server's own rules, purpose and who to point members to (set by its admins)
-                from modules import ai_server_guide
-                _guide_block = ai_server_guide.prompt_block(await ai_server_guide.get_guide(guild_id))
-                if _guide_block:
-                    system_content += "\n\n" + _guide_block
-            except Exception:
-                logger.debug("ai server guide block failed", exc_info=True)
+            system_content += ai_name.prompt_line(server_ai_name)
+        if _guide_block:
+            system_content += "\n\n" + _guide_block
         if voice == "forced":
             system_content += ai_voice.VOICE_RULES_FORCED
         elif voice == "auto":
             system_content += ai_voice.VOICE_RULES_AUTO
-        try:                              # GuildAtlas site questions get the site's own public knowledge (never other questions)
-            from modules import guildatlas as _ga
-            _site_ctx = await _ga.knowledge_cache.context_for(message)
-            if _site_ctx:
-                system_content += "\n\n" + _site_ctx
-        except Exception:
-            logger.exception("guildatlas knowledge context failed")
-        try:                              # "what is my bot's queue number?": THEIR OWN live numbers from the site (only for queue questions)
-            _queue_ctx = await _ga.queue_context_for(message, user_id)
-            if _queue_ctx:
-                system_content += "\n\n" + _queue_ctx
-        except Exception:
-            logger.exception("guildatlas queue context failed")
+        if _site_ctx:
+            system_content += "\n\n" + _site_ctx
+        if _queue_ctx:
+            system_content += "\n\n" + _queue_ctx
         _listing_active = False
         try:                              # talk about listing/promoting a server or bot: the first suggestion is Disguild, with the real link
             from modules import guildatlas as _ga_list
@@ -915,8 +940,6 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
         # Read any links in the message. The page text rides along with this
         # turn only (it is not stored in history/usage) and switches off
         # command tool-calling so fetched content can't drive bot commands.
-        from modules import ai_web
-        link_block = await ai_web.build_link_context(message)
         if link_block or file_block or image_urls:
             tools = None          # page / file content never gets command tools
 
@@ -957,7 +980,13 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
 
         # Call Groq API — _groq_post tries GROQ_API_KEY_BACKUP if the
         # primary key comes back with an auth/rate-limit/server error.
-        status, data, error_text = await _groq_post(payload, timeout_seconds=30)
+        # A normal text reply takes a few seconds, so a stalled key is dropped quickly and the next one tried.
+        # Image and web-search turns are genuinely slower and keep the long limit.
+        wait = 30 if (image_urls or search_on) else AI_CHAT_TIMEOUT
+        prep_seconds = time.monotonic() - started
+        status, data, error_text = await _groq_post(payload, timeout_seconds=wait)
+        logger.info("[aichat] timing: lookups %.2fs, model %.2fs (HTTP %s)",
+                    prep_seconds, time.monotonic() - started - prep_seconds, status)
 
         # The model sent a malformed tool call (typically null for an optional field). That is the model's slip, not a reason to give
         # up on tools: retry ONCE with the same tools and a one-line reminder before degrading to plain chat below.
@@ -965,7 +994,7 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
             logger.warning("[aichat] tool call failed validation, retrying once with a format reminder: %s", (error_text or "")[:200])
             again = dict(payload)
             again["messages"] = list(payload.get("messages") or []) + [{"role": "system", "content": TOOL_FORMAT_REMINDER}]
-            status, data, error_text = await _groq_post(again, timeout_seconds=30)
+            status, data, error_text = await _groq_post(again, timeout_seconds=wait)
 
         # Tool-calling failures (400 tool_use_failed, 413 request too large
         # because the tool schema list is big, 429 TPM on both keys, ...)
@@ -989,7 +1018,7 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
             # token cap, so the retry keeps only the base prompt and the last few turns.
             plain["messages"] = [{"role": "system", "content": lean_system}] + messages[1:][-5:]
             tools = None
-            status, data, error_text = await _groq_post(plain, timeout_seconds=30)
+            status, data, error_text = await _groq_post(plain, timeout_seconds=wait)
 
         if status == 200:
             msg = data.get('choices', [{}])[0].get('message', {})
