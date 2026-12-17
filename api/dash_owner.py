@@ -157,6 +157,21 @@ async def user(q) -> dict:
 async def payments(q) -> dict:
     from modules import admin_money as am
     view = q("view") or "pending"
+    if view == "paid":
+        raw_page = q("page") or "0"
+        if not raw_page.isdigit():
+            return {"_error": (422, "Bad payment page.")}
+        page = min(int(raw_page), 100_000)
+        product = (q("product") or "").strip()[:80] or None
+        raw_user = (q("user_id") or "").strip()
+        user_id = am.parse_user_id(raw_user) if raw_user else None
+        if raw_user and user_id is None:
+            return {"_error": (422, "Enter a valid Discord user ID.")}
+        summary = await am.paid_summary()
+        if product and product not in {str(r.get("product") or "") for r in summary}:
+            return {"_error": (422, "Unknown payment product filter.")}
+        result = await am.list_paid(page * am.PAID_PAGE, am.PAID_PAGE, product, user_id)
+        return {"summary": summary, **result, "page": page, "page_size": am.PAID_PAGE}
     if view == "pending":
         return await am.list_pending(50)
     if view == "failures":
