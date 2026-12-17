@@ -113,7 +113,7 @@ def test_limits_are_per_source_and_exactly_50_for_developers():
     assert ai_usage.LIMITS == {"card_plan": 10, "dev": 50} and dash_dev.WEEKLY_BOT_CHATS == 50
 
 
-def test_ask_uses_bot_rules_with_the_length_override(monkeypatch):
+def test_ask_uses_fast_model_and_compact_website_prompt(monkeypatch):
     import asyncio
     from modules import ai_features
     seen = {}
@@ -124,7 +124,7 @@ def test_ask_uses_bot_rules_with_the_length_override(monkeypatch):
     monkeypatch.setattr(ai_features, "_groq_post", post)
     assert asyncio.run(dev_chat.ask(MSGS)) == "ok"
     sys_prompt = seen["messages"][0]["content"]
-    assert ai_features.BOT_RULES in sys_prompt and "Override" in sys_prompt and seen["messages"][1:] == MSGS
+    assert seen["model"] == dev_chat.MODEL == "openai/gpt-oss-20b"\n    assert ai_features.BOT_RULES not in sys_prompt and "developers" in sys_prompt\n    assert seen["max_completion_tokens"] == dev_chat.MAX_COMPLETION_TOKENS\n    assert seen["messages"][1:] == MSGS
 
 
 def test_no_message_text_reaches_the_database_layer():
