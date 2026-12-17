@@ -173,7 +173,7 @@ async def payments(q) -> dict:
         result = await am.list_paid(page * am.PAID_PAGE, am.PAID_PAGE, product, user_id)
         payload = {"summary": summary, "gateways": await am.paid_gateway_summary(),
                    **result, "page": page, "page_size": am.PAID_PAGE}
-        if (q("export") == "1":
+        if q("export") == "1":
             payload["export_rows"] = (await am.list_paid(0, am.PAID_EXPORT_LIMIT, product, user_id))["rows"]
             payload["export_limit"] = am.PAID_EXPORT_LIMIT
         return payload
