@@ -236,6 +236,23 @@ class handler(BaseHTTPRequestHandler):
                     await db.activate_media_connect_subscription(int(user_id), reference, days=30)
                     logger.info(f"[v0] Media Connect subscription activated for user {user_id}")
                     
+            elif payment_type == 'keep_clone':
+                # Keep Bot is a per-server purchase. Complete it from the server-to-server
+                # webhook too, so buyers do not have to leave Discord open and tap Verify
+                # before the completed sale appears in the owner dashboard.
+                row = await db.get_payment_row_by_reference(reference)
+                guild_id = int((row or {}).get('chat_id') or (metadata or {}).get('guild_id') or 0)
+                clone_id = int((row or {}).get('clone_id') or (metadata or {}).get('clone_id') or 0)
+                if (row and row.get('payment_type') == 'keep_clone' and guild_id and clone_id):
+                    from modules import clone_redirect
+                    await clone_redirect.mark_paid(guild_id, clone_id)
+                    await db.mark_payment_paid(reference)
+                    logger.info(f"[v0] keep_clone payment {reference} confirmed — guild_id={guild_id} clone_id={clone_id}")
+                else:
+                    logger.warning(f"[v0] keep_clone payment {reference} confirmed but its server/clone checkout record is incomplete")
+                    await record_failure("paystack", "no_matching_row", reference,
+                                         "keep_clone: paid but missing payment row, guild_id, or clone_id")
+
             elif payment_type == 'discord_clone_monetization':
                 # Discord equivalent of 'clone_monetization' above — backstop
                 # for discord_bot/cogs/clone_admin.py's /clonemonetize activate,
