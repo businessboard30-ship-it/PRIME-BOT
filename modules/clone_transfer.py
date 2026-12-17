@@ -136,6 +136,7 @@ async def _ensure(conn) -> None:
         "to_clone INTEGER NOT NULL, status TEXT NOT NULL, moved JSONB, skipped JSONB, failed JSONB, note TEXT, by_user BIGINT, "
         "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
     await conn.execute("CREATE INDEX IF NOT EXISTS idx_clone_transfer_log_guild ON clone_transfer_log (guild_id, id DESC)")
+    await conn.execute("CREATE INDEX IF NOT EXISTS idx_clone_transfer_log_pair_latest ON clone_transfer_log (guild_id, from_clone, to_clone, id DESC)")
     _ready = True
 
 
