@@ -6,6 +6,7 @@ Gated behind premium tier system (superbot_adapter.get_user_tier)
 """
 
 import aiohttp
+import asyncio
 import logging
 import re
 from typing import Optional, List, Dict
@@ -13,6 +14,24 @@ from datetime import datetime, timezone
 from database import get_pool
 
 logger = logging.getLogger(__name__)
+
+# Reuse one keep-alive HTTP connection pool per event loop. Creating a fresh
+# ClientSession for every AI message repeats DNS/TCP/TLS setup and adds latency,
+# especially for users chatting with independently hosted bot clones.
+_GROQ_HTTP_LOOP = None
+_GROQ_HTTP_SESSION = None
+
+
+def _groq_http_session() -> aiohttp.ClientSession:
+    global _GROQ_HTTP_LOOP, _GROQ_HTTP_SESSION
+    loop = asyncio.get_running_loop()
+    if _GROQ_HTTP_SESSION is None or _GROQ_HTTP_SESSION.closed or _GROQ_HTTP_LOOP is not loop:
+        _GROQ_HTTP_LOOP = loop
+        _GROQ_HTTP_SESSION = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(limit=100, limit_per_host=30, keepalive_timeout=30),
+            timeout=aiohttp.ClientTimeout(total=60, connect=5, sock_connect=5),
+        )
+    return _GROQ_HTTP_SESSION
 
 # AI_GATEWAY_API_KEY or provider keys from env
 import os
@@ -62,13 +81,13 @@ async def _groq_post(payload: dict, timeout_seconds: int = 30):
             "Content-Type": "application/json",
         }
         try:
-            async with aiohttp.ClientSession() as session:
-                async with session.post(
-                    "https://api.groq.com/openai/v1/chat/completions",
-                    json=payload,
-                    headers=headers,
-                    timeout=aiohttp.ClientTimeout(total=timeout_seconds),
-                ) as resp:
+            session = _groq_http_session()
+            async with session.post(
+                "https://api.groq.com/openai/v1/chat/completions",
+                json=payload,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=timeout_seconds, connect=5, sock_connect=5),
+            ) as resp:
                     if resp.status == 200:
                         _groq_keys.mark_ok(key)
                         return 200, await resp.json(), None
