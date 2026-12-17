@@ -157,6 +157,26 @@ async def user(q) -> dict:
 async def payments(q) -> dict:
     from modules import admin_money as am
     view = q("view") or "pending"
+    if view == "paid":
+        raw_page = q("page") or "0"
+        if not raw_page.isdigit():
+            return {"_error": (422, "Bad payment page.")}
+        page = min(int(raw_page), 100_000)
+        product = (q("product") or "").strip()[:80] or None
+        raw_user = (q("user_id") or "").strip()
+        user_id = am.parse_user_id(raw_user) if raw_user else None
+        if raw_user and user_id is None:
+            return {"_error": (422, "Enter a valid Discord user ID.")}
+        summary = await am.paid_summary()
+        if product and product not in {str(r.get("product") or "") for r in summary}:
+            return {"_error": (422, "Unknown payment product filter.")}
+        result = await am.list_paid(page * am.PAID_PAGE, am.PAID_PAGE, product, user_id)
+        payload = {"summary": summary, "gateways": await am.paid_gateway_summary(),
+                   **result, "page": page, "page_size": am.PAID_PAGE}
+        if q("export") == "1":
+            payload["export_rows"] = (await am.list_paid(0, am.PAID_EXPORT_LIMIT, product, user_id))["rows"]
+            payload["export_limit"] = am.PAID_EXPORT_LIMIT
+        return payload
     if view == "pending":
         return await am.list_pending(50)
     if view == "failures":
@@ -176,7 +196,11 @@ async def expiries(q) -> dict:
     days = q("days") or "7"
     if not days.isdigit():
         return {"_error": (422, "Bad window.")}
-    return {"rows": await am.upcoming_expiries(int(days))}
+    window = int(days)
+    if window not in am.EXPIRY_WINDOWS:
+        return {"_error": (422, "Choose 7, 14 or 30 days.")}
+    return {"rows": await am.upcoming_expiries(window),
+            "overview": await am.subscription_overview(window), "days": window}
 
 
 # ───────────────────────── Phase 2: safe controls ─────────────────────────

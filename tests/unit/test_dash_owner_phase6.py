@@ -26,11 +26,16 @@ def data(own, monkeypatch):
     async def beats(): return []
     async def fails(limit=25): return [{"id": 1}, {"id": 2}]
     async def clearable(hours=6): return 3
+    async def expiries(days, limit=40): return [{"guild_id": BIG, "clone_id": None, "expires_at": NOW, "auto_renews": False}]
+    async def suboverview(days=7): return {"active": 12, "expired": 3, "expiring": 2, "auto_renews": 4}
     async def rcount(): return {"new": 7}
     async def series(days, now=None): return [{"start": NOW, "joined": 3, "left": 1}, {"start": NOW, "joined": 0, "left": 2}]
     monkeypatch.setattr(ai, "server_list", slist); monkeypatch.setattr(ai, "clone_heartbeats", beats)
     monkeypatch.setattr(am, "find_payment", find); monkeypatch.setattr(am, "list_failures", fails)
-    monkeypatch.setattr(am, "count_clearable_pending", clearable); monkeypatch.setattr(sf, "report_counts", rcount)
+    monkeypatch.setattr(am, "count_clearable_pending", clearable)
+    monkeypatch.setattr(am, "upcoming_expiries", expiries)
+    monkeypatch.setattr(am, "subscription_overview", suboverview)
+    monkeypatch.setattr(sf, "report_counts", rcount)
     monkeypatch.setattr(ins, "growth_series", series)
     own.slist = slist
     return own
@@ -128,3 +133,41 @@ def test_owner_js_never_uses_innerhtml_or_storage():
 def test_owner_js_polls_only_while_visible_and_clears_timers():
     t = JS.read_text()
     assert "document.hidden" in t and "function clearTimers" in t and t.count("clearTimers();") >= 1
+
+
+
+def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data, monkeypatch):
+    am = importlib.import_module("modules.admin_money")
+    calls = {}
+    async def summary():
+        return [{"product": "premium", "currency": "GHS", "n": 4, "total": 20, "buyers": 3, "last": NOW}]
+    async def paid(offset, limit, product, user_id):
+        calls.update(offset=offset, limit=limit, product=product, user_id=user_id)
+        return {"rows": [{"payment_id": 9, "paystack_reference": "PAY_123", "user_id": BIG,
+                          "amount": 5, "payment_type": "premium", "provider": "paystack",
+                          "chat_id": BIG, "created_date": NOW}], "total": 11}
+    async def gateways():
+        return [{"gateway": "gumroad", "currency": "USD", "orders": 2, "buyers": 2, "gross": 30, "average_order": 15}]
+    monkeypatch.setattr(am, "paid_summary", summary)
+    monkeypatch.setattr(am, "paid_gateway_summary", gateways)
+    monkeypatch.setattr(am, "list_paid", paid)
+    status, payload, _ = call("GET", {"action": "owner_payments", "view": "paid", "page": "1",
+                                      "product": "premium", "user_id": str(BIG)}, token="owner")
+    assert status == 200
+    assert payload["summary"][0]["product"] == "premium"
+    assert payload["total"] == 11 and payload["page"] == 1 and payload["page_size"] == am.PAID_PAGE
+    assert calls == {"offset": am.PAID_PAGE, "limit": am.PAID_PAGE, "product": "premium", "user_id": BIG}
+    assert call("GET", {"action": "owner_payments", "view": "paid", "user_id": "not-an-id"}, token="owner")[0] == 422
+    assert call("GET", {"action": "owner_payments", "view": "paid", "product": "unknown-product"}, token="owner")[0] == 422
+    assert call("GET", {"action": "owner_payments", "view": "paid"}, token="sid")[0] == 403
+    status, payload, _ = call("GET", {"action": "owner_payments", "view": "paid", "export": "1",
+                                      "product": "premium", "user_id": str(BIG)}, token="owner")
+    assert status == 200 and payload["gateways"][0]["currency"] == "USD"
+    assert payload["export_limit"] == am.PAID_EXPORT_LIMIT and len(payload["export_rows"]) == 1
+
+def test_subscription_centre_overview_and_window_validation(data):
+    status, payload, _ = call("GET", {"action": "owner_expiries", "days": "14"}, token="owner")
+    assert status == 200
+    assert payload["overview"] == {"active": 12, "expired": 3, "expiring": 2, "auto_renews": 4}
+    assert payload["days"] == 14 and payload["rows"][0]["guild_id"] == str(BIG)
+    assert call("GET", {"action": "owner_expiries", "days": "21"}, token="owner")[0] == 422
