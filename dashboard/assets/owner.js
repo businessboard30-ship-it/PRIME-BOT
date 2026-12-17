@@ -1128,7 +1128,13 @@
     var info = h("p", { class: "muted cm-info", role: "status" }), list = h("div"), pager = h("nav", { class: "cm-pager", "aria-label": "Server pages" });
     var selectedPairs = Object.create(null), bulkBar = h("div", { class: "cm-actions cm-bulk-actions" }), bulkStatus = h("span", { class: "muted", text: "Select servers to apply actions in bulk." });
     root.appendChild(cards);
-    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) {
+    root.appendChild(h("div", { class: "cm-filters" }, q, cloneSel, statusSel, h("button", { class: "btn sm", text: "Resume all", onclick: function (e) {
+      var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Resuming…";
+      api("owner_clone_resume_all", {}, {}).then(function (r) {
+        toast(r.message || "All eligible held transfers resumed.", r.failed ? "warn" : "ok");
+        load(true);
+      }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Resume all"; });
+    } }), h("button", { class: "btn sm", text: "Recover all eligible", onclick: function (e) {
       typedTakeover("RECOVER ALL", "Recover changed rows for every eligible server?").then(function (confirm) {
         if (confirm === null) return;
         var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Recovering…";
