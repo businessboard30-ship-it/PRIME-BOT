@@ -373,6 +373,20 @@ def coupon_state(c: dict, now: Optional[datetime] = None) -> str:
 
 # ── upcoming premium expiries ────────────────────────────────────────────
 
+async def subscription_overview(days: int = 7) -> dict:
+    """Read-only counts for the Premium subscription centre."""
+    days = days if days in EXPIRY_WINDOWS else EXPIRY_WINDOWS[0]
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT COUNT(*) FILTER (WHERE expires_at > NOW()) AS active, "
+            "COUNT(*) FILTER (WHERE expires_at <= NOW()) AS expired, "
+            "COUNT(*) FILTER (WHERE expires_at > NOW() AND expires_at <= NOW() + make_interval(days => $1)) AS expiring, "
+            "COUNT(*) FILTER (WHERE subscription_id IS NOT NULL AND expires_at > NOW()) AS auto_renews "
+            "FROM discord_guild_subscriptions", days)
+    return {k: int(row[k] or 0) for k in ("active", "expired", "expiring", "auto_renews")}
+
+
 async def upcoming_expiries(days: int, limit: int = 40) -> List[dict]:
     if days not in EXPIRY_WINDOWS:
         days = EXPIRY_WINDOWS[0]
