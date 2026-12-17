@@ -18,7 +18,6 @@ from typing import Any, Dict, Optional, Tuple
 
 from modules import clone_server_takeover as sv
 from modules import clone_takeover as tk
-from modules import clone_transfer as ct
 from modules import main_bot_guard as mb
 
 logger = logging.getLogger(__name__)
@@ -128,52 +127,11 @@ async def run_once(bot) -> Dict[str, int]:
     return out
 
 
-async def leave_overdue(bot) -> int:
-    """Leave servers told 48+ hours ago that still have not added the new bot. Paid and held servers stay."""
-    from modules import clone_redirect as cr
-    my = getattr(bot, "clone_id", None)
-    if mb.is_main(my):
-        return 0
-    st = await tk.get_approval_state()
-    sel = st["selected"]
-    if sel is None or my == sel or not tk.in_scope(my, st.get("source")):
-        return 0
-    if not all(tk.usable(k, st["approvals"], sel, st["paused"]) for k in ("replacement_mode", "auto_departure")):
-        return 0
-    async with (await sv._pool()).acquire() as conn:
-        await sv._ensure(conn)
-        await cr._table(conn)
-        await cr._notice_table(conn)
-        due = await conn.fetch(
-            "SELECT guild_id FROM clone_leave_notices n WHERE clone_id = $1 AND timed AND sent_at < NOW() - make_interval(hours => $2) "
-            "AND NOT EXISTS (SELECT 1 FROM clone_moved_guilds m WHERE m.clone_id = $1 AND m.guild_id = n.guild_id AND m.paid) "
-            "AND NOT EXISTS (SELECT 1 FROM clone_takeover_holds h WHERE h.from_clone = $1 AND h.guild_id = n.guild_id)",
-            my, cr.LEAVE_AFTER_HOURS)
-        gone = []
-        for r in due:
-            ctx = await sv._replacement_context(conn, r["guild_id"], sel)
-            if ctx["state"] == ct.LIVE and ctx["db_ok"] and not ctx["installed"]:
-                gone.append(r["guild_id"])
-    left = 0
-    for guild_id in gone:
-        guild = bot.get_guild(guild_id)
-        if guild is None:
-            continue
-        try:
-            await guild.leave()
-            left += 1
-            await _record("left_after_48h", guild_id, {"from_clone": my, "to_clone": sel})
-        except Exception:
-            logger.exception("[clone-departure] leaving guild %s failed", guild_id)
-    return left
-
-
 async def _loop(bot) -> None:
     await bot.wait_until_ready()
     while True:
         try:
             await run_once(bot)
-            await leave_overdue(bot)
         except Exception:
             logger.exception("[clone-departure] pass failed")
         await asyncio.sleep(INTERVAL_SECONDS)

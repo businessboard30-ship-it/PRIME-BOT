@@ -104,3 +104,12 @@ def test_only_this_module_leaves():
     import glob
     hits = [f for f in glob.glob("modules/clone_*.py") if ".leave(" in open(f).read()]
     assert hits == ["modules/clone_departure.py"]
+
+
+def test_there_is_no_time_based_exit_without_a_verified_migration():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    departure = (root / "modules/clone_departure.py").read_text()
+    assert departure.count("guild.leave()") == 1            # only act(), which requires a verified transfer
+    assert "leave_overdue" not in departure
+    assert "will leave the server" not in (root / "modules/clone_redirect.py").read_text()

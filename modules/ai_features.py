@@ -327,7 +327,8 @@ def transfer_prompt(text: str) -> str:
         "messages or buttons the old bot posted (post those panels again from the new bot). The new bot asks for the terms again.\n"
         f"- Keeping the old bot: ${config.KEEP_CLONE_FEE_USD:g} once, for that one server. It stays, panels and buttons keep working "
         "and nothing needs setting up again. It does not bring back data that already moved.\n"
-        f"- If the notice gives 48 hours and the new bot is not added, the old bot leaves.\n"
+        f"- There is no leaving deadline, even if an earlier notice mentioned 48 hours: the old bot does not leave just because "
+        f"the new bot has not been added.\n"
         f"- Full FAQ: {config.TRANSFER_FAQ_URL}\n"
         "Never pressure anyone to pay; give both choices evenly."
     )
