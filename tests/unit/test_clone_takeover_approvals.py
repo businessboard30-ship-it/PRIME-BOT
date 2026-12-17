@@ -40,9 +40,9 @@ def test_approval_for_clone_11_does_not_cover_12_or_13():
 
 
 def test_pause_blocks_even_approved_switches_and_resume_keeps_them_as_they_were():
-    st = {"replacement_mode": A(12), "auto_departure": A(12)}
-    assert not tk.usable("auto_departure", st, 12, True)
-    assert tk.usable("auto_departure", st, 12, False)
+    st = {"replacement_mode": A(12), "server_transfer": A(12)}
+    assert not tk.usable("server_transfer", st, 12, True)
+    assert tk.usable("server_transfer", st, 12, False)
 
 
 def test_unknown_key_and_no_selection_are_refused():
@@ -52,7 +52,7 @@ def test_unknown_key_and_no_selection_are_refused():
 
 def test_main_bot_has_no_ordinary_switch():
     assert not any("main" in k for k in tk.APPROVALS)
-    assert len(tk.APPROVALS) == 7
+    assert len(tk.APPROVALS) == 6
 
 
 # ── dashboard actions ──
