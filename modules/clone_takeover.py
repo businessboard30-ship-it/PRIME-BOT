@@ -273,6 +273,16 @@ async def set_approval(key: str, enabled: bool, by_user: int) -> str:
             await conn.execute("UPDATE clone_takeover_approvals SET enabled = FALSE WHERE key = $1", key)
             if key == PRECONDITION:   # nothing may stay on without replacement mode
                 await conn.execute("UPDATE clone_takeover_approvals SET enabled = FALSE WHERE enabled")
+        # Automatic transfer and automatic departure are one owner-approved workflow.
+        # Enabling auto-transfer also grants departure permission for this exact replacement;
+        # disabling it revokes that permission. Departure still requires 100% verification.
+        if key == "auto_transfer_new":
+            await conn.execute(
+                "INSERT INTO clone_takeover_approvals (key, enabled, replacement_clone_id, approved_by, approved_at) "
+                "VALUES ('auto_departure', $1, $2, $3, NOW()) "
+                "ON CONFLICT (key) DO UPDATE SET enabled = EXCLUDED.enabled, "
+                "replacement_clone_id = EXCLUDED.replacement_clone_id, approved_by = EXCLUDED.approved_by, approved_at = NOW()",
+                bool(enabled), sel, by_user)
         await _log(conn, "approval_on" if enabled else "approval_off", by_user, {"key": key, "clone_id": sel})
     return ""
 
