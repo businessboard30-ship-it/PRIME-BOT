@@ -49,6 +49,7 @@ jobs:
         env:
           # Disposable service database, used only by the clone maintenance integration test.
           CLONE_TEST_DSN: postgresql://postgres:postgres@127.0.0.1:5432/postgres
+          TEST_PG_URL: postgresql://postgres:postgres@127.0.0.1:5432/postgres
         run: python -m pytest -q
 
   web:

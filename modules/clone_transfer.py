@@ -185,7 +185,6 @@ async def plan_guild(conn, tables: Iterable[str], guild_id: int, old: int) -> Di
     return out
 
 
-MAX_CANDIDATES = 200           # replacement rows examined when one old row collides
 MAX_CONFLICT_ROWS = 500        # conflict detail rows stored per run (counts are always complete)
 
 
@@ -201,38 +200,67 @@ def _as_dict(v) -> dict:
     return json.loads(v) if isinstance(v, str) else dict(v or {})
 
 
+class Unresolved(Exception):
+    """A collision that cannot be resolved without risking data."""
+
+    def __init__(self, constraint: str, reason: str):
+        super().__init__(reason)
+        self.constraint, self.reason = constraint, reason
+
+
+async def _blocker(conn, table: str, guild_id: int, new: int, err):
+    """The one replacement row named by a unique violation: (ctid, row)."""
+    name, detail = err.constraint_name or "", err.detail or ""
+    exprs = [r["e"] for r in await conn.fetch(
+        "SELECT pg_get_indexdef(i.indexrelid, k, true) AS e FROM pg_index i "
+        "JOIN pg_class c ON c.oid = i.indexrelid, generate_series(1, i.indnkeyatts) k "
+        "WHERE i.indrelid = to_regclass($1) AND c.relname = $2 ORDER BY k", f'"{table}"', name)]
+    values = re.search(r"\)=\((.*)\) already exists", detail, re.S)
+    if not exprs or not values:
+        raise Unresolved(name, f"Cannot identify the colliding replacement row. {detail}".strip())
+    text = " || ', ' || ".join(f"COALESCE(({e})::text, 'null')" for e in exprs)
+    rows = await conn.fetch(f'SELECT ctid, to_jsonb(x) AS full_row FROM "{table}" x '
+                            f'WHERE guild_id = $1 AND clone_id = $2 AND {text} = $3 LIMIT 2', guild_id, new, values.group(1))
+    if len(rows) != 1:
+        raise Unresolved(name, f"The colliding row is not a single replacement row of this server. {detail}")
+    return rows[0]["ctid"], _as_dict(rows[0]["full_row"])
+
+
 async def _resolve_conflict(conn, table: str, guild_id: int, old: int, new: int, old_ctid, old_row: dict, ignored: List[str],
-                            key: List[str], run_key: Optional[str]) -> Optional[dict]:
-    """The old row collides with something the replacement holds. Old wins: back up and remove the replacement's colliding row, then
-    move the old row in. Returns {resolution, key, old_row, new_row} or None when no single replacement row explains the collision."""
+                            key: List[str], run_key: Optional[str]) -> dict:
+    """Old wins: back up and remove every replacement row that blocks this old row (it may collide on several constraints),
+    then move the old row in. All or nothing for this row; raises Unresolved with the exact reason."""
     import asyncpg
-    cands = await conn.fetch(
-        f'SELECT ctid, to_jsonb(x) AS full_row FROM "{table}" x WHERE guild_id = $1 AND clone_id = $2 LIMIT $3',
-        guild_id, new, MAX_CANDIDATES)
-    cands = [(c["ctid"], _as_dict(c["full_row"])) for c in cands]
-    if key:                                                   # the row sharing the table's key is the likeliest culprit
-        cands.sort(key=lambda c: 0 if all(c[1].get(k) == old_row.get(k) for k in key) else 1)
-    for ctid, new_row in cands:
-        try:
-            async with conn.transaction():
+    removed, constraints = [], []
+    async with conn.transaction():
+        for _ in range(20):
+            try:
+                async with conn.transaction():
+                    await conn.execute(f'UPDATE "{table}" SET clone_id = $2 WHERE ctid = $1', old_ctid, new)
+                break
+            except asyncpg.UniqueViolationError as e:
+                ctid, new_row = await _blocker(conn, table, guild_id, new, e)
+                if await conn.fetchval("SELECT 1 FROM pg_constraint WHERE contype = 'f' AND confrelid = to_regclass($1) "
+                                       "AND confdeltype IN ('c', 'n', 'd') LIMIT 1", f'"{table}"'):
+                    raise Unresolved(e.constraint_name, "Replacing this row would cascade into records that reference it.")
                 if run_key:
-                    await conn.execute("INSERT INTO clone_transfer_replaced (run_key, guild_id, table_name, row_data) VALUES ($1,$2,$3,$4::jsonb)",
-                                       run_key, guild_id, table, json.dumps(new_row, default=str))
+                    await conn.execute("INSERT INTO clone_transfer_replaced (run_key, guild_id, table_name, row_data) "
+                                       "VALUES ($1,$2,$3,$4::jsonb)", run_key, guild_id, table, json.dumps(new_row, default=str))
                 await conn.execute(f'DELETE FROM "{table}" WHERE ctid = $1', ctid)
-                await conn.execute(f'UPDATE "{table}" SET clone_id = $2 WHERE ctid = $1', old_ctid, new)
-        except (asyncpg.UniqueViolationError, asyncpg.ExclusionViolationError, asyncpg.ForeignKeyViolationError):
-            continue                                          # this candidate was not the colliding row: nothing changed, try the next
-        same = all(new_row.get(c) == old_row.get(c) for c in set(old_row) | set(new_row) if c not in ignored)
-        return {"resolution": "merged" if same else "replaced", "key": {k: old_row.get(k) for k in key},
-                "old_row": old_row, "new_row": new_row}
-    return None
+                removed.append(new_row)
+                constraints.append(e.constraint_name)
+        else:
+            raise Unresolved(constraints[-1], "Too many colliding replacement rows.")
+    same = all(n.get(c) == old_row.get(c) for n in removed for c in set(old_row) | set(n) if c not in ignored)
+    return {"resolution": "merged" if same else "replaced", "key": {k: old_row.get(k) for k in key},
+            "old_row": old_row, "new_rows": removed, "constraints": constraints}
 
 
 async def _move_table(conn, table: str, guild_id: int, old: int, new: int, run_key: Optional[str] = None) -> dict:
     """Moves the old clone's rows of one table. Old wins every collision. Returns
     {moved, merged, replaced, skipped, conflicts}: merged/replaced are subsets of moved; skipped rows stay with the old clone."""
     import asyncpg
-    out = {"moved": 0, "merged": 0, "replaced": 0, "skipped": 0, "conflicts": []}
+    out = {"moved": 0, "merged": 0, "replaced": 0, "skipped": 0, "removed": 0, "conflicts": [], "problems": []}
     try:
         async with conn.transaction():                       # savepoint inside the server's transaction
             res = await conn.execute(f'UPDATE "{table}" SET clone_id = $3 WHERE guild_id = $1 AND clone_id = $2', guild_id, old, new)
@@ -252,12 +280,17 @@ async def _move_table(conn, table: str, guild_id: int, old: int, new: int, run_k
             continue
         except asyncpg.UniqueViolationError:
             pass
-        hit = await _resolve_conflict(conn, table, guild_id, old, new, r["ctid"], _as_dict(r["full_row"]), ignored, key, run_key)
-        if hit is None:
+        row = _as_dict(r["full_row"])
+        try:
+            hit = await _resolve_conflict(conn, table, guild_id, old, new, r["ctid"], row, ignored, key, run_key)
+        except (Unresolved, asyncpg.IntegrityConstraintViolationError) as e:
             out["skipped"] += 1
+            out["problems"].append({"table": table, "constraint": getattr(e, "constraint", None) or getattr(e, "constraint_name", None),
+                                    "key": {k: str(row.get(k)) for k in key}, "reason": str(e)})
             continue
         out["moved"] += 1
         out[hit["resolution"]] += 1
+        out["removed"] += len(hit["new_rows"])
         out["conflicts"].append(hit)
     return out
 
@@ -269,6 +302,7 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
     run_key = run_key or replace_run_key                     # replace_run_key: older name of the same argument
     await _ensure(conn)
     moved, skipped, failed, merged, replaced, conflicts = {}, {}, {}, {}, {}, []
+    removed, problems = {}, []
     stored = 0
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
@@ -289,17 +323,21 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
                             await conn.execute(
                                 "INSERT INTO clone_migration_conflicts (run_key, guild_id, table_name, from_clone, to_clone, resolution, old_row, new_row) "
                                 "VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)", run_key, guild_id, t, old, new, c["resolution"],
-                                json.dumps(c["old_row"], default=str), json.dumps(c["new_row"], default=str))
+                                json.dumps(c["old_row"], default=str), json.dumps(c["new_rows"][0], default=str))
                             stored += 1
             except Exception as e:                           # one broken table must not stop the others
                 logger.exception("[clone-transfer] %s failed for guild %s", t, guild_id)
                 failed[t] = e.__class__.__name__
+                problems.append({"table": t, "constraint": getattr(e, "constraint_name", None), "key": None,
+                                 "reason": f"{e.__class__.__name__}: {e}"[:400]})
                 continue
-            for bucket, k in ((moved, "moved"), (skipped, "skipped"), (merged, "merged"), (replaced, "replaced")):
+            for bucket, k in ((moved, "moved"), (skipped, "skipped"), (merged, "merged"), (replaced, "replaced"), (removed, "removed")):
                 if r[k]:
                     bucket[t] = r[k]
+            problems += r["problems"]
             conflicts += [{"table": t, "resolution": c["resolution"], "key": c["key"]} for c in r["conflicts"]][:50]
-    return {"moved": moved, "skipped": skipped, "failed": failed, "merged": merged, "replaced": replaced, "conflicts": conflicts[:200]}
+    return {"moved": moved, "skipped": skipped, "failed": failed, "merged": merged, "replaced": replaced, "conflicts": conflicts[:200],
+            "removed": removed, "problems": problems[:100]}
 
 
 async def servers_to_move(conn, tables: List[str], old: int, new: int,

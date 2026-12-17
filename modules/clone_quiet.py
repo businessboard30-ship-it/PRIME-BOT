@@ -147,7 +147,7 @@ async def migrate_pair(guild_id: int, old: int, sel: int) -> Optional[str]:
     if result.get("busy"):
         return "busy"                                    # another process is running this exact migration
     plan = result.get("plan") or {}
-    if "verification" in result and not result["ok"]:
+    if "verification" in result and not result["ok"] and not result.get("aborted"):
         await sv.rollback(guild_id, old, 0)             # undo the part move, hold it, and let the old clone work again
     async with pool.acquire() as conn:
         if "verification" not in result:                 # nothing was moved
@@ -163,6 +163,8 @@ async def migrate_pair(guild_id: int, old: int, sel: int) -> Optional[str]:
             return None
         if result["ok"]:
             return "verified"
+        if result.get("aborted"):
+            await unquiet(conn, guild_id, old)           # nothing changed: the old clone carries on; held below
         await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1,$2,0) "
                            "ON CONFLICT DO NOTHING", guild_id, old)     # shown on the dashboard, not retried by itself
     return "held"

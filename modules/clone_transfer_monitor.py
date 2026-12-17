@@ -61,8 +61,8 @@ def server_view(guild_id: int, name: Optional[str], old: int, new: int, row: Opt
             "finished_at": row.get("updated_at") if row else None,
             "failed_tables": (log or {}).get("failed") or {}, "skipped_tables": (log or {}).get("skipped") or {},
             "retry_available": st in ("partial", "failed", "rolled_back") and approved and not held,
-            "rollback_available": bool(row and row.get("run_key") and not row.get("departed_at") and st in ("completed", "partial", "failed")),
-            "held": held,
+            "rollback_available": bool(row and row.get("run_key") and not row.get("departed_at") and st in ("completed", "partial", "failed") and not (st == "failed" and moved == 0)),
+            "held": held, "report": _json(row.get("report")) if row else None,
             "stage": "Done" if row else "Not started"}
 
 

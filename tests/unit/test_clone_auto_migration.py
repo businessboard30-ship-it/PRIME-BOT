@@ -130,15 +130,12 @@ def test_overwritten_replacement_rows_can_be_restored_after_a_rollback():
 
 
 @needs_pg
-def test_a_collision_that_cannot_be_resolved_safely_is_skipped_reported_and_changes_nothing():
+def test_an_old_row_colliding_on_two_constraints_replaces_both_and_backs_both_up():
     async def body(conn, pool):
         res = await ct.transfer_guild(conn, ["discord_twokeys"], 1, 1, 2, run_key="run-c")
-        # the old row collides with two different replacement rows: no single deletion can make room
-        assert res["skipped"] == {"discord_twokeys": 1} and res["moved"] == {}
-        assert await conn.fetchval("SELECT COUNT(*) FROM discord_twokeys WHERE clone_id = 2") == 2
-        assert await conn.fetchval("SELECT COUNT(*) FROM discord_twokeys WHERE clone_id = 1") == 1
-        v = sv.verify_transfer({"discord_twokeys": 1}, res, {"discord_twokeys": 1})
-        assert not v["verified"] and v["skipped"] == 1                      # never counted as a success
+        assert res["skipped"] == {} and res["moved"] == {"discord_twokeys": 1} and res["removed"] == {"discord_twokeys": 2}
+        assert await conn.fetchval("SELECT COUNT(*) FROM discord_twokeys WHERE clone_id = 2") == 1
+        assert await conn.fetchval("SELECT COUNT(*) FROM clone_transfer_replaced WHERE run_key = 'run-c'") == 2
     with_db(body, "INSERT INTO discord_twokeys VALUES (1,1,1,1), (1,2,1,9), (1,2,8,1);")
 
 
