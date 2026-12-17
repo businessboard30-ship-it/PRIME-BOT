@@ -35,6 +35,20 @@ def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, d
         return False, "Not this clone's takeover."
     if row.get("departed_at"):
         return False, "Already departed."
+    # Never trust the boolean alone: require the persisted completed totals to prove
+    # that every planned row moved, with no skips or failures.
+    try:
+        fully_verified = (
+            bool(row.get("verified"))
+            and row.get("status") == "completed"
+            and int(row.get("planned")) == int(row.get("moved"))
+            and int(row.get("skipped") or 0) == 0
+            and int(row.get("failed") or 0) == 0
+        )
+    except (TypeError, ValueError):
+        fully_verified = False
+    if not fully_verified:
+        return False, "Transfer is not 100% verified."
     if row.get("to_clone") != selected:
         return False, "The proposed replacement changed."
     if not installed:
