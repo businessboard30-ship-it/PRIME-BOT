@@ -401,10 +401,15 @@
         rows.textContent = ""; pager.textContent = "";
         loadInto(rows, "owner_payments", { view: "paid", page: page, product: product.value, user_id: buyer.value.trim() }, function (j) {
           var sum = j.summary || [];
-          rows.appendChild(h("div", { class: "stats" }, 
+          var gateways = j.gateways || [];
+          rows.appendChild(h("div", { class: "stats" },
             h("div", { class: "card stat" }, h("b", { text: String(sum.reduce(function (n, x) { return n + Number(x.n || 0); }, 0)) }), h("span", { text: "Completed purchases" })),
-            h("div", { class: "card stat" }, h("b", { text: String(sum.reduce(function (n, x) { return n + Number(x.buyers || 0); }, 0)) }), h("span", { text: "Product-buyer totals (not deduplicated)" })),
-            h("div", { class: "card stat" }, h("b", { text: String(sum.length) }), h("span", { text: "Product / currency groups" }))));
+            h("div", { class: "card stat" }, h("b", { text: String(gateways.reduce(function (n, x) { return n + Number(x.buyers || 0); }, 0)) }), h("span", { text: "Buyer counts by gateway (not deduplicated)" })),
+            h("div", { class: "card stat" }, h("b", { text: String(gateways.length) }), h("span", { text: "Gateway / currency groups" }))));
+          rows.appendChild(h("h3", { text: "Gateway performance" }));
+          rows.appendChild(gateways.length ? table(["Gateway", "Currency", "Orders", "Gross", "Buyers", "Average order"], gateways.map(function (g) {
+            return [g.gateway, g.currency, g.orders, money(g.gross) + " " + g.currency, g.buyers, money(g.average_order) + " " + g.currency];
+          })) : h("p", { class: "muted", text: "No gateway sales yet." }));
           if (!product.options.length || product.options.length === 1) sum.forEach(function (x) {
             if (!Array.from(product.options).some(function (o) { return o.value === x.product; })) product.appendChild(h("option", { value: x.product, text: x.product }));
           });
@@ -421,8 +426,23 @@
       }
       product.onchange = function () { page = 0; loadPaid(); };
       var search = h("button", { class: "btn sm", text: "Filter", onclick: function () { page = 0; loadPaid(); } });
-      out.appendChild(h("p", { class: "muted", text: "All completed purchases from every supported payment gateway. Revenue is kept separate by currency; product totals are all-time." }));
-      out.appendChild(h("div", { class: "owner-bar" }, product, buyer, search));
+      var exportBtn = h("button", { class: "btn sm ghost", text: "Export CSV", onclick: function () {
+        exportBtn.disabled = true;
+        api("owner_payments", { view: "paid", export: "1", product: product.value, user_id: buyer.value.trim() }).then(function (j) {
+          var cols = ["payment_id", "created_date", "payment_type", "user_id", "amount", "currency", "provider", "chat_id", "paystack_reference"];
+          function cell(v) { var s = String(v == null ? "" : v); return '"' + s.replace(/"/g, '""') + '"'; }
+          var lines = [cols.join(",")].concat((j.export_rows || []).map(function (r) {
+            return [r.payment_id, r.created_date, r.payment_type || "unknown", r.user_id, r.amount,
+              r.provider === "gumroad" ? "USD" : "GHS", r.provider, r.chat_id, r.paystack_reference].map(cell).join(",");
+          }));
+          var blob = new Blob([lines.join("\\r\\n")], { type: "text/csv;charset=utf-8" });
+          var url = URL.createObjectURL(blob), link = h("a", { href: url, download: "paid-transactions.csv" });
+          document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
+          if ((j.export_rows || []).length >= (j.export_limit || 5000)) toast("Export capped at " + j.export_limit + " rows. Apply filters for a smaller export.", "bad");
+        }).catch(fail).finally(function () { exportBtn.disabled = false; });
+      } });
+      out.appendChild(h("p", { class: "muted", text: "All completed purchases from every supported payment gateway. Revenue is kept separate by currency; exports include up to 5,000 matching transactions." }));
+      out.appendChild(h("div", { class: "owner-bar" }, product, buyer, search, exportBtn));
       out.appendChild(rows); out.appendChild(pager); loadPaid();
     }
     function draw() {
