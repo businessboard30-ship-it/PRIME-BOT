@@ -88,17 +88,17 @@ async def _groq_post(payload: dict, timeout_seconds: int = 30):
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=timeout_seconds, connect=5, sock_connect=5),
             ) as resp:
-                    if resp.status == 200:
-                        _groq_keys.mark_ok(key)
-                        return 200, await resp.json(), None
-                    error_text = await resp.text()
-                    last_status, last_error = resp.status, error_text
-                    if resp.status not in _GROQ_RETRYABLE_STATUSES:
-                        return resp.status, None, error_text
-                    _groq_keys.mark_failed(key, resp.status)
-                    logger.warning(
-                        f"[v0] Groq key failed with HTTP {resp.status}, trying next key if available"
-                    )
+                if resp.status == 200:
+                    _groq_keys.mark_ok(key)
+                    return 200, await resp.json(), None
+                error_text = await resp.text()
+                last_status, last_error = resp.status, error_text
+                if resp.status not in _GROQ_RETRYABLE_STATUSES:
+                    return resp.status, None, error_text
+                _groq_keys.mark_failed(key, resp.status)
+                logger.warning(
+                    f"[v0] Groq key failed with HTTP {resp.status}, trying next key if available"
+                )
         except Exception as e:
             last_status, last_error = None, f"{type(e).__name__}: {e}"
             _groq_keys.mark_failed(key, None)
