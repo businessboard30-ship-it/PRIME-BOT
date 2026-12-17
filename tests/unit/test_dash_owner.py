@@ -18,7 +18,7 @@ def own(env, monkeypatch):
     now = int(time.time())
     fake.sessions["owner"] = {"kind": "dash", "iat": now, "guilds": [],
                               "user": {"id": str(OWNER_ID), "username": "boss", "avatar_url": ""}}
-    fake.sessions["stale"] = dict(fake.sessions["owner"], iat=now - 3 * 3600)
+    fake.sessions["stale"] = dict(fake.sessions["owner"], iat=now - 73 * 3600)
     fake.sessions["noiat"] = {k: v for k, v in fake.sessions["owner"].items() if k != "iat"}
     fake.sessions["sid"]["iat"] = now          # normal guild admin (id 6)
     monkeypatch.setattr(config, "DASH_OWNER_IDS", {OWNER_ID})
@@ -87,6 +87,8 @@ def test_helper_gets_nothing_on_web_in_v1(own, monkeypatch):
 
 
 def test_owner_sessions_expire_early(own):
+    own.sessions["recent"] = dict(own.sessions["owner"], iat=int(time.time()) - 71 * 3600)
+    assert call("GET", {"action": "owner_audit"}, token="recent")[0] == 200
     assert call("GET", {"action": "owner_audit"}, token="stale")[0] == 401
     assert call("GET", {"action": "owner_audit"}, token="noiat")[0] == 401
 
