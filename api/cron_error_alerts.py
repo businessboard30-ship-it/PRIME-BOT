@@ -73,11 +73,11 @@ async def _post_all(session, url, headers, messages, ok_codes):
     return None
 
 
-async def deliver(source: str, text: str, label: str = "CRON ERROR") -> dict:
+async def deliver(source: str, text: str, label: str = "CRON ERROR", primary=None) -> dict:
     """Try every route. Returns {"ok": bool, "via": str|None, "attempts": {route: reason}}. Never raises."""
     attempts, messages = {}, _chunks(source, text, label)
     feeds = []   # (name, channel_id, webhook_url): the dedicated #cron-logs first, then the shared #bot-logs
-    for name, store in (("cron_feed", cron_feed_store), ("bot_log_feed", log_feed_store)):
+    for name, store in (((primary,) if primary else ()) + (("cron_feed", cron_feed_store), ("bot_log_feed", log_feed_store))):
         try:
             cid, url = await store.get_strict()
             if cid or url:
