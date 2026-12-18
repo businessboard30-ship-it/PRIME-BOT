@@ -297,7 +297,23 @@ async def notify_owners(bot, key: str, text: str, cooldown: int = ALERT_COOLDOWN
     now = time.monotonic()
     if now - _alert_sent.get(k, -1e12) < cooldown:
         return False
+    # The in-memory timer resets on every deploy, so the same alert came back each restart. Remember the last send in the database too.
+    from datetime import datetime, timezone
+    skey = f"imghost_alert:{k[0]}:{key}"
+    try:
+        from database import db
+        last = await db.get_global_setting(skey)
+        if last and (datetime.now(timezone.utc) - datetime.fromisoformat(last)).total_seconds() < cooldown:
+            _alert_sent[k] = now
+            return False
+    except Exception:
+        logger.warning("image host: could not read the saved alert time", exc_info=True)
     _alert_sent[k] = now
+    try:
+        from database import db
+        await db.set_global_setting(skey, datetime.now(timezone.utc).isoformat())
+    except Exception:
+        logger.warning("image host: could not save the alert time", exc_info=True)
     sent = False
     for uid in sorted(getattr(config, "DISCORD_OWNER_BROADCAST_IDS", None) or ()):
         try:
