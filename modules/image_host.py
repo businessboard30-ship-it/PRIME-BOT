@@ -562,6 +562,10 @@ async def background_jobs(bot, delay: float = 25.0) -> None:
         return
     _jobs_started = True
     await startup_check(bot, delay=delay)
+    try:
+        asyncio.create_task(__import__('modules.clone_table_move', fromlist=['run_once']).run_once(bot))   # main bot only; once per deploy
+    except Exception:
+        logger.warning("[image-host] could not schedule the table move", exc_info=True)
     while True:
         try:
             await auto_move(bot)
