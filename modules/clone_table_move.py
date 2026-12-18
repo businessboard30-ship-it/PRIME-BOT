@@ -132,9 +132,13 @@ async def run_move(g: int, old: int, new: int, wanted: Tuple[str, ...], settle: 
                 await _record(conn, g, old, new, wanted, "failed", 0, facts)
                 await tk._log(conn, "table_move_failed", 0, {"guild_id": g, "from": old, "to": new, **facts})
                 await cp.report(g, old, len(tables), len(tables))
-                await cq.unquiet(conn, g, old)
                 await lr.post(f"table move failed {g}", lr.format_report(
-                    "Table move NOT done (nothing changed)", g, old, new, {"tables": key, "reason": last or "unknown"}, res or {}))
+                    "Table move NOT done; these tables will be reset on the new bot and the rest of the server moved", g, old, new,
+                    {"tables": key, "reason": last or "unknown"}, res or {}))
+            if res is None or not v or not v["verified"]:
+                if await _finish_server(g, old, new):       # the takeover reset the stuck tables and moved everything else
+                    await _record(conn, g, old, new, wanted, "done", 0, {"tables": key, "reset": True, "reason": last})
+                    return {"status": "reset", "why": last}
                 return {"status": "failed", "why": last}
             await ct.log_run(conn, g, old, new, "moved", res, f"table move: {key}"[:300], 0)
             await _record(conn, g, old, new, wanted, "done", v["moved"], {"tables": key, "moved": res["moved"], "replaced": res["replaced"]})
@@ -156,7 +160,7 @@ async def run_move(g: int, old: int, new: int, wanted: Tuple[str, ...], settle: 
         return {"status": "failed", "why": str(e)}
 
 
-async def _finish_server(g: int, old: int, new: int) -> None:
+async def _finish_server(g: int, old: int, new: int) -> bool:
     """Hand the rest of the server to the normal verified takeover (old stays quiet until then so it cannot recreate default rows).
     Anything that is not a clean verified run releases the old clone so it carries on."""
     from modules import clone_quiet as cq, clone_server_takeover as sv
@@ -168,10 +172,12 @@ async def _finish_server(g: int, old: int, new: int) -> None:
         if not r.get("ok"):
             async with pool.acquire() as c:
                 await cq.unquiet(c, g, old)
+        return bool(r.get("ok"))
     except Exception:
         logger.exception("[table-move] full takeover after table move failed for guild %s", g)
         async with pool.acquire() as c:
             await cq.unquiet(c, g, old)
+        return False
 
 
 async def run_once(bot, delay: float = START_DELAY) -> None:
