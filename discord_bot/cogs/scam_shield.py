@@ -508,6 +508,10 @@ class ScamShieldCog(commands.Cog):
             # Shield notices and staff flags quote the scam they caught, so inspecting them made the bots delete
             # each other's alerts in a loop. Webhooks stay inspected (scammers use them).
             return False
+        if isinstance(getattr(message, "webhook_id", None), int) and isinstance(getattr(message, "application_id", None), int):
+            # A webhook owned by a bot application (the main bot posts its error logs to #bot-logs this way) is one of our own
+            # bots talking, never a scammer: scammers use plain user-made webhooks, which have no application id.
+            return False
         if getattr(message.channel, "id", None) in await _storage_channel_ids():
             return False                      # the bots' own picture/log storage channel: never a scam, never touched
         if ss.stale():
