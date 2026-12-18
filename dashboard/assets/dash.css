@@ -479,6 +479,8 @@ body.paying{overflow:hidden}
 .cm-server summary{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;cursor:pointer}
 .cm-server-name{flex:1;min-width:0}.cm-server-name strong,.cm-server-name small{display:block;overflow-wrap:anywhere}.cm-server-name small,.cm-bot small{color:var(--muted);font-size:12px}
 .cm-server-body{padding:0 16px 16px}
+.cm-server.cm-moving{background:#0b2a6f;border-color:#2f6bff;color:#fff;box-shadow:0 0 0 2px rgba(47,107,255,.35)}
+.cm-server.cm-moving .cm-server-name small,.cm-server.cm-moving .muted,.cm-server.cm-moving .cm-facts dt,.cm-server.cm-moving h4{color:#c9d8ff}
 .cm-bar{height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden;margin:10px 0}.cm-bar span{display:block;height:100%;background:var(--accent)}
 .cm-facts{display:flex;flex-wrap:wrap;gap:8px 28px;margin:12px 0}.cm-facts dt{font-size:12px;color:var(--muted)}.cm-facts dd{margin:2px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
 .cm-warn{color:var(--warn);font-size:13px;margin:6px 0 0}
