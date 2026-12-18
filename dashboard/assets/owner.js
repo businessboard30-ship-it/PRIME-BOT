@@ -1171,14 +1171,14 @@
       function draw() {
         body.textContent = "";
         body.appendChild(h("p", { class: "muted", text: "Collecting the problems recorded for every server…" }));
-        var all = [], page = 1;
-        function next() {
-          return api("owner_clone_transfer_monitor", { page: page, per_page: 100, fresh: "1" }).then(function (d) {
-            all = all.concat(d.servers || []);
-            if (page < (d.pages || 1)) { page++; return next(); }
-          });
-        }
-        next().then(function () {
+        var all = [];
+        function get(pg) { return api("owner_clone_transfer_monitor", { page: pg, per_page: 100, status: "attention" }); }
+        get(1).then(function (d) {
+          all = d.servers || [];
+          var rest = [];
+          for (var i = 2; i <= (d.pages || 1); i++) rest.push(get(i));
+          return Promise.all(rest).then(function (more) { more.forEach(function (m) { all = all.concat(m.servers || []); }); });
+        }).then(function () {
           var rows = []; lines = [];
           all.forEach(function (sv) {
             (sv.pairs || []).forEach(function (pr) {
