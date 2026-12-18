@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from typing import Any, Dict, Optional, Tuple
 
 from modules import clone_server_takeover as sv
@@ -24,6 +25,10 @@ from modules import main_bot_guard as mb
 logger = logging.getLogger(__name__)
 
 INTERVAL_SECONDS = 60
+
+# The 48-hour "leave servers that never added the new bot" rule is paused. Set CLONE_OVERDUE_LEAVE=1 to turn it back on.
+# Leaving after a fully verified transfer is a separate path (run_once) and is not affected.
+OVERDUE_LEAVE_ENABLED = os.environ.get("CLONE_OVERDUE_LEAVE", "").strip() == "1"
 
 
 def is_support_server(guild_id) -> bool:
@@ -141,6 +146,8 @@ async def run_once(bot) -> Dict[str, int]:
 
 async def leave_overdue(bot) -> int:
     """Leave servers told 48+ hours ago that still have not added the new bot. Paid and held servers stay."""
+    if not OVERDUE_LEAVE_ENABLED:
+        return 0
     from modules import clone_redirect as cr
     my = getattr(bot, "clone_id", None)
     if mb.is_main(my):
