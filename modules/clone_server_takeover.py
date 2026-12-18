@@ -342,8 +342,12 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
                 await backup_destination(conn, dict.fromkeys(involved, 0), guild_id, new, run_key)
                 async with conn.transaction():
                     await conn.execute("SET LOCAL lock_timeout = '5s'")
-                    if involved:                            # nobody can change these rows between the check and the move
-                        await conn.execute("LOCK TABLE " + ", ".join(f'"{t}"' for t in involved) + " IN SHARE ROW EXCLUSIVE MODE")
+                    # Lock only THIS server's rows (old and replacement) so nobody can change them between the check and the move.
+                    # A whole-table lock stalled every other server's writes on these tables and timed the bot out. Rows added
+                    # to this server after this point are caught by the verification below and the move is undone.
+                    for t in involved:
+                        await conn.execute(f'SELECT 1 FROM "{t}" WHERE guild_id = $1 AND clone_id = ANY($2::int[]) FOR UPDATE',
+                                           guild_id, [int(old), int(new)])
                     bad = await backup_mismatches(conn, involved, guild_id, old, new, run_key)
                     late = await ct.plan_guild(conn, [t for t in tables if t not in involved], guild_id, old)
                     bad += [{"table": t, "side": "old clone", "missing": n, "stale": 0} for t, n in late.items()]
@@ -526,14 +530,12 @@ async def cancel_pending(by_user: int) -> int:
     return n
 
 
-async def resume_all(by_user: int) -> dict:
-    """Release every currently held server transfer; each server is handled independently."""
-    pool = await _pool()
-    async with pool.acquire() as conn:
-        await _ensure(conn)
-        rows = await conn.fetch(
-            "SELECT guild_id, from_clone FROM clone_takeover_holds ORDER BY guild_id, from_clone"
-        )
+RESUME_BATCH = 3               # servers released per step, so the replacement bot is never hit by every transfer at once
+RESUME_GAP_SECONDS = 30
+_resume_task = None
+
+
+async def _release(rows, by_user: int):
     resumed = failed = 0
     for row in rows:
         guild_id, old = int(row["guild_id"]), int(row["from_clone"])
@@ -543,12 +545,53 @@ async def resume_all(by_user: int) -> dict:
         except Exception:
             logger.exception("[takeover] resume-all failed for guild %s clone %s", guild_id, old)
             failed += 1
+    return resumed, failed
+
+
+async def _drip(rest, by_user: int) -> None:
+    """Release the remaining holds a few at a time. Stops if the owner pauses clone operations; unreleased servers stay held."""
+    global _resume_task
+    done = failed = 0
+    try:
+        for i in range(0, len(rest), RESUME_BATCH):
+            await asyncio.sleep(RESUME_GAP_SECONDS)
+            if (await tk.get_approval_state()).get("paused"):
+                break
+            r, f = await _release(rest[i:i + RESUME_BATCH], by_user)
+            done += r
+            failed += f
+        from modules import clone_log_report as lr
+        await lr.post("resume all", f"Resume all finished releasing held servers: {done} more released, {failed} failed.")
+    except Exception:
+        logger.exception("[takeover] resume-all drip stopped")
+    finally:
+        _resume_task = None
+
+
+async def resume_all(by_user: int) -> dict:
+    """Release held server transfers in small batches: the first batch now, the rest every RESUME_GAP_SECONDS in the background."""
+    global _resume_task
+    if _resume_task is not None and not _resume_task.done():
+        return {"ok": True, "resumed": 0, "failed": 0, "message": "Resume all is already releasing held servers in small batches."}
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await _ensure(conn)
+        rows = await conn.fetch(
+            "SELECT guild_id, from_clone FROM clone_takeover_holds ORDER BY guild_id, from_clone"
+        )
+    if not rows:
+        return {"ok": True, "resumed": 0, "failed": 0, "message": "No held server transfers to resume."}
+    resumed, failed = await _release(rows[:RESUME_BATCH], by_user)
+    rest = rows[RESUME_BATCH:]
+    if rest:
+        _resume_task = asyncio.get_running_loop().create_task(_drip(rest, by_user))
     return {
         "ok": failed == 0,
         "resumed": resumed,
         "failed": failed,
-        "message": f"Resume all finished: {resumed} server transfer(s) resumed, {failed} failed."
-            if rows else "No held server transfers to resume."
+        "message": f"Resumed {resumed} server transfer(s) now" + (
+            f"; the other {len(rest)} follow, {RESUME_BATCH} every {RESUME_GAP_SECONDS} seconds. Press Pause everything to stop." if rest else ".")
+            + (f" {failed} failed." if failed else "")
     }
 
 
