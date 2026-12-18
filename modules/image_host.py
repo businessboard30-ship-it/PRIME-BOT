@@ -415,7 +415,10 @@ async def _saved_bytes(bot, row: dict):
     return None, "; ".join(r for r in reasons if r) or "no saved image to read"
 
 
-async def move_backgrounds(bot, *, limit: int = MOVE_PER_RUN, pause: float = MOVE_PAUSE_SECONDS) -> MoveResult:
+_OWN = object()
+
+
+async def move_backgrounds(bot, *, limit: int = MOVE_PER_RUN, pause: float = MOVE_PAUSE_SECONDS, clone=_OWN) -> MoveResult:
     """Make sure every server of THIS bot that has a saved custom background keeps it in the shared hosting channel.
     Servers already there are left alone; the others are re-posted there and pointed at the new message. A server whose
     image can no longer be read is reported (never silently dropped, and its old settings are not touched)."""
@@ -425,7 +428,8 @@ async def move_backgrounds(bot, *, limit: int = MOVE_PER_RUN, pause: float = MOV
     if target is None:
         out.error = "no hosting channel this bot can reach"
         return out
-    clone = getattr(bot, "clone_id", None)
+    if clone is _OWN:
+        clone = getattr(bot, "clone_id", None)           # normally a bot moves its own servers; the main bot may pass another clone id
     rows = await db.welcome_custom_bg_rows(clone)
     out.checked = len(rows)
     todo = []
@@ -518,6 +522,39 @@ async def auto_move(bot) -> MoveResult:
     return res
 
 
+async def rehost_other_clones(bot) -> Optional[dict]:
+    """MAIN BOT ONLY. Put every clone's saved custom backgrounds into the shared hosting channel, so a clone that can no longer
+    reach its old hosting message (for example it left the support server) and the replacement clone both find them there.
+    Only the pointer on each server's own row changes (same compare-and-set as the normal mover); the image is re-posted, nothing is deleted,
+    and no row is copied into another clone's tables. A few servers at a time with pauses. Posts a summary to the clone log channel."""
+    from modules import main_bot_guard as mb
+    if not mb.is_main(getattr(bot, "clone_id", None)):
+        return None
+    from database import db
+    total = {"clones": 0, "checked": 0, "already_ok": 0, "moved": 0, "waiting": 0, "failed": []}
+    for cid in await db.welcome_custom_bg_clone_ids():
+        res = await move_backgrounds(bot, clone=cid)
+        if res.error:
+            total["error"] = res.error
+            break
+        total["clones"] += 1
+        for k in ("checked", "already_ok", "moved", "waiting"):
+            total[k] += getattr(res, k)
+        total["failed"] += [(cid, gid, why) for gid, why in res.failed]
+    logger.info("[image-host] re-host of all clone backgrounds: %s", {k: v for k, v in total.items() if k != "failed"})
+    if total["moved"] or total["failed"] or total["waiting"] or total.get("error"):
+        from modules import clone_log_report as lr
+        lines = ["Clone backgrounds re-hosted into the shared hosting channel"]
+        if total.get("error"):
+            lines.append(f"Could not run: {total['error']}")
+        lines.append(f"clones: {total['clones']}  checked: {total['checked']}  already there: {total['already_ok']}  "
+                     f"moved now: {total['moved']}  failed: {len(total['failed'])}  waiting for next run: {total['waiting']}")
+        for cid, gid, why in total["failed"][:20]:
+            lines.append(f"- clone #{cid} server {gid}: {why}")
+        await lr.post("clone backgrounds", "\n".join(lines))
+    return total
+
+
 async def background_jobs(bot, delay: float = 25.0) -> None:
     """Started once per process by the welcome cog: the quiet startup check, then the background mover every 12 hours."""
     global _jobs_started
@@ -530,4 +567,8 @@ async def background_jobs(bot, delay: float = 25.0) -> None:
             await auto_move(bot)
         except Exception:
             logger.warning("[image-host] background move crashed", exc_info=True)
+        try:
+            await rehost_other_clones(bot)                 # does nothing unless this is the main bot
+        except Exception:
+            logger.warning("[image-host] re-hosting clone backgrounds crashed", exc_info=True)
         await asyncio.sleep(MOVE_EVERY_SECONDS)

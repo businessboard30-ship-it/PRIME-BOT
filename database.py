@@ -13196,6 +13196,17 @@ class Database:
                    ORDER BY guild_id LIMIT $2""", clone_id, int(limit))
         return [dict(r) for r in rows]
 
+    async def welcome_custom_bg_clone_ids(self) -> list:
+        """Clone numbers (not the main bot) whose servers have a saved custom background. Used by the main bot to re-host them."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                """SELECT DISTINCT clone_id FROM discord_welcome_config
+                   WHERE clone_id IS NOT NULL AND clone_id > 0 AND ultra_pack_unlocked = TRUE
+                     AND (custom_bg_message_id IS NOT NULL OR (custom_background_url IS NOT NULL AND custom_background_url <> ''))
+                   ORDER BY clone_id""")
+        return [int(r["clone_id"]) for r in rows]
+
     async def welcome_custom_bg_move(self, guild_id: int, clone_id: Optional[int], old_message_id, old_url,
                                      channel_id: int, message_id: int, url: Optional[str]) -> bool:
         """Point a server at its re-hosted background, ONLY if the row still holds what was read (an admin who uploaded a
