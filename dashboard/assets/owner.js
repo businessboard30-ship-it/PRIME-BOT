@@ -1145,7 +1145,8 @@
     ].forEach(function (item) {
       bulkBar.appendChild(h("button", { class: "btn sm ghost", text: item[1], onclick: function (e) {
         var btn = e.currentTarget; btn.disabled = true;
-        bulkRunAll(item[0], item[1]).finally(function () { btn.disabled = false; });
+        var run = item[0] === "resume" ? resumeAllHeld() : bulkRunAll(item[0], item[1]);
+        run.finally(function () { btn.disabled = false; });
       } }));
     });
     root.appendChild(bulkBar);
@@ -1161,6 +1162,14 @@
     function tone(m) { return m === "verified" ? "ok" : m === "failed" || m === "partial" ? "bad" : m === "no_data" ? "" : "warn"; }
     function facts(items) {
       return h("dl", { class: "cm-facts" }, items.map(function (m) { return h("div", null, h("dt", { text: m[0] }), h("dd", { text: m[1] })); }));
+    }
+    function resumeAllHeld() {
+      bulkStatus.textContent = "Resuming all held transfers…";
+      return api("owner_clone_resume_all", {}, {}).then(function (r) {
+        bulkStatus.textContent = r.message || "Resume all finished.";
+        toast(r.message || "All held transfers resumed.", r.failed ? "warn" : "ok");
+        load(true);
+      }).catch(fail);
     }
     function bulkRunAll(action, label) {
       var pages = [], page = 1;
@@ -1308,7 +1317,6 @@
       list.textContent = "";
       if (!data.servers.length) list.appendChild(h("p", { class: "cm-empty", text: data.summary.detected ? "No servers match these filters." : "No servers yet. They show up here once you choose the new bot and it or an old clone is in a server." }));
       data.servers.forEach(function (sv) { list.appendChild(row(sv, data)); });
-      updateBulkBar();
       pager.textContent = "";
       if (data.pages > 1) {
         var btn = function (label, to) { var b = h("button", { type: "button", class: "btn sm ghost", text: label, onclick: function () { tmState.page = to; load(); } }); b.disabled = to < 1 || to > data.pages || to === data.page; return b; };
