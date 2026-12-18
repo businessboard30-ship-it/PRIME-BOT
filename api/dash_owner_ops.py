@@ -414,12 +414,20 @@ async def clone_results(q) -> dict:
     return await cm.results(gid, old)
 
 
+_BG_TASKS: set = set()      # keeps running dry-run tasks from being garbage collected
+
+
 async def clone_dry_run(q) -> dict:
     from modules import clone_server_takeover as st
     gid, old = _snowflake(q("guild")), _int(q("old"))
     if gid is None or old is None:
         return {"_error": (422, "Give a server id and the old clone number.")}
-    return await st.dry_run(gid, old)
+    import asyncio
+    task = asyncio.get_running_loop().create_task(st.dry_run(gid, old))
+    _BG_TASKS.add(task)
+    task.add_done_callback(_BG_TASKS.discard)
+    return {"ok": True, "started": True,
+            "message": "Test started. The result will be posted in the support server's bot-logs channel in a moment."}
 
 
 async def clone_progress(q) -> dict:

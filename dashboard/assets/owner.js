@@ -1303,8 +1303,9 @@
       } }));
       if (s.departed) acts.appendChild(go("owner_clone_server_rejoin", "REJOIN", "Confirm rejoin", "Invite the old clone back in Discord first. No data is moved."));
       if (idle && (s.has_data || s.status === "rolled_back" || s.status === "failed" || s.status === "partial")) acts.appendChild(h("button", { class: "btn sm ghost", text: "Test transfer (no changes)", onclick: function (e) {
-        var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Testing…";
+        var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Starting…";
         api("owner_clone_dry_run", { guild: s.guild_id, old: String(s.from_clone) }).then(function (r) {
+          if (r.started) { toast(r.message, "ok"); return; }
           var old = acts.parentNode.querySelector(".cm-dryrun"); if (old) old.remove();
           var rows = (r.problems || []).map(function (x) { return [x.table || "", x.constraint || "", x.key ? JSON.stringify(x.key) : "", x.reason || ""]; });
           var text = rows.map(function (x) { return x.join(" | "); }).join("\n");
