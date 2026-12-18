@@ -409,6 +409,56 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             "why": "" if not aborted else "Not fully verified, so nothing was changed."}
 
 
+class _DryRunDone(Exception):
+    """Raised on purpose so the dry-run transaction is always rolled back."""
+
+
+async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
+    """Try the old -> replacement move for ONE server inside a transaction that is always rolled back.
+    Nothing is written, no backup is made, nothing is logged. Returns exactly what would move and why rows would be skipped."""
+    st = await tk.get_approval_state()
+    new = st["selected"]
+    if new is None:
+        return {"ok": False, "why": "Choose the replacement bot first."}
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        lock = (zlib.crc32(f"clone-migrate-{guild_id}".encode()) - 2**31, int(old))
+        if not await conn.fetchval("SELECT pg_try_advisory_lock($1::int, $2::int)", *lock):
+            return {"ok": False, "why": "A migration for this server is already running. Try again when it finishes."}
+        try:
+            await _ensure(conn)
+            await ct._ensure(conn)
+            tables, _ = await ct.discover_tables(conn)
+            out: Dict[str, Any] = {}
+            try:
+                async with conn.transaction():
+                    await conn.execute("SET LOCAL lock_timeout = '3s'")
+                    await conn.execute("SET LOCAL statement_timeout = '30s'")
+                    planned = await ct.plan_guild(conn, tables, guild_id, old)
+                    before = await ct.plan_guild(conn, tables, guild_id, new)
+                    result = await ct.transfer_guild(conn, tables, guild_id, old, new)
+                    remaining = await ct.plan_guild(conn, tables, guild_id, old)
+                    out = {"planned": planned, "replacement_had": before, "result": result, "remaining": remaining}
+                    raise _DryRunDone()
+            except _DryRunDone:
+                pass
+        except Exception as e:
+            logger.warning("[takeover] dry run failed for guild %s: %s", guild_id, e, exc_info=True)
+            return {"ok": False, "why": f"The test could not run: {e.__class__.__name__}: {e}"[:400]}
+        finally:
+            try:
+                await conn.execute("SELECT pg_advisory_unlock($1::int, $2::int)", *lock)
+            except Exception:
+                logger.exception("[takeover] could not release the dry-run lock for guild %s", guild_id)
+    res = out["result"]
+    v = verify_transfer(out["planned"], res, out["remaining"])
+    return {"ok": True, "dry_run": True, "guild_id": guild_id, "old": old, "new": new,
+            "would_verify": v["verified"], "planned": sum(out["planned"].values()), "moved": v["moved"], "skipped": v["skipped"],
+            "failed": v["failed"], "replaced": v["replaced"], "merged": v["merged"],
+            "skipped_tables": res["skipped"], "failed_tables": res["failed"], "problems": res["problems"],
+            "message": "Test only. Nothing was changed."}
+
+
 async def request_departure(guild_id: int, old: int, by_user: int, auto: bool = False) -> Dict[str, Any]:
     """Mark a verified server as ready for the old clone to leave. Does NOT make it leave."""
     st = await tk.get_approval_state()

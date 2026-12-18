@@ -1302,6 +1302,20 @@
         }).catch(fail);
       } }));
       if (s.departed) acts.appendChild(go("owner_clone_server_rejoin", "REJOIN", "Confirm rejoin", "Invite the old clone back in Discord first. No data is moved."));
+      if (idle && (s.has_data || s.status === "rolled_back" || s.status === "failed" || s.status === "partial")) acts.appendChild(h("button", { class: "btn sm ghost", text: "Test transfer (no changes)", onclick: function (e) {
+        var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Testing…";
+        api("owner_clone_dry_run", { guild: s.guild_id, old: String(s.from_clone) }).then(function (r) {
+          var old = acts.parentNode.querySelector(".cm-dryrun"); if (old) old.remove();
+          var rows = (r.problems || []).map(function (x) { return [x.table || "", x.constraint || "", x.key ? JSON.stringify(x.key) : "", x.reason || ""]; });
+          var text = rows.map(function (x) { return x.join(" | "); }).join("\n");
+          var box = h("div", { class: "cm-dryrun", style: "overflow-x:auto" },
+            h("h4", { text: "Test result (nothing was changed)" }),
+            h("p", { class: r.ok && r.would_verify ? "notice" : "cm-warn", text: !r.ok ? r.why : (r.would_verify ? "This transfer would succeed." : "This transfer would NOT verify.") + " Would move " + r.moved + " of " + r.planned + ", skip " + r.skipped + ", fail " + r.failed + "." }),
+            rows.length ? table(["Table", "Constraint", "Record", "Reason"], rows) : (r.ok ? h("p", { class: "muted", text: "No row-level problems found." }) : null),
+            rows.length ? h("button", { class: "btn sm ghost", text: "Copy test result", onclick: function () { if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast("Copied.", "ok"); }).catch(fail); } }) : null);
+          acts.parentNode.appendChild(box);
+        }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Test transfer (no changes)"; });
+      } }));
       if (s.recorded) acts.appendChild(h("button", { class: "btn sm ghost", text: "What moved", onclick: function () { showResults(acts.parentNode, s); } }));
       var pct = s.recorded && s.progress != null ? Math.max(0, Math.min(100, Number(s.progress))) : null;
       var bad = Object.keys(s.failed_tables || {}).concat(Object.keys(s.skipped_tables || {}));
