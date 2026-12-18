@@ -12,3 +12,11 @@ def test_support_server_is_never_left(monkeypatch):
     ok, why = cd.decide(row, 13, replacement_state="live", installed=True, db_ok=True,
                         approvals={}, selected=11, paused=False)
     assert not ok and "support server" in why
+
+
+import asyncio
+
+
+def test_overdue_leave_is_paused_by_default(monkeypatch):
+    monkeypatch.setattr(cd, "OVERDUE_LEAVE_ENABLED", False)
+    assert asyncio.run(cd.leave_overdue(object())) == 0
