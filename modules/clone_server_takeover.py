@@ -380,6 +380,8 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             why = f"Backup or move failed {BACKUP_ATTEMPTS} times, so nothing was moved. {history[-1]['reason']}"
             await tk._log(conn, "transfer_error", by_user, {"guild_id": guild_id, "from": old, "to": new, "why": why})
             await ct.log_run(conn, guild_id, old, new, "failed", None, why, by_user)
+            from modules import clone_log_report as lr
+            await lr.post(f"transfer failed {guild_id}", lr.format_report("Transfer could not run (nothing moved)", guild_id, old, new, {}, {"problems": [{"table": "backup", "reason": why}]}))
             return {"ok": False, "why": why, "plan": p, "attempts": history}
         v, result, report_tables, planned = out
         aborted = not v["verified"]
@@ -403,6 +405,12 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
                            "AND to_clone = $3", guild_id, old, new, json.dumps(report, default=str))
         await tk._ensure_approvals(conn)
         await tk._log(conn, "server_transfer", by_user, {"guild_id": guild_id, "from": old, "to": new, "automatic": automatic, **v})
+    if not v["verified"]:
+        from modules import clone_log_report as lr
+        await lr.post(f"transfer not verified {guild_id}", lr.format_report(
+            "Transfer NOT verified" + (" (rolled back automatically, nothing moved)" if aborted else ""), guild_id, old, new,
+            {"status": v["status"], "planned": v["planned"], "moved": v.get("attempted", v["moved"]), "skipped": v["skipped"],
+             "failed": v["failed"], "remaining": v.get("remaining")}, result))
     return {"ok": v["verified"], "verification": v, "panels": [] if aborted else post_migration_checklist(result["moved"]),
             "aborted": aborted, "report": report,
             "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p, "result": result,
@@ -452,6 +460,10 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
                 logger.exception("[takeover] could not release the dry-run lock for guild %s", guild_id)
     res = out["result"]
     v = verify_transfer(out["planned"], res, out["remaining"])
+    from modules import clone_log_report as lr
+    await lr.post(f"test transfer {guild_id}", lr.format_report(
+        "TEST transfer (nothing changed)", guild_id, old, new,
+        {"would_verify": v["verified"], "planned": sum(out["planned"].values()), "moved": v["moved"], "skipped": v["skipped"], "failed": v["failed"]}, res))
     return {"ok": True, "dry_run": True, "guild_id": guild_id, "old": old, "new": new,
             "would_verify": v["verified"], "planned": sum(out["planned"].values()), "moved": v["moved"], "skipped": v["skipped"],
             "failed": v["failed"], "replaced": v["replaced"], "merged": v["merged"],
@@ -618,6 +630,11 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
         await tk._ensure_approvals(conn)
         await tk._log(conn, "rolled_back", by_user, {"guild_id": guild_id, "from": old, "to": new, "restored": sum(restored.values()),
                                                       "not_restored": sum(not_restored.values())})
+    from modules import clone_log_report as lr
+    await lr.post(f"rollback {guild_id}", lr.format_report(
+        "Transfer rolled back", guild_id, old, new,
+        {"restored": sum(restored.values()), "not_restored": sum(not_restored.values()), "by": by_user},
+        {"skipped": not_restored}))
     return {"ok": not not_restored, "restored": restored, "not_restored": not_restored,
             "message": f"Restored {sum(restored.values())} row(s) to clone #{old}." + (
                 f" {sum(not_restored.values())} row(s) changed since the move or collided and were left on clone #{new}." if not_restored else "")}
