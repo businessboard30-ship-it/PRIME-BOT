@@ -28,6 +28,8 @@ def format_report(title: str, guild_id: int, old: int, new: Any, facts: Dict[str
         tables = result.get(name) or result.get(f"{name}_tables") or {}
         if tables:
             lines.append(f"{name.title()} tables: " + ", ".join(f"{t} ({n})" if isinstance(n, int) else f"{t} ({n})" for t, n in tables.items()))
+    if result.get("retries"):
+        lines.append("Lock timeouts survived by retrying: " + ", ".join(f"{t} ({n}x)" for t, n in result["retries"].items()))
     problems = format_problems(result.get("problems"))
     if problems:
         lines.append("Problems (table | constraint | record | reason):")
