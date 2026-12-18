@@ -457,7 +457,7 @@ body.paying{overflow:hidden}
 .cm{max-width:860px}
 .cm-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px}
 .cm-head h2{margin:0 0 8px;font-size:26px;letter-spacing:-.02em}.cm-head p{margin:0 0 4px}
-.cm-next{font-size:15px}.cm-head .btn{white-space:nowrap}
+.cm-next{font-size:15px}.cm-head .btn{white-space:nowrap}.cm-head-actions{display:flex;flex-wrap:wrap;gap:8px}
 .cm-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--border);margin-bottom:24px}
 .cm-tab{flex:none;min-height:44px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font:inherit;font-weight:600;cursor:pointer}
 .cm-tab[aria-pressed="true"]{color:var(--text);border-bottom-color:var(--accent)}

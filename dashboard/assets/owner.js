@@ -560,20 +560,8 @@
   // so the page sends it for you.
   function typed(word) { return word; }
 
-  /* A single, cancellable confirmation before takeover actions; the server independently validates it. */
-  function typedTakeover(phrase, body) {
-    return new Promise(function (resolve) {
-      var ok = h("button", { class: "btn sm danger", text: "Confirm" });
-      var no = h("button", { class: "btn sm ghost", text: "Cancel" });
-      var wrap = h("div", { role: "dialog", "aria-modal": "true", style: "position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6);padding:16px" },
-        h("div", { class: "card", style: "max-width:420px;width:100%" }, h("p", { text: body }), h("div", { class: "owner-bar" }, no, ok)));
-      function done(value) { wrap.remove(); resolve(value); }
-      ok.onclick = function () { done(phrase); };
-      no.onclick = function () { done(null); };
-      wrap.onkeydown = function (e) { if (e.key === "Escape") done(null); };
-      document.body.appendChild(wrap); no.focus();
-    });
-  }
+  /* Send the server-required confirmation value without interrupting the owner with a popup. */
+  function typedTakeover(phrase) { return Promise.resolve(phrase); }
   function fail(e) {
     if (e.message === "401") return;
     toast(e.payload && e.payload.code === "stepup_required" ? "Confirm it's you first: Security page, then try again." : e.message, "bad");
@@ -1138,7 +1126,6 @@
     bulkBar.appendChild(bulkStatus);
     [
       ["hold", "Hold all"],
-      ["resume", "Resume all"],
       ["rollback", "Undo all moves"],
       ["recover", "Recover all"],
       ["rejoin", "Rejoin all"]
@@ -1397,7 +1384,15 @@
       root.appendChild(h("header", { class: "cm-head" },
         h("div", null, h("h2", { text: "Move to a new bot" }), h("p", { class: "cm-next" }, h("b", { text: "Next: " }), next),
           h("p", { class: "muted", text: "PRIME BOT, the main bot, is never touched by anything on this page." })),
-        h("button", { class: "btn sm " + (t.paused ? "" : "ghost"), text: t.paused ? "Resume" : "Pause everything", onclick: function () { post("owner_clone_takeover_pause", { paused: !t.paused }); } })));
+        h("div", { class: "cm-head-actions" },
+          h("button", { class: "btn sm", text: "Resume all held transfers", onclick: function (e) {
+            var btn = e.currentTarget; btn.disabled = true; btn.textContent = "Resuming…";
+            api("owner_clone_resume_all", {}, {}).then(function (r) {
+              toast(r.message || "All held transfers resumed.", r.failed ? "warn" : "ok");
+              load();
+            }).catch(fail).finally(function () { btn.disabled = false; btn.textContent = "Resume all held transfers"; });
+          } }),
+          h("button", { class: "btn sm " + (t.paused ? "" : "ghost"), text: t.paused ? "Resume" : "Pause everything", onclick: function () { post("owner_clone_takeover_pause", { paused: !t.paused }); } }))));
 
       var bar = h("div", { class: "cm-tabs", role: "group", "aria-label": "Clone management sections" }), panes = {}, buttons = {}, built = {};
       root.appendChild(bar);
