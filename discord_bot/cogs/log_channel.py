@@ -13,7 +13,7 @@ import aiohttp
 import discord
 from discord.ext import commands, tasks
 
-from modules import build_info, cron_feed_store, log_feed, log_feed_store
+from modules import build_info, clone_feed_store, cron_feed_store, log_feed, log_feed_store
 
 logger = logging.getLogger(__name__)
 MAX_MESSAGES_PER_FLUSH = 3          # a log storm becomes at most 3 messages every 10 s
@@ -26,6 +26,7 @@ class LogChannelCog(commands.Cog):
         self.handler = log_feed.install()
         self._announced = False
         self._cron_ready = False
+        self._clone_ready = False
         self._channel = None             # main bot: the channel once found/created
         self._gave_up = False            # main bot: auto-setup failed, waiting for the owner's reply
         self._awaiting_id = False
@@ -134,6 +135,32 @@ class LogChannelCog(commands.Cog):
         await chan.send("✅ Cron alerts will appear here: cron job errors and stuck broadcasts. They are no longer sent by DM.",
                         allowed_mentions=NONE)
 
+    async def _setup_clone_channel(self):
+        """Main bot: make sure the private #clone-logs channel (clone transfer failures, rollbacks, test transfers) exists and is saved."""
+        cid, url = await clone_feed_store.get()
+        if cid and url and self.bot.get_channel(cid) is not None:
+            return
+        from config import DISCORD_SUPPORT_SERVER_ID
+        guild = self.bot.get_guild(int(DISCORD_SUPPORT_SERVER_ID or 0))
+        if guild is None:
+            return
+        chan = self.bot.get_channel(cid) if cid else None
+        chan = chan or next((c for c in guild.text_channels if c.name == clone_feed_store.AUTO_NAME), None)
+        if chan is None:
+            overwrites = {guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                          guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True,
+                                                                embed_links=True, manage_webhooks=True)}
+            for uid in self._owner_ids():
+                member = guild.get_member(uid)
+                if member is not None:
+                    overwrites[member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+            chan = await guild.create_text_channel(clone_feed_store.AUTO_NAME, overwrites=overwrites,
+                                                   topic=clone_feed_store.AUTO_TOPIC, reason="Clone transfer feed (private)")
+        hook_url = url if (cid == chan.id and url) else await self._make_webhook(chan)
+        await clone_feed_store.save(chan.id, hook_url)
+        await chan.send("✅ Clone transfer logs will appear here: failed transfers, rollbacks and test transfers, with the exact reasons.",
+                        allowed_mentions=NONE)
+
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         if message.author.bot:
@@ -204,6 +231,12 @@ class LogChannelCog(commands.Cog):
                 try:
                     await self._setup_cron_channel()
                     self._cron_ready = True
+                except Exception:
+                    pass
+            if self._is_main() and not self._clone_ready:
+                try:
+                    await self._setup_clone_channel()
+                    self._clone_ready = True
                 except Exception:
                     pass
             if not self._announced:

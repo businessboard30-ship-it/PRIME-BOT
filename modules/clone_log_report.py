@@ -43,7 +43,9 @@ def format_report(title: str, guild_id: int, old: int, new: Any, facts: Dict[str
 async def post(source: str, text: str) -> None:
     try:
         from api.cron_error_alerts import deliver
-        res = await asyncio.wait_for(deliver(source, text, LABEL), timeout=12)
+        from modules import clone_feed_store
+        # the dedicated #clone-logs channel first; if it is not set up or fails, deliver() falls back to #cron-logs, then #bot-logs
+        res = await asyncio.wait_for(deliver(source, text, LABEL, primary=("clone_feed", clone_feed_store)), timeout=12)
         if not res.get("ok"):
             logger.warning("[clone-log] could not post to the support server: %s", res.get("attempts"))
     except Exception:

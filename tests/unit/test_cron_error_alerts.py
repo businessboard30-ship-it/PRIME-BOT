@@ -69,3 +69,28 @@ def test_failed_delivery_not_put_on_cooldown(monkeypatch):
 def test_redaction():
     out = alerts._redact(f"{HOOK} ghp_" + "a" * 30)
     assert "REDACTED_WEBHOOK" in out and "ghp_" not in out
+
+
+CLONE_HOOK = "https://discord.com/api/webhooks/987654321/clone-HOOK_1"
+
+
+class _Store:
+    def __init__(self, value): self.value = value
+    async def get_strict(self):
+        if isinstance(self.value, Exception): raise self.value
+        return self.value
+
+
+def test_primary_clone_feed_is_used_first(monkeypatch):
+    _setup(monkeypatch, (111111111111111111, HOOK))
+    r = asyncio.run(alerts.deliver("t", "x", "CLONE TRANSFER", primary=("clone_feed", _Store((222222222222222222, CLONE_HOOK)))))
+    assert r["ok"] and r["via"] == "clone_feed_webhook"
+    assert "clone-HOOK_1" in _Session.posts[0]
+
+
+def test_primary_clone_feed_falls_back_to_bot_logs(monkeypatch):
+    _setup(monkeypatch, (111111111111111111, HOOK))
+    r = asyncio.run(alerts.deliver("t", "x", "CLONE TRANSFER", primary=("clone_feed", _Store((None, None)))))
+    assert r["ok"] and r["via"] == "bot_log_feed_webhook"
+    r = asyncio.run(alerts.deliver("t", "x", "CLONE TRANSFER", primary=("clone_feed", _Store(RuntimeError("db down")))))
+    assert r["ok"] and r["via"] == "bot_log_feed_webhook"
