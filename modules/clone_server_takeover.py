@@ -180,6 +180,31 @@ class BackupMismatch(Exception):
         self.mismatches = mismatches
 
 
+SOFT_TABLES = tuple(t.strip() for t in __import__("os").environ.get(
+    "CLONE_SOFT_TABLES", "discord_automod_config,discord_clan_cards,discord_clan_chiefs").split(",") if t.strip())
+
+
+async def reset_failed_soft_tables(conn, result: Dict[str, Any], guild_id: int, old: int) -> List[str]:
+    """A soft table that could not be moved (still failing after its lock retries) is RESET instead of failing the server: the old
+    clone's rows for it are removed (they are already in clone_transfer_backup) and the replacement keeps / creates its own fresh ones.
+    Every other table must still move. Returns the tables that were reset; they are taken out of result['failed']."""
+    done: List[str] = []
+    for t in SOFT_TABLES:
+        if t not in (result.get("failed") or {}):
+            continue
+        try:
+            async with conn.transaction():
+                await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
+                await conn.execute(f'DELETE FROM "{t}" WHERE guild_id = $1 AND clone_id = $2', guild_id, old)
+        except Exception:
+            logger.warning("[takeover] could not reset %s for guild %s", t, guild_id, exc_info=True)
+            continue
+        result["failed"].pop(t, None)
+        result["problems"] = [x for x in result.get("problems", []) if x.get("table") != t]
+        done.append(t)
+    return done
+
+
 class _Abort(Exception):
     """Raised inside the move transaction so that a run that is not fully verified changes nothing."""
 
@@ -357,9 +382,11 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
                     planned = await ct.plan_guild(conn, tables, guild_id, old)
                     before = await ct.plan_guild(conn, tables, guild_id, new)
                     result = await ct.transfer_guild(conn, involved, guild_id, old, new, on_table=on_table, run_key=run_key)
+                    reset = await reset_failed_soft_tables(conn, result, guild_id, old)
                     remaining = await ct.plan_guild(conn, tables, guild_id, old)
                     after = await ct.plan_guild(conn, tables, guild_id, new)
-                    v = verify_transfer(planned, result, remaining, after)
+                    v = verify_transfer({t: n for t, n in planned.items() if t not in reset}, result, remaining, after)
+                    v["reset"] = reset
                     report_tables = {}
                     for t in sorted(set(planned) | set(before)):
                         moved, removed = result["moved"].get(t, 0), result["removed"].get(t, 0)
@@ -393,11 +420,12 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
         aborted = not v["verified"]
         if aborted:                                         # the whole move was undone: report that truthfully
             v.update(status="failed", attempted=v["moved"], moved=0, replaced=0, merged=0, remaining=sum(planned.values()))
-        report = {"aborted": aborted, "tables": report_tables, "problems": result["problems"], "backup_retries": history}
+        report = {"aborted": aborted, "reset": [] if aborted else v.get("reset", []), "tables": report_tables, "problems": result["problems"], "backup_retries": history}
         await cp.report(guild_id, old, len(tables), len(tables))
         await ct.log_run(conn, guild_id, old, new, "moved" if v["verified"] else "failed",
                          {**result, "moved": {}, "replaced": {}, "merged": {}} if aborted else result,
-                         "not verified: nothing was changed" if aborted else "takeover phase 5", by_user)
+                         "not verified: nothing was changed" if aborted else (
+                             "takeover phase 5" + (f"; reset to defaults on the new bot: {', '.join(v['reset'])}" if v.get("reset") else "")), by_user)
         await conn.execute(
             "INSERT INTO clone_takeover_servers (guild_id, from_clone, to_clone, status, planned, moved, skipped, failed, verified, by_user, run_key, "
             "replaced, merged, conflicts, automatic) "
@@ -422,7 +450,8 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
         await lr.post(f"transfer ok {guild_id}", lr.format_report(
             "Transfer SUCCEEDED (verified)", guild_id, old, new,
             {"status": v["status"], "planned": v["planned"], "moved": v["moved"], "replaced": v["replaced"], "merged": v["merged"],
-             "skipped": v["skipped"], "failed": v["failed"], "automatic": automatic}, result))
+             "skipped": v["skipped"], "failed": v["failed"], "automatic": automatic,
+             "reset to defaults (could not move)": ", ".join(v.get("reset") or []) or None}, result))
     return {"ok": v["verified"], "verification": v, "panels": [] if aborted else post_migration_checklist(result["moved"]),
             "aborted": aborted, "report": report,
             "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p, "result": result,

@@ -276,6 +276,9 @@ async def monitor(page: int = 1, per_page: int = PER_PAGE_DEFAULT, search: str =
                 mig, note = migration_for(row, running=(gid, old) in running, held=held, has_data=(gid, old) in data,
                                           new_here=new in here, approved=approved,
                                           legacy=legacy.get((gid, old)) if new == sel else None)
+                rep = _json(row.get("report")) if row else None
+                if mig == "verified" and isinstance(rep, dict) and rep.get("reset"):
+                    note = "Transferred. Reset to fresh defaults on the new bot (could not be moved): " + ", ".join(rep["reset"])
                 v = server_view(gid, None, old, new, row, approved, None, None, None, held=held)
                 v.update(migration=mig, migration_label=MIGRATION_LABEL[mig], note=note, recorded=bool(row),
                          has_data=(gid, old) in data, old_present=old in here,
