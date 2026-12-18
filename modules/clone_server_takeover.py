@@ -17,6 +17,7 @@ Checks we cannot read (bot permissions, setup completeness) are reported as "una
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import zlib
@@ -442,21 +443,34 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
             await ct._ensure(conn)
             tables, _ = await ct.discover_tables(conn)
             out: Dict[str, Any] = {}
-            try:
-                async with conn.transaction():
-                    await conn.execute("SET LOCAL lock_timeout = '3s'")
-                    await conn.execute("SET LOCAL statement_timeout = '30s'")
-                    planned = await ct.plan_guild(conn, tables, guild_id, old)
-                    before = await ct.plan_guild(conn, tables, guild_id, new)
-                    result = await ct.transfer_guild(conn, tables, guild_id, old, new)
-                    remaining = await ct.plan_guild(conn, tables, guild_id, old)
-                    out = {"planned": planned, "replacement_had": before, "result": result, "remaining": remaining}
-                    raise _DryRunDone()
-            except _DryRunDone:
-                pass
+            import asyncpg
+            for attempt in (1, 2, 3):
+                try:
+                    async with conn.transaction():
+                        await conn.execute("SET LOCAL lock_timeout = '12s'")
+                        await conn.execute("SET LOCAL statement_timeout = '45s'")
+                        planned = await ct.plan_guild(conn, tables, guild_id, old)
+                        before = await ct.plan_guild(conn, tables, guild_id, new)
+                        result = await ct.transfer_guild(conn, tables, guild_id, old, new)
+                        remaining = await ct.plan_guild(conn, tables, guild_id, old)
+                        out = {"planned": planned, "replacement_had": before, "result": result, "remaining": remaining}
+                        raise _DryRunDone()
+                except _DryRunDone:
+                    break
+                except asyncpg.LockNotAvailableError:
+                    if attempt == 3:
+                        holders = await conn.fetch(
+                            "SELECT pid, state, application_name AS app, EXTRACT(EPOCH FROM (now() - xact_start))::int AS secs, "
+                            "left(regexp_replace(query, '\\s+', ' ', 'g'), 160) AS q FROM pg_stat_activity "
+                            "WHERE datname = current_database() AND pid <> pg_backend_pid() AND xact_start IS NOT NULL "
+                            "ORDER BY xact_start LIMIT 6")
+                        detail = "; ".join(f"pid {h['pid']} {h['state']} {h['secs']}s app={h['app'] or '-'} q={h['q']}" for h in holders) or "none found"
+                        raise RuntimeError("Another process kept these tables locked for 3 tries of 12s (a real migration or a long "
+                                           "database transaction). Open transactions: " + detail)
+                    await asyncio.sleep(2)
         except Exception as e:
             logger.warning("[takeover] dry run failed for guild %s: %s", guild_id, e, exc_info=True)
-            why = f"The test could not run: {e.__class__.__name__}: {e}"[:400]
+            why = f"The test could not run: {e.__class__.__name__}: {e}"[:1500]
             from modules import clone_log_report as lr
             await lr.post(f"test transfer {guild_id}", f"TEST transfer could not run\nServer: {guild_id}   Clone #{old}\n{why}")
             return {"ok": False, "why": why}
