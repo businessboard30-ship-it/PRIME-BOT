@@ -21,6 +21,7 @@ Safety rules (all tested):
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -185,6 +186,8 @@ async def plan_guild(conn, tables: Iterable[str], guild_id: int, old: int) -> Di
     return out
 
 
+LOCK_RETRIES = 4               # a table that hits a lock timeout is undone and tried again this many times before it counts as failed
+LOCK_RETRY_PAUSE = 1.5         # seconds, times the attempt number
 MAX_CONFLICT_ROWS = 500        # conflict detail rows stored per run (counts are always complete)
 
 
@@ -303,6 +306,7 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
     await _ensure(conn)
     moved, skipped, failed, merged, replaced, conflicts = {}, {}, {}, {}, {}, []
     removed, problems = {}, []
+    retries: Dict[str, int] = {}                             # table -> lock timeouts it survived
     stored = 0
     async with conn.transaction():
         await conn.execute("SELECT set_config('app.clone_transfer', 'on', true)")
@@ -314,17 +318,29 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
             if not has:
                 continue
             try:
-                async with conn.transaction():               # a failed table is undone as a whole, with its conflict records
-                    r = await _move_table(conn, t, guild_id, old, new, run_key)
-                    if run_key:
-                        for c in r["conflicts"]:
-                            if stored >= MAX_CONFLICT_ROWS:
-                                break
-                            await conn.execute(
-                                "INSERT INTO clone_migration_conflicts (run_key, guild_id, table_name, from_clone, to_clone, resolution, old_row, new_row) "
-                                "VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)", run_key, guild_id, t, old, new, c["resolution"],
-                                json.dumps(c["old_row"], default=str), json.dumps(c["new_rows"][0], default=str))
-                            stored += 1
+                for attempt in range(1, LOCK_RETRIES + 1):
+                    try:
+                        async with conn.transaction():       # a failed table is undone as a whole, with its conflict records
+                            r = await _move_table(conn, t, guild_id, old, new, run_key)
+                            kept = 0
+                            if run_key:
+                                for c in r["conflicts"]:
+                                    if stored + kept >= MAX_CONFLICT_ROWS:
+                                        break
+                                    await conn.execute(
+                                        "INSERT INTO clone_migration_conflicts (run_key, guild_id, table_name, from_clone, to_clone, resolution, old_row, new_row) "
+                                        "VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb)", run_key, guild_id, t, old, new, c["resolution"],
+                                        json.dumps(c["old_row"], default=str), json.dumps(c["new_rows"][0], default=str))
+                                    kept += 1
+                            stored += kept
+                        break
+                    except Exception as e:
+                        # Busy tables (another bot writing the same server's rows) time out on a lock now and then. The table's savepoint is
+                        # already undone, so wait a moment and try just this table again instead of failing the whole server.
+                        if e.__class__.__name__ != "LockNotAvailableError" or attempt == LOCK_RETRIES:
+                            raise
+                        retries[t] = attempt
+                        await asyncio.sleep(LOCK_RETRY_PAUSE * attempt)
             except Exception as e:                           # one broken table must not stop the others
                 logger.exception("[clone-transfer] %s failed for guild %s", t, guild_id)
                 failed[t] = e.__class__.__name__
@@ -337,7 +353,7 @@ async def transfer_guild(conn, tables: Iterable[str], guild_id: int, old: int, n
             problems += r["problems"]
             conflicts += [{"table": t, "resolution": c["resolution"], "key": c["key"]} for c in r["conflicts"]][:50]
     return {"moved": moved, "skipped": skipped, "failed": failed, "merged": merged, "replaced": replaced, "conflicts": conflicts[:200],
-            "removed": removed, "problems": problems[:100]}
+            "removed": removed, "problems": problems[:100], "retries": retries}
 
 
 async def servers_to_move(conn, tables: List[str], old: int, new: int,
