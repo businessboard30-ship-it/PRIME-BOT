@@ -1344,7 +1344,7 @@
     }
     function row(sv, data) {
       var rep = data.replacement;
-      var d = h("details", { class: "cm-server" },
+      var d = h("details", { class: "cm-server" + (sv.migration === "in_progress" ? " cm-moving" : "") },
         h("summary", null,
           h("span", { class: "cm-server-name" }, h("strong", { text: sv.guild_name || "Unnamed server" }), h("small", { text: sv.guild_id })),
           h("span", { class: "cm-badges" }, pill(sv.presence_label, sv.presence === "both" ? "warn" : ""), pill(sv.migration_label, tone(sv.migration)))),
