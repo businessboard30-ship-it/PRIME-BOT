@@ -26,6 +26,15 @@ logger = logging.getLogger(__name__)
 INTERVAL_SECONDS = 60
 
 
+def is_support_server(guild_id) -> bool:
+    """The support server is never left by any clone, whatever the takeover state says."""
+    try:
+        from config import DISCORD_SUPPORT_SERVER_ID
+        return bool(DISCORD_SUPPORT_SERVER_ID) and int(guild_id) == int(DISCORD_SUPPORT_SERVER_ID)
+    except Exception:
+        return False
+
+
 def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, db_ok: bool,
            approvals: Dict[str, dict], selected: Optional[int], paused: bool) -> Tuple[bool, str]:
     """Pure. (leave now?, reason when not)."""
@@ -33,6 +42,8 @@ def decide(row: dict, my_clone_id, *, replacement_state: str, installed: bool, d
         return False, mb.MAIN_MSG
     if row.get("from_clone") != my_clone_id:
         return False, "Not this clone's takeover."
+    if is_support_server(row.get("guild_id")):
+        return False, "The support server is never left."
     if row.get("departed_at"):
         return False, "Already departed."
     # Never trust the boolean alone: require the persisted completed totals to prove
@@ -156,6 +167,8 @@ async def leave_overdue(bot) -> int:
                 gone.append(r["guild_id"])
     left = 0
     for guild_id in gone:
+        if is_support_server(guild_id):
+            continue
         guild = bot.get_guild(guild_id)
         if guild is None:
             continue
