@@ -427,11 +427,15 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
     st = await tk.get_approval_state()
     new = st["selected"]
     if new is None:
+        from modules import clone_log_report as lr
+        await lr.post(f"test transfer {guild_id}", f"TEST transfer skipped\nServer: {guild_id}   Clone #{old}\nChoose the replacement bot first.")
         return {"ok": False, "why": "Choose the replacement bot first."}
     pool = await _pool()
     async with pool.acquire() as conn:
         lock = (zlib.crc32(f"clone-migrate-{guild_id}".encode()) - 2**31, int(old))
         if not await conn.fetchval("SELECT pg_try_advisory_lock($1::int, $2::int)", *lock):
+            from modules import clone_log_report as lr
+            await lr.post(f"test transfer {guild_id}", f"TEST transfer skipped\nServer: {guild_id}   Clone #{old}\nA migration for this server is already running.")
             return {"ok": False, "why": "A migration for this server is already running. Try again when it finishes."}
         try:
             await _ensure(conn)
@@ -452,7 +456,10 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
                 pass
         except Exception as e:
             logger.warning("[takeover] dry run failed for guild %s: %s", guild_id, e, exc_info=True)
-            return {"ok": False, "why": f"The test could not run: {e.__class__.__name__}: {e}"[:400]}
+            why = f"The test could not run: {e.__class__.__name__}: {e}"[:400]
+            from modules import clone_log_report as lr
+            await lr.post(f"test transfer {guild_id}", f"TEST transfer could not run\nServer: {guild_id}   Clone #{old}\n{why}")
+            return {"ok": False, "why": why}
         finally:
             try:
                 await conn.execute("SELECT pg_advisory_unlock($1::int, $2::int)", *lock)
