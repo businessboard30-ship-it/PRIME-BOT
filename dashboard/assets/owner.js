@@ -1151,6 +1151,7 @@
     });
     root.appendChild(bulkBar);
     [info, list, pager].forEach(function (x) { root.appendChild(x); });
+    root.appendChild(errorLog());
     q.value = tmState.search;
     var seq = 0, timer = null;
     transferMonitorReload = function () { load(true); };
@@ -1162,6 +1163,56 @@
     function tone(m) { return m === "verified" ? "ok" : m === "failed" || m === "partial" ? "bad" : m === "no_data" ? "" : "warn"; }
     function facts(items) {
       return h("dl", { class: "cm-facts" }, items.map(function (m) { return h("div", null, h("dt", { text: m[0] }), h("dd", { text: m[1] })); }));
+    }
+    function errorLog() {
+      var box = h("details", { class: "card cm-errorlog" }), body = h("div"), loaded = false, lines = [];
+      box.appendChild(h("summary", { text: "Error log: why transfers failed or skipped records" }));
+      box.appendChild(body);
+      function draw() {
+        body.textContent = "";
+        body.appendChild(h("p", { class: "muted", text: "Collecting the problems recorded for every server…" }));
+        var all = [], page = 1;
+        function next() {
+          return api("owner_clone_transfer_monitor", { page: page, per_page: 100, fresh: "1" }).then(function (d) {
+            all = all.concat(d.servers || []);
+            if (page < (d.pages || 1)) { page++; return next(); }
+          });
+        }
+        next().then(function () {
+          var rows = []; lines = [];
+          all.forEach(function (sv) {
+            (sv.pairs || []).forEach(function (pr) {
+              var rep = pr.report || {}, who = (sv.guild_name || "Unnamed server") + " (" + sv.guild_id + ") clone #" + pr.from_clone + " to #" + pr.to_clone;
+              var when = pr.finished_at ? fmt(pr.finished_at) : "Unknown time";
+              (rep.problems || []).forEach(function (x) {
+                var why = x.reason || "No reason recorded", key = x.key ? JSON.stringify(x.key) : "";
+                rows.push([when, who, x.table || "", x.constraint || "", key, why]);
+                lines.push([when, who, x.table, x.constraint, key, why].join(" | "));
+              });
+              (rep.backup_retries || []).forEach(function (x) {
+                rows.push([when, who, "Backup", "Attempt " + x.attempt, "", x.reason || ""]);
+                lines.push([when, who, "Backup attempt " + x.attempt, x.reason].join(" | "));
+              });
+              var tables = Object.keys(pr.failed_tables || {}).concat(Object.keys(pr.skipped_tables || {}));
+              if (!(rep.problems || []).length && tables.length) {
+                rows.push([when, who, tables.join(", "), "", "", pr.note || "Skipped or failed; no row-level reason was recorded for this run."]);
+                lines.push([when, who, tables.join(", "), pr.note || "no reason recorded"].join(" | "));
+              }
+            });
+          });
+          body.textContent = "";
+          body.appendChild(h("div", { class: "owner-bar" },
+            h("button", { class: "btn sm ghost", text: "Refresh log", onclick: draw }),
+            h("button", { class: "btn sm ghost", text: "Copy log", onclick: function () {
+              if (navigator.clipboard) navigator.clipboard.writeText(lines.join("\n")).then(function () { toast("Error log copied.", "ok"); }).catch(fail);
+            } })));
+          body.appendChild(rows.length
+            ? h("div", { style: "overflow-x:auto" }, table(["When", "Server", "Table", "Constraint", "Record", "Reason"], rows))
+            : h("p", { class: "muted", text: "No errors recorded for any server." }));
+        }).catch(fail);
+      }
+      box.addEventListener("toggle", function () { if (box.open && !loaded) { loaded = true; draw(); } });
+      return box;
     }
     function resumeAllHeld() {
       bulkStatus.textContent = "Resuming all held transfers…";
