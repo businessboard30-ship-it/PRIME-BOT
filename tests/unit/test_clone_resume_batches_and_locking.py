@@ -94,3 +94,35 @@ async def test_drip_stops_when_paused(monkeypatch):
     monkeypatch.setattr("modules.clone_log_report.post", lambda *a, **k: asyncio.sleep(0))
     await sv._drip(rows, 1)
     assert released == []
+
+
+@pytest.mark.asyncio
+async def test_long_timeout_wrapper_overrides_the_pool_command_timeout():
+    seen = []
+
+    class Raw:
+        async def execute(self, q, *a, timeout=None):
+            seen.append(("execute", timeout))
+
+        async def fetch(self, q, *a, timeout=None):
+            seen.append(("fetch", timeout))
+            return []
+
+        async def fetchval(self, q, *a, timeout=None):
+            seen.append(("fetchval", timeout))
+
+        async def fetchrow(self, q, *a, timeout=None):
+            seen.append(("fetchrow", timeout))
+
+        def transaction(self):
+            return "tx"
+
+    conn = sv._LongTimeout(Raw())
+    await conn.execute("x")
+    await conn.fetch("x")
+    await conn.fetchval("x")
+    await conn.fetchrow("x")
+    await conn.execute("x", timeout=5)
+    assert [t for _, t in seen[:4]] == [sv.LONG_COMMAND_SECONDS] * 4
+    assert seen[4][1] == 5
+    assert conn.transaction() == "tx"

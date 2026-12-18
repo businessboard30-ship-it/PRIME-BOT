@@ -18,6 +18,7 @@ Checks we cannot read (bot permissions, setup completeness) are reported as "una
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import zlib
@@ -318,7 +319,7 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             await tk._log(conn, "transfer_refused", by_user, {"guild_id": guild_id, "from": old, "to": p.get("replacement"), "why": why})
         return {"ok": False, "why": why, "plan": p}
     new = p["replacement"]
-    async with pool.acquire() as conn:
+    async with _long(pool) as conn:
         await _ensure(conn)
         await tk._ensure_approvals(conn)
         await ct._ensure(conn)                              # the transfer log + conflict tables
@@ -422,6 +423,38 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             "why": "" if not aborted else "Not fully verified, so nothing was changed."}
 
 
+LONG_COMMAND_SECONDS = 120     # the shared pool cancels any command after 10s; moving one table's rows can take longer under load
+
+
+class _LongTimeout:
+    """Wraps an asyncpg connection so every query gets LONG_COMMAND_SECONDS instead of the pool's 10s command_timeout.
+    Everything else (transaction(), prepared statements...) is passed straight through."""
+
+    def __init__(self, conn, seconds: int = LONG_COMMAND_SECONDS):
+        self._c, self._t = conn, seconds
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    async def execute(self, query, *args, timeout=None):
+        return await self._c.execute(query, *args, timeout=timeout or self._t)
+
+    async def fetch(self, query, *args, timeout=None):
+        return await self._c.fetch(query, *args, timeout=timeout or self._t)
+
+    async def fetchrow(self, query, *args, timeout=None):
+        return await self._c.fetchrow(query, *args, timeout=timeout or self._t)
+
+    async def fetchval(self, query, *args, timeout=None):
+        return await self._c.fetchval(query, *args, timeout=timeout or self._t)
+
+
+@contextlib.asynccontextmanager
+async def _long(pool):
+    async with pool.acquire() as raw:
+        yield _LongTimeout(raw)
+
+
 class _DryRunDone(Exception):
     """Raised on purpose so the dry-run transaction is always rolled back."""
 
@@ -436,7 +469,7 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
         await lr.post(f"test transfer {guild_id}", f"TEST transfer skipped\nServer: {guild_id}   Clone #{old}\nChoose the replacement bot first.")
         return {"ok": False, "why": "Choose the replacement bot first."}
     pool = await _pool()
-    async with pool.acquire() as conn:
+    async with _long(pool) as conn:
         lock = (zlib.crc32(f"clone-migrate-{guild_id}".encode()) - 2**31, int(old))
         if not await conn.fetchval("SELECT pg_try_advisory_lock($1::int, $2::int)", *lock):
             from modules import clone_log_report as lr
@@ -452,7 +485,7 @@ async def dry_run(guild_id: int, old: int) -> Dict[str, Any]:
                 try:
                     async with conn.transaction():
                         await conn.execute("SET LOCAL lock_timeout = '12s'")
-                        await conn.execute("SET LOCAL statement_timeout = '45s'")
+                        await conn.execute("SET LOCAL statement_timeout = '110s'")
                         planned = await ct.plan_guild(conn, tables, guild_id, old)
                         before = await ct.plan_guild(conn, tables, guild_id, new)
                         result = await ct.transfer_guild(conn, tables, guild_id, old, new)
@@ -648,7 +681,7 @@ async def rollback(guild_id: int, old: int, by_user: int) -> Dict[str, Any]:
     Rows changed since the move, or colliding with new rows under the old clone, are reported and left where they are."""
     pool = await _pool()
     st = await tk.get_approval_state()
-    async with pool.acquire() as conn:
+    async with _long(pool) as conn:
         await _ensure(conn)
         row = await conn.fetchrow("SELECT * FROM clone_takeover_servers WHERE guild_id = $1 AND from_clone = $2 AND to_clone = $3 "
                                   "ORDER BY updated_at DESC LIMIT 1", guild_id, old, st["selected"] if st["selected"] is not None else -1)
