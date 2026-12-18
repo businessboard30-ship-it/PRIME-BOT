@@ -417,6 +417,12 @@ async def _execute_locked(guild_id: int, old: int, by_user: int, automatic: bool
             "Transfer NOT verified" + (" (rolled back automatically, nothing moved)" if aborted else ""), guild_id, old, new,
             {"status": v["status"], "planned": v["planned"], "moved": v.get("attempted", v["moved"]), "skipped": v["skipped"],
              "failed": v["failed"], "remaining": v.get("remaining")}, result))
+    else:
+        from modules import clone_log_report as lr
+        await lr.post(f"transfer ok {guild_id}", lr.format_report(
+            "Transfer SUCCEEDED (verified)", guild_id, old, new,
+            {"status": v["status"], "planned": v["planned"], "moved": v["moved"], "replaced": v["replaced"], "merged": v["merged"],
+             "skipped": v["skipped"], "failed": v["failed"], "automatic": automatic}, result))
     return {"ok": v["verified"], "verification": v, "panels": [] if aborted else post_migration_checklist(result["moved"]),
             "aborted": aborted, "report": report,
             "backup_run": run_key, "backed_up": sum(backed.values()), "plan": p, "result": result,
