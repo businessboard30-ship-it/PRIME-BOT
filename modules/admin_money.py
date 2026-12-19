@@ -191,6 +191,33 @@ async def list_paid(offset: int = 0, limit: int = PAID_PAGE, product: Optional[s
     return {"rows": out, "total": int(total if total is not None else len(out))}
 
 
+async def list_gumroad_history(user_id: Optional[int] = None, limit: int = 5000) -> List[dict]:
+    """Read-only historical Gumroad ledger for owner review; never grants Premium."""
+    from modules import gumroad_sales_sync as gs
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await gs.ensure_table(conn)
+        rows = await conn.fetch(
+            "SELECT sale_id, reference, product_name, amount_cents, currency, sold_at, refunded, "
+            "partially_refunded, chargebacked, is_test, verified, matched_user_id, match_method, action "
+            "FROM gumroad_sales ORDER BY sold_at DESC NULLS LAST, first_seen_at DESC LIMIT $1", int(limit))
+    out = []
+    for raw in rows:
+        row = dict(raw)
+        uid = row.get("matched_user_id")
+        if uid is None:
+            parsed = gs.parse_reference(row.get("reference"))
+            uid = parsed[1] if parsed else None
+        if user_id and uid != int(user_id):
+            continue
+        row["discord_user_id"] = uid
+        row["amount"] = (float(row["amount_cents"]) / 100) if row.get("amount_cents") is not None else None
+        row["status"] = ("refunded" if row.get("refunded") else "disputed" if row.get("chargebacked") else
+                         "test" if row.get("is_test") else "verified" if row.get("verified") else "unverified")
+        out.append(row)
+    return out
+
+
 CLEAR_PENDING_HOURS = 6   # only checkouts older than this; a buyer can still be mid-payment on a fresh one
 
 
