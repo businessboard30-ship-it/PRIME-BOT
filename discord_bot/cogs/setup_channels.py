@@ -197,6 +197,71 @@ async def scan_missing_channels(guild: discord.Guild, clone_id: int | None) -> l
     custom_names = suggestions["custom_names"]
     missing = []
 
+    # The database may have been reset while the Discord channels survived.
+    # Reattach only when a channel has an unambiguous, purpose-specific name
+    # or topic. Never infer from generic names such as #logs or #general.
+    occupied = {
+        int(value) for value in (
+            welcome.get("channel_id"), automod.get("log_channel_id"),
+            bump_cfg.get("bump_channel_id"), leveling_cfg.get("announce_channel_id"),
+        ) if value
+    }
+
+    def _plain_channel_text(value):
+        import re
+        value = plain_name(value or "")
+        return re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+
+    recovery_aliases = {
+        "welcome": {"welcome", "welcome-channel", "welcome-messages"},
+        "mod-logs": {"mod-logs", "modlog", "mod-logging", "automod-logs"},
+        "bump": {"bump", "bump-channel", "bump-reminders"},
+        "level-ups": {"level-ups", "level-up", "levelup", "levelup-channel"},
+    }
+    recovery_topics = {
+        "welcome": ("welcome card", "welcome message", "new-member welcome"),
+        "mod-logs": ("automod action log", "moderation log", "mod-log"),
+        "bump": ("bump reminder", "server bump"),
+        "level-ups": ("level-up announcement", "level up announcement", "level-up messages"),
+    }
+
+    missing_core = {
+        "welcome": not welcome.get("channel_id"),
+        "mod-logs": not automod.get("log_channel_id"),
+        "bump": not bump_cfg.get("bump_channel_id"),
+        "level-ups": not leveling_cfg.get("announce_channel_id"),
+    }
+    recovered = {}
+    for key, needs_recovery in missing_core.items():
+        if not needs_recovery:
+            continue
+        candidates = []
+        for channel in guild.text_channels:
+            if channel.id in occupied:
+                continue
+            name = _plain_channel_text(channel.name)
+            topic = (channel.topic or "").lower()
+            if name in recovery_aliases[key] or any(marker in topic for marker in recovery_topics[key]):
+                candidates.append(channel)
+        if len(candidates) != 1:
+            continue
+        channel = candidates[0]
+        recovered[key] = channel
+        occupied.add(channel.id)
+
+    # Persist recovered IDs through the same public setters used by setup.
+    if "welcome" in recovered:
+        await db.set_welcome_config(guild.id, clone_id=clone_id, channel_id=recovered["welcome"].id)
+    if "mod-logs" in recovered:
+        await db.set_automod_config(guild.id, clone_id=clone_id, log_channel_id=recovered["mod-logs"].id)
+    if "bump" in recovered:
+        await db.bump_set_guild_config(
+            guild_id=guild.id, clone_id=clone_id, configured_by=guild.owner_id or 0,
+            bump_channel_id=recovered["bump"].id, receives_bumps=True,
+        )
+    if "level-ups" in recovered:
+        await db.set_leveling_config(guild.id, clone_id=clone_id, announce_channel_id=recovered["level-ups"].id)
+
     # --- core (DB-backed) ---
     if not welcome.get("channel_id") and "welcome" not in dismissed:
         missing.append(_entry("welcome", CORE_CHANNELS, custom_names))
