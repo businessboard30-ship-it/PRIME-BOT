@@ -325,6 +325,85 @@ async def notify_owners(bot, key: str, text: str, cooldown: int = ALERT_COOLDOWN
     return sent
 
 
+async def recover_backgrounds_from_host(bot, *, limit: int = 5000) -> dict:
+    """Recover custom backgrounds from hosting messages after a database reset.
+
+    A message is eligible only when its content contains exactly one explicit
+    'guild <Discord snowflake>' ID and it has a valid image attachment.
+    The guild must currently belong to THIS bot. Missing/ambiguous IDs,
+    unknown guilds, non-images, and servers that already have a background
+    are skipped. The newest valid message for a guild wins.
+    """
+    import re
+
+    result = {"scanned": 0, "recovered": 0, "skipped_no_guild_id": 0,
+              "skipped_unknown_guild": 0, "skipped_existing": 0,
+              "skipped_invalid_image": 0, "errors": 0}
+    channel = await resolve_channel(bot)
+    if channel is None:
+        result["error"] = "hosting channel is not reachable"
+        return result
+
+    # Only restore into guilds this exact bot instance serves. This preserves
+    # clone isolation even when several bots share one hosting channel.
+    owned_guilds = {int(g.id): g for g in getattr(bot, "guilds", [])}
+    if not owned_guilds:
+        return result
+
+    # Oldest-first means a later re-upload naturally replaces an earlier
+    # duplicate in the in-memory candidate map.
+    candidates_by_guild = {}
+    pattern = re.compile(r"\\bguild\\s+[\\x60]?(\\d{17,20})[\\x60]?", re.IGNORECASE)
+    async for message in channel.history(limit=limit, oldest_first=True):
+        result["scanned"] += 1
+        if not getattr(getattr(message, "author", None), "bot", False):
+            continue
+        matches = pattern.findall(message.content or "")
+        if len(matches) != 1:
+            if "custom welcome background" in (message.content or "").lower():
+                result["skipped_no_guild_id"] += 1
+            continue
+        guild_id = int(matches[0])
+        if guild_id not in owned_guilds:
+            result["skipped_unknown_guild"] += 1
+            continue
+        attachment = next((a for a in message.attachments
+                           if (getattr(a, "content_type", None) or "").lower().startswith("image/")
+                           or str(getattr(a, "filename", "")).lower().endswith((".png", ".jpg", ".jpeg", ".webp"))), None)
+        if attachment is None:
+            result["skipped_invalid_image"] += 1
+            continue
+        candidates_by_guild[guild_id] = (message, attachment)
+
+    from database import db
+    clone_id = getattr(bot, "clone_id", None)
+    for guild_id, (message, attachment) in candidates_by_guild.items():
+        try:
+            current = await db.get_welcome_config(guild_id, clone_id=clone_id)
+            if current.get("custom_background_url"):
+                result["skipped_existing"] += 1
+                continue
+            # Download and validate the actual bytes before restoring the pointer.
+            data, reason = await _fetch_bytes(attachment.url)
+            if not data:
+                result["skipped_invalid_image"] += 1
+                logger.info("[image-host] skipped recovery for guild %s: %s", guild_id, reason)
+                continue
+            await db.set_welcome_config(
+                guild_id, clone_id=clone_id,
+                custom_background_url=attachment.url,
+                custom_bg_channel_id=channel.id,
+                custom_bg_message_id=message.id,
+                use_template=True,
+            )
+            result["recovered"] += 1
+        except Exception:
+            result["errors"] += 1
+            logger.warning("[image-host] recovery failed for guild %s", guild_id, exc_info=True)
+    logger.info("[image-host] hosting-channel recovery (%s): %s", bot_label(bot), result)
+    return result
+
+
 async def startup_check(bot, delay: float = 20.0) -> None:
     """Once per process, a quiet check (no test upload). Only a problem is reported: logged, and sent to the owners."""
     global _startup_done
@@ -335,6 +414,9 @@ async def startup_check(bot, delay: float = 20.0) -> None:
     try:
         checks, _ = await diagnose(bot, post_test=False)
         bad = problems(checks)
+        if not bad:
+            recovery = await recover_backgrounds_from_host(bot)
+            logger.info("[image-host] background recovery summary (%s): %s", bot_label(bot), recovery)
         if bad:
             report = format_report(checks, bot_label(bot))
             logger.warning("[image-host] startup check found a problem: %s", "; ".join(f"{c.name}: {c.detail}" for c in bad))
