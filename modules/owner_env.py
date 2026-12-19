@@ -421,7 +421,7 @@ TESTABLE = frozenset({
     "ANTHROPIC_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY", "PAYSTACK_SECRET_KEY", "GUMROAD_ACCESS_TOKEN",
     "TURNSTILE_SECRET_KEY", "BOT_BUILDER_GITHUB_TOKEN",
     "GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN",
-})
+}) | frozenset(n for n, sp in BY_NAME.items() if sp.kind == "url")   # every address variable can be opened and checked
 
 
 async def _test_redis(value: str) -> Tuple[str, str]:
@@ -496,10 +496,72 @@ async def _test_gateway(name: str, value: str) -> Tuple[str, str]:
         return "bad", f"{type(exc).__name__}: could not connect"
 
 
+def _url_verdict(name: str, status: int, body: str = "", location: str = "") -> Tuple[str, str]:
+    """(result, text) for what an address answered. Pure, so every rule is unit-testable."""
+    if name == "TURNSTILE_PAGES_URL":
+        if status == 404:
+            return "bad", ("HTTP 404: nothing is deployed at this address. In Cloudflare Pages open the project and check it has a "
+                           "Production deployment and which domain it uses; then save that domain here (no trailing slash)")
+        if status == 200:
+            low = (body or "").lower()
+            if "turnstile" in low and "human verification" in low:
+                return "ok", "the verification page is live"
+            return "bad", "the address answers, but it is not the verification page (wrong Pages project?)"
+    if status == 404:
+        return "bad", "HTTP 404: nothing is served at this address"
+    if status >= 500:
+        return "bad", f"the server errors (HTTP {status})"
+    if 300 <= status < 400:
+        return "ok", "reachable, redirects" + (f" to {location.split('?')[0][:80]}" if location else "") + f" (HTTP {status})"
+    if 200 <= status < 300:
+        return "ok", f"reachable (HTTP {status})"
+    if status in (400, 401, 403, 405):
+        return "ok", f"reachable, the server answered HTTP {status} (normal for an API or callback address)"
+    return "unknown", f"couldn't tell (HTTP {status})"
+
+
+async def _test_url(name: str, value: str) -> Tuple[str, str]:
+    """Open an address variable and say what is there. Never raises, never follows redirects, never touches internal addresses."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+    import aiohttp
+    u = urlparse((value or "").strip())
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return "bad", "not a valid http(s) address"
+    try:
+        infos = await asyncio.get_running_loop().getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80),
+                                                              type=socket.SOCK_STREAM)
+    except Exception:
+        return "bad", "the address does not resolve (check the spelling of the domain)"
+    for info in infos:
+        try:
+            ip = ipaddress.ip_address(info[4][0].split("%")[0])
+        except ValueError:
+            continue
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return "unknown", "internal address: not tested from here"
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as sess:
+            async with sess.get(value.strip(), allow_redirects=False, headers={"User-Agent": "PRIME-BOT-env-check/1.0"}) as r:
+                body = ""
+                if name == "TURNSTILE_PAGES_URL" and r.status == 200:
+                    body = (await r.content.read(200_000)).decode("utf-8", "ignore")
+                return _url_verdict(name, r.status, body, r.headers.get("Location", ""))
+    except asyncio.TimeoutError:
+        return "unknown", "timed out after 10 seconds"
+    except aiohttp.ClientConnectorError as e:
+        return "bad", f"couldn't connect ({type(e).__name__})"
+    except Exception as e:
+        return "unknown", f"couldn't reach the address ({type(e).__name__})"
+
+
 async def test_key(name: str, value: str) -> Tuple[str, str]:
     """("ok" | "bad" | "unknown", short text). Never raises, never returns the key."""
     if name in ("GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN"):
         return await _test_gateway(name, value)
+    if name in BY_NAME and BY_NAME[name].kind == "url":
+        return await _test_url(name, value)
     import aiohttp
     bearer = {"Authorization": f"Bearer {value}"}
     method, url, kw = "GET", "", {}

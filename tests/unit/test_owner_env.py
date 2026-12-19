@@ -299,7 +299,7 @@ def test_missing_keys_uses_saved_then_environment(monkeypatch):
 
 def test_test_key_unknown_provider_never_raises():
     import asyncio
-    assert asyncio.run(oe.test_key("WEBSITE_URL", "x"))[0] == "unknown"
+    assert asyncio.run(oe.test_key("DB_KEEPALIVE_CONNS", "3"))[0] == "unknown"
 
 
 def test_save_reset_undo_roundtrip(monkeypatch):
@@ -357,3 +357,37 @@ def test_redis_test_explains_failures_without_leaking_the_password():
     assert st == "bad" and "redis://" in msg
     st, msg = asyncio.run(oe.test_key("GATEWAY_REDIS_URL", "redis://default:TOPSECRET@127.0.0.1:1"))
     assert st == "bad" and "TOPSECRET" not in msg
+
+
+# ── address variables: "Test variable" opens the URL ────────────────────
+def test_url_variables_are_testable():
+    from modules import owner_env as oe
+    for name in ("TURNSTILE_PAGES_URL", "PUBLIC_BASE_URL", "WEBSITE_URL", "DASHBOARD_BASE_URL", "UNLOCK_PAGES_BASE_URL"):
+        assert name in oe.TESTABLE
+
+
+def test_turnstile_pages_verdicts():
+    from modules import owner_env as oe
+    page = "<title>Human verification</title><script src='https://challenges.cloudflare.com/turnstile/v0/api.js'></script>"
+    assert oe._url_verdict("TURNSTILE_PAGES_URL", 200, page)[0] == "ok"
+    res, msg = oe._url_verdict("TURNSTILE_PAGES_URL", 404)
+    assert res == "bad" and "Production deployment" in msg
+    assert oe._url_verdict("TURNSTILE_PAGES_URL", 200, "<html>some other site</html>")[0] == "bad"
+
+
+def test_generic_url_verdicts():
+    from modules import owner_env as oe
+    assert oe._url_verdict("WEBSITE_URL", 200)[0] == "ok"
+    assert oe._url_verdict("WEBSITE_URL", 301, "", "https://example.com/x?y=1")[1].endswith("(HTTP 301)")
+    assert oe._url_verdict("WEBSITE_URL", 404)[0] == "bad"
+    assert oe._url_verdict("WEBSITE_URL", 502)[0] == "bad"
+    assert oe._url_verdict("GOOGLE_REDIRECT_URI", 405)[0] == "ok"
+    assert oe._url_verdict("WEBSITE_URL", 418)[0] == "unknown"
+
+
+def test_url_test_refuses_internal_and_invalid_addresses():
+    import asyncio
+    from modules import owner_env as oe
+    assert asyncio.run(oe.test_key("WEBSITE_URL", "http://127.0.0.1:8080/"))[0] == "unknown"
+    assert asyncio.run(oe.test_key("WEBSITE_URL", "ftp://example.com"))[0] == "bad"
+    assert asyncio.run(oe.test_key("WEBSITE_URL", "http://no-such-host.invalid/"))[0] == "bad"
