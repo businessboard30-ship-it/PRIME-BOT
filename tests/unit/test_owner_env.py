@@ -346,3 +346,14 @@ def test_gateway_keys_are_testable_and_errors_never_echo_secrets():
     assert state == "bad" and "SUPERSECRETPW" not in text
     state, text = asyncio.run(oe.test_key("GATEWAY_URL", "http://127.0.0.1:1"))
     assert state == "bad"
+
+
+def test_redis_test_explains_failures_without_leaking_the_password():
+    import asyncio
+    from modules import owner_env as oe
+    st, msg = asyncio.run(oe.test_key("GATEWAY_REDIS_URL", "redis://nopassword.example:1"))
+    assert st == "bad" and "password" in msg
+    st, msg = asyncio.run(oe.test_key("GATEWAY_REDIS_URL", "http://x"))
+    assert st == "bad" and "redis://" in msg
+    st, msg = asyncio.run(oe.test_key("GATEWAY_REDIS_URL", "redis://default:TOPSECRET@127.0.0.1:1"))
+    assert st == "bad" and "TOPSECRET" not in msg

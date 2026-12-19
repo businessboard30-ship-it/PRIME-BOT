@@ -424,18 +424,51 @@ TESTABLE = frozenset({
 })
 
 
+async def _test_redis(value: str) -> Tuple[str, str]:
+    """PING the Redis URL and say WHY it failed. Never echoes the URL or password."""
+    from urllib.parse import urlparse
+    try:
+        import redis.asyncio as aioredis
+    except ImportError:
+        return "bad", "the redis package is not installed on this service (redeploy it after the latest update)"
+    u = urlparse(value.strip())
+    if u.scheme not in ("redis", "rediss") or not u.hostname:
+        return "bad", "URL must look like redis://default:PASSWORD@host:port"
+    if not u.password:
+        return "bad", "URL has no password; it needs default:PASSWORD@ before the host"
+
+    async def ping(url: str) -> None:
+        r = aioredis.from_url(url, socket_timeout=6, socket_connect_timeout=6)
+        try:
+            await r.ping()
+        finally:
+            await r.aclose()
+    try:
+        await ping(value.strip())
+        return "ok", "Redis answered a ping"
+    except Exception as exc:
+        first = exc
+    if u.scheme == "redis":  # many hosted Redis endpoints only accept TLS
+        try:
+            await ping("rediss://" + value.strip()[len("redis://"):])
+            return "bad", "plain redis:// failed but rediss:// (encrypted) works: change the URL to start with rediss://"
+        except Exception:
+            pass
+    kind = type(first).__name__
+    text = str(first).lower()
+    if "wrongpass" in text or "auth" in kind.lower() or "invalid username-password" in text:
+        return "bad", "Redis rejected the password (check you copied it with the eye icon, not the asterisks)"
+    if "timeout" in kind.lower() or "timed out" in text:
+        return "bad", "no answer in time: check the host and port, and any IP allow-list on the Redis database"
+    return "bad", f"{kind}: could not connect (check host, port and password)"
+
+
 async def _test_gateway(name: str, value: str) -> Tuple[str, str]:
     """Checks for the data-gateway settings. Read-only: no cache writes, no database queries."""
     import aiohttp
     try:
         if name == "GATEWAY_REDIS_URL":
-            import redis.asyncio as aioredis
-            r = aioredis.from_url(value, socket_timeout=5, socket_connect_timeout=5)
-            try:
-                await r.ping()
-            finally:
-                await r.aclose()
-            return "ok", "Redis answered a ping"
+            return await _test_redis(value)
         base = value if name == "GATEWAY_URL" else (os.environ.get("GATEWAY_URL") or (await load_all()).get("GATEWAY_URL") or "")
         base = base.strip().rstrip("/")
         if not base:
