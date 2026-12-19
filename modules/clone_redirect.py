@@ -31,9 +31,17 @@ STALE_SECONDS = 120
 OFF: Dict[str, Any] = {"commands": False, "interactions": False, "invite": None, "replacement": None, "locked": False}
 _state: Dict[str, Any] = dict(OFF)
 _at = 0.0
+_ready: set = set()      # tables already ensured in this process (no repeated DDL round trips)
 _loaded = False            # True once this process has read the lock state at least once
 _free_invite: Optional[str] = None   # Clone 1 (free Welcome Bot) invite, resolved from the database/config
 FREE_BOT_CLONE_ID = 1
+
+
+async def _ensure_once(conn, name: str, ddl: str) -> None:
+    if name in _ready:
+        return
+    await conn.execute(ddl)
+    _ready.add(name)
 
 
 def invite_url(app_id) -> Optional[str]:
@@ -66,8 +74,7 @@ async def _resolve_free_invite() -> None:
     app_id = None
     try:
         from database import db
-        row = await db.get_discord_clone(FREE_BOT_CLONE_ID)
-        app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
+        app_id = await db.get_discord_clone_app_id(FREE_BOT_CLONE_ID)
     except Exception:
         logger.exception("[clone-redirect] could not read Clone 1 for the free invite")
     app_id = app_id or getattr(config, "FREE_BOT_APPLICATION_ID", None) or getattr(config, "TOPGG_BOT_ID", None)
@@ -101,17 +108,15 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     app_id = None
     if st["selected"] is not None:
         from database import db
-        row = await db.get_discord_clone(st["selected"])
-        app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
+        app_id = await db.get_discord_clone_app_id(st["selected"])
     new = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
     if not tk.in_scope(my_clone_id, st.get("source")):
         new = dict(OFF)
     # Manual owner lock is independent of takeover/retirement and never stops the process.
     async with (await tk._pool()).acquire() as conn:
-        await conn.execute(
+        await _ensure_once(conn, "clone_lock_state",
             "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
-            "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)"
-        )
+            "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)")
         new["locked"] = bool(await conn.fetchval(
             "SELECT locked FROM clone_lock_state WHERE clone_id = $1", my_clone_id
         ))
@@ -130,7 +135,8 @@ PAY_PREFIX = "keepclone:"
 
 
 async def _table(conn) -> None:
-    await conn.execute("CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+    await _ensure_once(conn, "clone_moved_guilds",
+                       "CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
                        "paid BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (guild_id, clone_id))")
 
 
@@ -239,10 +245,9 @@ async def notify_locked_servers(bot) -> None:
     if my_id is None or not _state.get("locked"):
         return
     async with (await tk._pool()).acquire() as conn:
-        await conn.execute(
+        await _ensure_once(conn, "clone_lock_notices",
             "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
-            "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))"
-        )
+            "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))")
         done = {r["guild_id"] for r in await conn.fetch(
             "SELECT guild_id FROM clone_lock_notices WHERE clone_id = $1", my_id
         )}
@@ -267,7 +272,8 @@ async def notify_locked_servers(bot) -> None:
 
 
 async def _notice_table(conn) -> None:
-    await conn.execute("CREATE TABLE IF NOT EXISTS clone_leave_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+    await _ensure_once(conn, "clone_leave_notices",
+                       "CREATE TABLE IF NOT EXISTS clone_leave_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
                        "timed BOOLEAN NOT NULL, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id, timed))")
 
 

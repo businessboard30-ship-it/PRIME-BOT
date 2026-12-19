@@ -8246,6 +8246,13 @@ class Database:
             row = await conn.fetchrow("SELECT * FROM discord_cloned_bots WHERE clone_id = $1", clone_id)
             return dict(row) if row else None
 
+    async def get_discord_clone_app_id(self, clone_id: int):
+        """Only the application id (not the whole row with its encrypted token): used by frequent refresh loops."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT COALESCE(application_id, bot_user_id) FROM discord_cloned_bots WHERE clone_id = $1", clone_id)
+
     async def get_discord_clones_by_owner(self, owner_id: int) -> List[Dict]:
         pool = await get_pool()
         async with pool.acquire() as conn:
