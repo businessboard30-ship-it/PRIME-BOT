@@ -169,6 +169,30 @@ async def prep_clone_unlock(sess, body) -> dict:
     return {"target": f"clone:{cid}", "fn": fn}
 
 
+async def _prep_park(body, on: bool, sess) -> dict:
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+    async def fn():
+        from modules import admin_clones as acl
+        problem = await acl.set_park(cid, on, _actor(sess))
+        if problem:
+            _refuse(404, problem)
+        return {"clone_id": cid, "park": on,
+                "message": ("Parking is ON. While every server this bot is in is locked and unpaid, its process is stopped to save "
+                            "Railway cost, and it starts again within about a minute after a server pays.") if on else
+                           "Parking is OFF. This bot always keeps running."}
+    return {"target": f"clone:{cid}", "fn": fn}
+
+
+async def prep_clone_park(sess, body) -> dict:
+    return await _prep_park(body, True, sess)
+
+
+async def prep_clone_unpark(sess, body) -> dict:
+    return await _prep_park(body, False, sess)
+
+
 async def prep_clone_stop(sess, body) -> dict:
     cid = _int(body.get("clone"))
     if cid is None:
@@ -577,6 +601,8 @@ WRITES = {
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
     "owner_clone_lock": ("servers", 5, prep_clone_lock),
     "owner_clone_unlock": ("servers", 5, prep_clone_unlock),
+    "owner_clone_park": ("servers", 5, prep_clone_park),
+    "owner_clone_unpark": ("servers", 5, prep_clone_unpark),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_clone_source_set": ("servers", 10, prep_clone_source),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),

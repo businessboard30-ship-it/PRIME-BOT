@@ -310,11 +310,11 @@ async def _reconcile(managed: Dict[int, ManagedClone]):
             logger.info(f"Not running clone(s) {skipped} here: listed in CLONE_MANAGER_EXCLUDE_IDS (hosted separately).")
         active = [c for c in active if c["clone_id"] not in excluded]
 
-    # Park clones whose every server is locked/unpaid (opt-in). Any failure => nothing is parked, so a clone is
+    # Park clones whose dashboard Park switch is ON and whose every server is locked/unpaid. Any failure => nothing is parked, so a clone is
     # never stopped because a status query failed. A parked clone stays "active" in the database; it is simply
     # not spawned, and the next poll restarts it as soon as a server has verified paid access.
     parked: set = set()
-    if _lock_status.auto_stop_enabled() and active:
+    if active:
         try:
             parked = await _lock_status.find_parkable_clones(c["clone_id"] for c in active)
         except Exception as e:

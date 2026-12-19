@@ -93,6 +93,7 @@ def build_cards(rows: List[dict], health: Optional[List[dict]], selected: Option
             "role": ("Proposed Replacement" if is_selected else "Retired" if cid in (retired or ()) else
                      "Retiring" if cid in (retiring or ()) else "Active Clone" if r.get("status") == "active" else "Stopped"),
             "eligible": r.get("status") == "active",
+            "park": bool(r.get("park")),         # the dashboard's Park switch reads this
             "locked": bool(r.get("locked")),      # the dashboard's Lock/Unlock button and pill read this
             "warnings": warnings,
         })

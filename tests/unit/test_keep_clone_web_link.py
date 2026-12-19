@@ -21,7 +21,7 @@ def test_signature_is_bound_to_guild_and_clone():
 def test_url_points_at_api_service_and_needs_secret(monkeypatch):
     assert "/api/keep_clone_checkout?g=10&c=2&s=" in kl.checkout_url(10, 2)
     monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
-    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    monkeypatch.setattr(kl, "_cached", None)
     assert kl.checkout_url(10, 2) is None
 
 
@@ -146,3 +146,46 @@ def test_web_checkout_redirects_to_gumroad_and_logs_pending_row(monkeypatch):
     (a, k), = logged
     assert k["provider"] == "gumroad" and k["payment_type"] == "keep_clone" and k["chat_id"] == 10 and k["clone_id"] == 2
     assert k["status"] == "pending"          # never unlocked here: only the verified Gumroad ping unlocks
+
+
+def test_secret_is_created_in_the_database_automatically(monkeypatch):
+    """No Railway variable: the first service to need it stores one in bot_global_settings; the other reads the same."""
+    monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
+    monkeypatch.setattr(kl, "_cached", None)
+    store = {}
+
+    class Conn:
+        async def execute(self, q, key, val):
+            store.setdefault(key, val)           # ON CONFLICT DO NOTHING
+
+        async def fetchval(self, q, key):
+            return store[key]
+
+    class Pool:
+        def acquire(self):
+            class C:
+                async def __aenter__(s):
+                    return Conn()
+
+                async def __aexit__(s, *a):
+                    return False
+            return C()
+
+    async def pool():
+        return Pool()
+    import database
+    monkeypatch.setattr(database, "get_pool", pool)
+    asyncio.run(kl.ensure_secret())
+    first = kl.sign(10, 2)
+    monkeypatch.setattr(kl, "_cached", None)     # "the other service" starts fresh and reads the stored value
+    asyncio.run(kl.ensure_secret())
+    assert kl.sign(10, 2) == first and kl.verify(10, 2, first)
+
+
+def test_dashboard_has_park_routes_and_setting(monkeypatch):
+    from api import dash_owner_ops as ops
+    assert ops.WRITES["owner_clone_park"][2] is ops.prep_clone_park
+    assert ops.WRITES["owner_clone_unpark"][2] is ops.prep_clone_unpark
+    prep = asyncio.run(ops.prep_clone_park({}, {"clone": "7"}))
+    assert prep["target"] == "clone:7" and callable(prep["fn"])
+    assert "_error" in asyncio.run(ops.prep_clone_park({}, {}))

@@ -126,6 +126,11 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     if new["commands"] or new["interactions"] or new["locked"]:
         await load_paid(my_clone_id)
     await _resolve_free_invite()
+    try:
+        from modules import keep_clone_link
+        await keep_clone_link.ensure_secret()      # the web pay link needs the shared secret
+    except Exception:
+        logger.exception("[clone-redirect] could not load the web checkout secret")
     _state, _at, _loaded = new, time.monotonic(), True
     return _state
 
