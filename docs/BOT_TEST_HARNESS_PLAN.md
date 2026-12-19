@@ -110,3 +110,19 @@ Each phase is its own PR with tests, a handoff note (built / next), and no READM
 - Built (one-word harness panel): `@Bot test` (or `nuke`, `harness`, `attack`; also `!test`) opens a BUTTON-ONLY panel in the test server for the owner: Run all, Snapshot, Channel wave, Role wave, Simulate, Status, Stop. Shown only when every harness gate passes (anyone else gets the normal router, so nothing reveals the harness). Every button runs the same gated, confirmed handler as the AI path. Run all = one Confirm, then snapshot -> channel wave -> snapshot -> role wave, stopping if no armed snapshot exists. Tests: `tests/unit/test_harness_panel.py`.
 - Harness bots (replaces "main bot only"): `config.TEST_CLONE_IDS` (default `{11, 12}`). Empty = only the main bot; non-empty = ONLY those clones run the harness and the main bot and every other clone refuse (`th.bot_may_run`, used by `check_gates`, `check_guild` and the cog's `setup`). Because two harness bots may share the test server, every run now records the bot that started it (`test_harness_runs.clone_id`, schema 146; NULL = main bot) and each bot's dead-man timer, restart recovery, Stop and waves only touch its OWN runs; the existing one-active-run-per-server index still stops two bots testing at once. Tests: `tests/unit/test_th_clones.py`.
 - Built (bot-to-bot chat test): `testharness chat` (AI-only) and the panel's **Bot chat** button (a one-tap bot picker). The test bot @mentions another bot in the test server, that bot answers with its normal AI chat, and when it is another harness clone (`TEST_CLONE_IDS`) they keep talking. Safety: HARD CAP `th_botchat.BOT_CHAIN_MAX = 4` consecutive bot messages, counted from Discord's own reply chain (no shared state between the two processes); only a harness clone in the test server answers a bot, and only a known peer (`discord_cloned_bots.bot_user_id`), never itself; a bot-authored turn NEVER gets command tools, quick-answer/preference/memory writes, attachments or voice (`cogs/ai_tools.py`, `peer_turn`). One chat per server at a time. The report (PASS/FAIL, first-answer time, chain length, nothing past the cap) is posted in the channel. Changes nothing in the server except chat messages. Tests: `tests/unit/test_th_botchat.py`.
+
+## Restore: reuse existing channels first (2026-12-19)
+
+**Built** (`modules/guild_snapshot.py`, branch `fix/restore-reuse-existing-channels`)
+- Matching: saved id, then type + safely normalised name (same parent first, then any parent). Only one-to-one pairings are accepted; if several live items fit, the item is reported as ambiguous and nothing is created, changed or deleted.
+- Matched channels/categories get their topic, NSFW, slowmode, bitrate/limit, category, permission overwrites and order restored. A name-matched item is never renamed.
+- Creation only when nothing matches. A 403 / missing Manage Channels is reported per item, attempted once and not retried; dependents are skipped, unrelated steps are not marked failed.
+- Overwrite targets that cannot be found are reported and their current overwrite is kept; a channel is never wiped because nothing could be resolved.
+- Nothing is deleted unless `delete_extras=True`. Only the test harness cog passes it (its own test guild, gate re-checked before every call).
+- `restore()` now returns `report` (reused / updated / created / already correct / failed for permissions / ambiguous / unsupported) and `ambiguous`; the harness report posts them.
+- Tests: `tests/unit/test_restore_reuse_existing.py`.
+
+**Next**
+- Manual picker for ambiguous matches (today they are only listed).
+- Other creators (`_ai_bulk_ops`, setup wizards) already reuse by name or are explicit user requests; move them onto a shared matcher if they ever need snapshot semantics.
+- Not restorable by Discord/design: messages, threads, webhooks, integrations, member roles.
