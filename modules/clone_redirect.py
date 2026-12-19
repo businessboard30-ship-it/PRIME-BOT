@@ -60,6 +60,8 @@ def compute_state(my_clone_id: Optional[int], selected: Optional[int], approvals
 async def _resolve_free_invite() -> None:
     """Clone 1's real application id: its database row first, then the configured public application id."""
     global _free_invite
+    if _free_invite:          # resolved once per process: no repeated database reads (egress)
+        return
     import config
     app_id = None
     try:
@@ -148,11 +150,18 @@ async def load_paid(my_clone_id: int) -> None:
     _paid = paid | premium
 
 
-async def mark_paid(guild_id: int, clone_id: int) -> None:
+KEEP_CLONE_PREMIUM_DAYS = 30
+
+
+async def mark_paid(guild_id: int, clone_id: int, activated_by: int = 0) -> None:
+    """Record the one-time Keep-this-bot unlock (permanent: the bot never locks here again) and, the FIRST time only,
+    grant this server one month of Premium. Repeat calls (webhook + Verify) are harmless: no second month."""
     if not guild_id or not clone_id:
         raise ValueError("mark_paid needs a real guild_id and clone_id")
     async with (await tk._pool()).acquire() as conn:
         await _table(conn)
+        first = not await conn.fetchval(
+            "SELECT paid FROM clone_moved_guilds WHERE guild_id = $1 AND clone_id = $2", guild_id, clone_id)
         await conn.execute("INSERT INTO clone_moved_guilds (guild_id, clone_id, paid) VALUES ($1, $2, TRUE) "
                            "ON CONFLICT (guild_id, clone_id) DO UPDATE SET paid = TRUE", guild_id, clone_id)
     from modules import clone_server_takeover as sv
@@ -161,6 +170,12 @@ async def mark_paid(guild_id: int, clone_id: int) -> None:
         await conn.execute("INSERT INTO clone_takeover_holds (guild_id, from_clone, held_by) VALUES ($1, $2, 0) "
                            "ON CONFLICT DO NOTHING", guild_id, clone_id)
     _paid.add(guild_id)
+    if first:
+        try:
+            from database import db
+            await db.activate_guild_premium(guild_id, int(activated_by or 0), KEEP_CLONE_PREMIUM_DAYS, clone_id=clone_id)
+        except Exception:
+            logger.exception("[keep-clone] unlocked guild %s but the one-month Premium grant failed", guild_id)
 
 
 def choice_text(headline: str, locked: bool = False) -> str:

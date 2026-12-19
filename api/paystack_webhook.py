@@ -245,7 +245,7 @@ class handler(BaseHTTPRequestHandler):
                 clone_id = int((row or {}).get('clone_id') or (metadata or {}).get('clone_id') or 0)
                 if (row and row.get('payment_type') == 'keep_clone' and guild_id and clone_id):
                     from modules import clone_redirect
-                    await clone_redirect.mark_paid(guild_id, clone_id)
+                    await clone_redirect.mark_paid(guild_id, clone_id, int((row or {}).get('user_id') or user_id or 0))
                     await db.mark_payment_paid(reference)
                     logger.info(f"[v0] keep_clone payment {reference} confirmed — guild_id={guild_id} clone_id={clone_id}")
                 else:

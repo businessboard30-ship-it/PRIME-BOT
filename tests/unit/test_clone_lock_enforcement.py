@@ -196,7 +196,11 @@ async def test_mark_paid_unlocks_only_that_server_and_survives_restart(monkeypat
         if "discord_guild_subscriptions" in sql:
             return []
         return [{"guild_id": g} for g, c in disk if c == clone_id]
-    conn.execute, conn.fetch = execute, fetch
+    async def fetchval(sql, g, c):
+        return (g, c) in disk
+    conn.execute, conn.fetch, conn.fetchval = execute, fetch, fetchval
+    from database import db as _db
+    monkeypatch.setattr(_db, "activate_guild_premium", AsyncMock())
     class Acq:
         async def __aenter__(self): return conn
         async def __aexit__(self, *a): return False
@@ -265,3 +269,33 @@ async def test_active_premium_server_bypasses_lock_but_others_do_not(monkeypatch
     assert cr.current("commands", GUILD, BUYER) is None
     assert cr.current("commands", OTHER_GUILD, BUYER)
     assert not cr.locked_for_guild(GUILD, BUYER) and cr.locked_for_guild(OTHER_GUILD, BUYER)
+
+
+@pytest.mark.asyncio
+async def test_keep_clone_payment_grants_one_month_premium_once_and_stays_unlocked(monkeypatch):
+    from database import db
+    disk = set(); granted = []
+    conn = MagicMock()
+    async def execute(sql, *a):
+        if sql.startswith("INSERT INTO clone_moved_guilds"):
+            disk.add((a[0], a[1]))
+    async def fetchval(sql, g, c):
+        return (g, c) in disk
+    conn.execute, conn.fetchval = execute, fetchval
+    class Acq:
+        async def __aenter__(self): return conn
+        async def __aexit__(self, *a): return False
+    async def _pool(): return SimpleNamespace(acquire=lambda: Acq())
+    monkeypatch.setattr(cr.tk, "_pool", _pool)
+    import modules.clone_server_takeover as sv
+    monkeypatch.setattr(sv, "_ensure", AsyncMock())
+    async def act(guild_id, by, days, clone_id=None): granted.append((guild_id, by, days, clone_id))
+    monkeypatch.setattr(db, "activate_guild_premium", act)
+    monkeypatch.setattr(cr, "_paid", set())
+    await cr.mark_paid(GUILD, 3, BUYER)
+    await cr.mark_paid(GUILD, 3, BUYER)          # webhook + Verify both fire: still one month only
+    assert granted == [(GUILD, BUYER, 30, 3)]
+    # Premium lapses after the month, but the one-time unlock keeps the clone unlocked.
+    monkeypatch.setattr(cr, "_paid", set())
+    monkeypatch.setattr(cr, "_state", dict(cr.OFF, locked=True)); monkeypatch.setattr(cr, "_at", 1e12)
+    assert ((GUILD, 3) in disk)
