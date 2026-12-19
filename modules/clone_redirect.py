@@ -280,6 +280,7 @@ def is_keep_clone_payment_interaction(interaction) -> bool:
             label = (getattr(component, "label", None) or "").strip().casefold()
             return (
                 ("verify" in label and "paid" in label)
+                or label == "check status"
                 or "paystack" in label
                 or "gumroad" in label
             )
