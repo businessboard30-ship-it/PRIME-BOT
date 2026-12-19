@@ -547,6 +547,8 @@ LEVEL_CARD_TRIAL_DAYS = 5          # free trial of the custom level-up card, onc
 # CAT_API_KEY is live (see __getattr__ at the bottom).
 TOPGG_WEBHOOK_SECRET = os.getenv("TOPGG_WEBHOOK_SECRET", "")
 TOPGG_BOT_ID = os.getenv("TOPGG_BOT_ID", "1539561247299604610")  # public application ID
+# Clone 1 (free Welcome Bot) application id used for the lock-notice invite; the Clone 1 database row wins when present.
+FREE_BOT_APPLICATION_ID = os.getenv("FREE_BOT_APPLICATION_ID", "").strip() or None
 TOPGG_VOTE_URL = os.getenv("TOPGG_VOTE_URL") or (
     f"https://top.gg/bot/{TOPGG_BOT_ID}/vote" if TOPGG_BOT_ID else ""
 )
