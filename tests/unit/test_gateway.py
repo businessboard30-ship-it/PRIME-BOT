@@ -276,3 +276,35 @@ def test_clone_id_from_argv_both_spellings(monkeypatch):
     for argv, want in ((["x", "--clone-id", "7"], "7"), (["x", "--clone-id=7"], "7"), (["x"], "main"), (["x", "--clone-id", "abc"], "main")):
         monkeypatch.setattr("sys.argv", argv)
         assert _clone_id_from_argv() == want
+
+
+# ---- db_meter ----
+def test_db_meter_counts_without_capturing_parameters(monkeypatch):
+    import asyncpg
+    from modules import db_meter
+    db_meter._stats.clear()
+
+    class Rec(dict):
+        pass
+
+    async def fake_fetch(self, q, *a, **k):
+        return [Rec(a="x" * 10, b=1)] * 3
+
+    async def fake_fetchrow(self, q, *a, **k):
+        return None
+    monkeypatch.setattr(asyncpg.Connection, "fetch", fake_fetch)
+    monkeypatch.setattr(asyncpg.Connection, "fetchrow", fake_fetchrow)
+    c = object.__new__(db_meter.MeteredConnection)
+    run(c.fetch("SELECT  a,\n b FROM t WHERE id = $1", "SECRET-PASSWORD"))
+    run(c.fetchrow("SELECT 1", "SECRET-PASSWORD"))
+    snap = db_meter.snapshot()
+    top = snap["queries"][0]
+    assert top["sql"] == "SELECT a, b FROM t WHERE id = $1" and top["calls"] == 1 and top["rows"] == 3 and top["est_bytes"] > 0
+    assert "SECRET" not in json.dumps(snap)
+    assert "est. MB" in db_meter.report([snap])
+
+
+def test_db_meter_can_be_disabled(monkeypatch):
+    from modules import db_meter
+    monkeypatch.setenv("DBMETER", "0")
+    assert db_meter.pool_kwargs() == {}

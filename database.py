@@ -565,8 +565,13 @@ async def get_pool():
             # Hand idle connections back to Postgres: the main bot, the API and every clone process each hold their own pool,
             # and Postgres has a hard connection cap ("too many clients already").
             max_inactive_connection_lifetime=60.0,
+            **__import__("modules.db_meter", fromlist=["pool_kwargs"]).pool_kwargs(),  # query counting, see modules/db_meter.py
         )
         _pool_loop = current_loop
+        try:
+            __import__("modules.db_meter", fromlist=["start_flusher"]).start_flusher()
+        except Exception:
+            pass
     return _pool
 
 

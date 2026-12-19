@@ -55,7 +55,13 @@ class handler(BaseHTTPRequestHandler):
             sent = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
             if not token or not hmac.compare_digest(token, sent):
                 return self._send(401, {"ok": False, "error": "unauthorized"})
-            return self._send(200, st["meter"].summary((q.get("day") or [None])[0]))
+            out = st["meter"].summary((q.get("day") or [None])[0])
+            try:
+                from modules import db_meter
+                out["db_queries_by_process"] = asyncio.run(db_meter.load_all())  # which queries cause database traffic
+            except Exception:
+                out["db_queries_by_process"] = []
+            return self._send(200, out)
         self._send(200, {"ok": True, "enabled": bool(st["cfg"])})
 
     def do_POST(self):
