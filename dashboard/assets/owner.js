@@ -1501,15 +1501,22 @@
       var BUILD = {
         move: function (box) {
           function opt(c) { return h("option", { value: String(c.clone_id), text: botName(c.clone_id) }); }
-          var from = h("select", { "aria-label": "Old bot" }, [h("option", { value: "", text: "All other clones" })].concat(cards.map(opt)));
-          from.value = t.source != null ? String(t.source) : "";
-          from.onchange = function () { post("owner_clone_source_set", { clone: from.value }); };
+          var from = h("select", { "aria-label": "Source bots to consolidate", multiple: true, size: Math.min(6, Math.max(3, cards.length + 1)) },
+            [h("option", { value: "*", text: "All other clones" })].concat(cards.filter(function (c) { return c.clone_id !== chosen && c.role !== "Retired"; }).map(opt)));
+          Array.from(from.options).forEach(function (o) {
+            o.selected = t.source == null ? o.value === "*" : o.value !== "*" && t.source.indexOf(Number(o.value)) >= 0;
+          });
+          from.onchange = function () {
+            var selected = Array.from(from.selectedOptions).map(function (o) { return o.value; });
+            if (selected.indexOf("*") >= 0) post("owner_clone_source_set", { clones: [] });
+            else post("owner_clone_source_set", { clones: selected });
+          };
           var to = h("select", { "aria-label": "New bot" }, [h("option", { value: "", text: "Choose a bot" })].concat(
             cards.filter(function (c) { return c.clone_id === chosen || (c.eligible && c.role !== "Retired"); }).map(opt)));
           to.value = chosen == null ? "" : String(chosen);
           to.onchange = function () { post("owner_clone_replacement_set", { clone: to.value }); };
-          box.appendChild(step(1, "Choose the bots", "Changing the new bot switches everything in step 2 off.",
-            h("div", { class: "cm-route" }, field("Move from", from), h("span", { class: "cm-arrow", "aria-hidden": "true", text: "→" }), field("Move to", to))));
+          box.appendChild(step(1, "Choose the bots", "Select one or more source bots and one active replacement. Changing either selection switches approvals off.",
+            h("div", { class: "cm-route" }, field("Move from (select multiple)", from), h("span", { class: "cm-arrow", "aria-hidden": "true", text: "→" }), field("Move to", to))));
           box.appendChild(step(2, "Choose what happens", "Switches take effect immediately for the selected replacement. You can turn them off any time.",
             h("div", null, sw("replacement_mode"),
               h("h4", { text: "Tell people" }), sw("command_redirect"), sw("interaction_redirect"),
