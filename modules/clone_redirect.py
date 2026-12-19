@@ -263,20 +263,27 @@ async def pay(interaction) -> None:
 
 
 def is_keep_clone_payment_interaction(interaction) -> bool:
-    """Allow only the actual ephemeral checkout controls through a clone lock.
+    """Allow only Keep this bot checkout controls through a clone lock.
 
-    Never grant a timed, user-wide interaction bypass: that accidentally made
-    every old server panel usable for 15 minutes after someone pressed Pay.
+    A timed user-wide bypass would make every old server panel usable after
+    someone presses Pay. Match the clicked component label instead.
     """
     msg = getattr(interaction, "message", None)
-    if msg is None:
+    data = getattr(interaction, "data", None) or {}
+    custom_id = data.get("custom_id")
+    if msg is None or not custom_id:
         return False
-    if any((getattr(embed, "title", None) or "").strip().casefold() == "keep this bot"
-           for embed in (getattr(msg, "embeds", None) or [])):
-        return True
-    content = getattr(msg, "content", "") or ""
-    flags = getattr(msg, "flags", None)
-    return bool(getattr(flags, "ephemeral", False) and "Where are you paying from?" in content)
+    for row in (getattr(msg, "components", None) or []):
+        for component in (getattr(row, "children", None) or []):
+            if getattr(component, "custom_id", None) != custom_id:
+                continue
+            label = (getattr(component, "label", None) or "").strip().casefold()
+            return (
+                ("verify" in label and "paid" in label)
+                or "paystack" in label
+                or "gumroad" in label
+            )
+    return False
 
 
 def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> bool:
