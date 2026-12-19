@@ -63,7 +63,8 @@ OTHER = {"instance_id": "ffff0000", "service": "clone-service", "host": "abc", "
 
 
 @pytest.fixture(autouse=True)
-def _fresh_memory():
+def _fresh_memory(monkeypatch):
+    monkeypatch.setenv("DUPLICATE_ALERT_DM", "1")      # the DM is off unless this is set; most tests exercise the DM itself
     di._seen.clear()
     yield
     di._seen.clear()
@@ -90,6 +91,12 @@ def test_a_second_live_copy_dms_the_owner_with_where_each_runs():
     (msg,) = bot.user.sent
     assert "Clone #12 is running 2 times" in msg and "clone-service" in msg and "ffff0000" in msg and di.INSTANCE_ID in msg
     assert "CLONE_MANAGER_EXCLUDE_IDS" in msg and "`12`" in msg and len(msg) <= 2000   # different services: manager advice
+
+
+def test_the_dm_is_off_by_default_so_nobody_is_messaged(monkeypatch):
+    monkeypatch.delenv("DUPLICATE_ALERT_DM", raising=False)
+    db, bot = DB([OTHER]), Bot(12)
+    assert two_beats(bot, db) is False and bot.user.sent == []
 
 
 def test_the_alert_is_rate_limited_across_copies():
