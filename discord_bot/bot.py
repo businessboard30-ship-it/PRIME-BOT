@@ -1420,6 +1420,14 @@ async def main():
         bot = AnimeBotDiscord(clone_id=args.clone_id)
         try:
             async with bot:
+                if args.clone_id is not None:   # clones only: the main bot's shutdown path is untouched
+                    # The supervisor parks fully-locked clones with SIGTERM: close the gateway and DB pool cleanly.
+                    try:
+                        import signal
+                        asyncio.get_running_loop().add_signal_handler(
+                            signal.SIGTERM, lambda b=bot: asyncio.ensure_future(b.close()))
+                    except (NotImplementedError, RuntimeError):
+                        pass
                 await bot.start(token)
             return  # bot.start() only returns on a clean shutdown
         except discord.HTTPException as e:

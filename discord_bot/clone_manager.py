@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from typing import Dict, Optional
 
 from database import db
+from discord_bot import clone_lock_status as _lock_status
 
 logging.basicConfig(
     level=logging.INFO,
@@ -56,6 +57,7 @@ STABLE_UPTIME_SECONDS = 300
 # start on the same host while this one is alive (see _acquire_singleton_lock).
 LOCK_PATH = "/tmp/prime_bot_clone_manager.lock"
 _lock_fh = None
+_last_parked: set = set()   # only used to log parking changes once
 
 
 class ManagedClone:
@@ -308,7 +310,24 @@ async def _reconcile(managed: Dict[int, ManagedClone]):
             logger.info(f"Not running clone(s) {skipped} here: listed in CLONE_MANAGER_EXCLUDE_IDS (hosted separately).")
         active = [c for c in active if c["clone_id"] not in excluded]
 
+    # Park clones whose every server is locked/unpaid (opt-in). Any failure => nothing is parked, so a clone is
+    # never stopped because a status query failed. A parked clone stays "active" in the database; it is simply
+    # not spawned, and the next poll restarts it as soon as a server has verified paid access.
+    parked: set = set()
+    if _lock_status.auto_stop_enabled() and active:
+        try:
+            parked = await _lock_status.find_parkable_clones(c["clone_id"] for c in active)
+        except Exception as e:
+            logger.error(f"Couldn't verify clone lock/payment status ({e}) — leaving every clone as it is")
+            parked = set()
+        else:
+            if parked != _last_parked:
+                logger.info(f"Parked (all servers locked, process stopped): {sorted(parked)}")
+                _last_parked.clear()
+                _last_parked.update(parked)
+    active = [c for c in active if c["clone_id"] not in parked]
     active_ids = {c["clone_id"] for c in active}
+    # Only a *verified* parkable result reaches here; on error `parked` is empty so running clones are untouched.
 
     # Stop and drop anything that's no longer marked active (deactivated
     # via /removeclone, or the row was deleted).

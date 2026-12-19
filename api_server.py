@@ -144,6 +144,7 @@ asyncio.run = _run_on_shared_loop
 # classes (e.g. api.legal_pages's TermsHandler/PrivacyHandler).
 ROUTES = {
     "/api/paystack_webhook": "api.paystack_webhook",
+    "/api/keep_clone_checkout": "api.keep_clone_checkout",
     "/api/discord_dashboard": "api.discord_dashboard",
     "/api/cron_discord_announcements": "api.cron_discord_announcements",
     "/api/cron_discord_owner_broadcast": "api.cron_discord_owner_broadcast",
