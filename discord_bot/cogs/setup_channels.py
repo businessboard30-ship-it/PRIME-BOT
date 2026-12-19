@@ -263,16 +263,16 @@ async def scan_missing_channels(guild: discord.Guild, clone_id: int | None) -> l
         await db.set_leveling_config(guild.id, clone_id=clone_id, announce_channel_id=recovered["level-ups"].id)
 
     # --- core (DB-backed) ---
-    if not welcome.get("channel_id") and "welcome" not in dismissed:
+    if not welcome.get("channel_id") and "welcome" not in recovered and "welcome" not in dismissed:
         missing.append(_entry("welcome", CORE_CHANNELS, custom_names))
 
-    if not automod.get("log_channel_id") and "mod-logs" not in dismissed:
+    if not automod.get("log_channel_id") and "mod-logs" not in recovered and "mod-logs" not in dismissed:
         missing.append(_entry("mod-logs", CORE_CHANNELS, custom_names))
 
-    if not bump_cfg.get("bump_channel_id") and "bump" not in dismissed:
+    if not bump_cfg.get("bump_channel_id") and "bump" not in recovered and "bump" not in dismissed:
         missing.append(_entry("bump", CORE_CHANNELS, custom_names))
 
-    if not leveling_cfg.get("announce_channel_id") and "level-ups" not in dismissed:
+    if not leveling_cfg.get("announce_channel_id") and "level-ups" not in recovered and "level-ups" not in dismissed:
         missing.append(_entry("level-ups", CORE_CHANNELS, custom_names))
 
     # --- soft (keyword-heuristic) ---
