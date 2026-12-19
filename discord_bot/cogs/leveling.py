@@ -75,6 +75,27 @@ XP_MIN = 15
 XP_MAX = 25
 XP_COOLDOWN_SECONDS = 60
 
+# (guild, user, clone) -> monotonic time this process last GRANTED them XP. The database enforces the cooldown atomically
+# (add_xp); this only lets on_message skip its reads (xp row, two boost lookups) for a message the database would reject
+# anyway. It is set only after a grant, so it can never make a member wait longer than the real cooldown.
+_recent_xp: dict = {}
+_RECENT_XP_MAX = 50000
+
+
+def _xp_on_local_cooldown(key) -> bool:
+    last = _recent_xp.get(key)
+    return last is not None and (time.monotonic() - last) < XP_COOLDOWN_SECONDS
+
+
+def _note_xp_granted(key) -> None:
+    now = time.monotonic()
+    if len(_recent_xp) >= _RECENT_XP_MAX:
+        for k in [k for k, t in _recent_xp.items() if now - t >= XP_COOLDOWN_SECONDS]:
+            _recent_xp.pop(k, None)
+        if len(_recent_xp) >= _RECENT_XP_MAX:
+            _recent_xp.clear()
+    _recent_xp[key] = now
+
 XP_RATE_MULTIPLIERS = {"slow": 0.5, "default": 1.0, "fast": 1.5}
 
 # Maximum combined XP multiplier (xp_rate * per-user boost * server boost).
@@ -308,6 +329,9 @@ class LevelingCog(GuildOnlyCog):
         if message.author.bot or message.guild is None:
             return
         clone_id = getattr(self.bot, "clone_id", None)
+        xp_key = (message.guild.id, message.author.id, clone_id)
+        if _xp_on_local_cooldown(xp_key):
+            return  # the database would reject this message's XP too; skip the reads that precede that check
         current = await db.get_xp(message.guild.id, message.author.id, clone_id=clone_id)
         old_level = leveling.compute_level(current["total_xp"])
         config = await db.get_leveling_config(message.guild.id, clone_id=clone_id)
@@ -342,6 +366,7 @@ class LevelingCog(GuildOnlyCog):
         )
         if row is None:
             return
+        _note_xp_granted(xp_key)
         new_level = row["level"]
         new_total = row["total_xp"]
 
