@@ -1676,13 +1676,25 @@
             ? "This is a secret. Its current value is never shown. Enter a new value only if you want to replace it."
             : "Enter the full value you want the bots to use.";
           var saveBtn = h("button", { class: "btn", type: "button", text: "Save changes" });
+          var testBtn = h("button", { class: "btn sm ghost", type: "button", text: "Test variable", disabled: !x.set });
           var resetBtn = h("button", { class: "btn sm ghost", type: "button", text: "Reset to Railway value", disabled: !x.set });
           editor.appendChild(h("div", { class: "owner-bar" },
             h("div", null, h("h3", { text: x.label }), h("p", { class: "muted", text: x.name }))));
           editor.appendChild(h("p", { class: "muted", text: (x.state || (x.set ? "Configured" : "Not configured")) + (x.restart ? " · A restart is required for this change." : " · Changes apply to running processes where supported.") }));
           editor.appendChild(h("label", null, "New value", value));
           editor.appendChild(h("p", { class: "muted", text: note }));
-          editor.appendChild(h("div", { class: "owner-bar" }, saveBtn, resetBtn));
+          var testResult = h("p", { class: "muted", text: "Test checks the currently saved value, not unsaved text." });
+          editor.appendChild(h("div", { class: "owner-bar" }, saveBtn, testBtn, resetBtn));
+          editor.appendChild(testResult);
+          testBtn.addEventListener("click", function () {
+            testBtn.disabled = true; testBtn.textContent = "Testing…";
+            api("owner_env_test", { name: x.name }).then(function (r) {
+              var label = r.result === "ok" ? "Test passed: " : r.result === "bad" ? "Test failed: " : "Test result unavailable: ";
+              testResult.textContent = label + r.message;
+              testResult.className = r.result === "ok" ? "good" : r.result === "bad" ? "bad" : "muted";
+              toast(label + r.message, r.result === "ok" ? "ok" : r.result === "bad" ? "bad" : "info");
+            }).catch(fail).then(function () { testBtn.disabled = false; testBtn.textContent = "Test variable"; });
+          });
           saveBtn.addEventListener("click", function () {
             var raw = value.value.trim();
             if (!raw) { toast("Enter a value before saving.", "bad"); value.focus(); return; }
