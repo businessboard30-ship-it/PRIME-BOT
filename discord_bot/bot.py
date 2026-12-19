@@ -696,6 +696,20 @@ class AnimeBotDiscord(commands.Bot):
 
         return None
 
+    async def _prewarm_automod_with_retry(self) -> None:
+        """Warm the automod cache; if the database is congested the single bulk query can fail (or time out), which used to
+        leave every guild on the slow per-guild miss path. Retry only the guilds still missing, with backoff."""
+        ids = [g.id for g in self.guilds]
+        for delay in (0, 5, 15, 30, 60):
+            if delay:
+                await asyncio.sleep(delay)
+            missing = [g for g in ids if (g, self.clone_id) not in db._automod_config_cache]
+            if not missing:
+                return
+            await db.prewarm_automod_cache(missing, self.clone_id)
+        logger.warning("[automod-cache] prewarm gave up with %d guild(s) still uncached",
+                       len([g for g in ids if (g, self.clone_id) not in db._automod_config_cache]))
+
     async def on_ready(self):
         label = "main bot" if self.clone_id is None else f"clone #{self.clone_id}"
         # Random per-process id + OS pid, logged once per connection. If
@@ -712,8 +726,7 @@ class AnimeBotDiscord(commands.Bot):
         # One bulk query warms the automod cache for every guild, instead of one slow pool connect per guild on its first
         # message. Background task: never delays startup.
         if getattr(self, "_automod_prewarm_task", None) is None:
-            self._automod_prewarm_task = asyncio.create_task(
-                db.prewarm_automod_cache([g.id for g in self.guilds], self.clone_id))
+            self._automod_prewarm_task = asyncio.create_task(self._prewarm_automod_with_retry())
         # One-time "what's new + Music" post in each server's main channel (never the mod-log). Claimed per server in the
         # DB before sending, so it can't repeat; fire-and-forget so it never delays startup.
         if getattr(self, "_music_announce_task", None) is None:
@@ -796,6 +809,7 @@ class AnimeBotDiscord(commands.Bot):
 
     async def on_guild_join(self, guild: discord.Guild):
         logger.info(f"Joined guild: {guild.name} ({guild.id})")
+        asyncio.create_task(db.prewarm_automod_cache([guild.id], self.clone_id))  # first message in a new server shouldn't pay a cold DB fetch
         await self._handle_new_guild(guild)
 
     async def _auto_migrate_after_join(self, guild_id: int):
