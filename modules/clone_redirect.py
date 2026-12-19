@@ -146,6 +146,8 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
     if target_invite:
         view.add_item(discord.ui.Button(label="Transfer FAQ", url=config.TRANSFER_FAQ_URL, row=1))
+    # Support is useful on every lock notice, even when there is no replacement invite.
+    if config.DISCORD_SUPPORT_SERVER_INVITE:
         view.add_item(discord.ui.Button(label="Support server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
     return view
 
@@ -302,10 +304,12 @@ async def _loop(bot) -> None:
 
 
 async def _reply(interaction, text: str) -> None:
-    """Answer an old interaction at once with an ephemeral message; never raise."""
+    """Answer an old interaction at once; locked replies include the payment/support buttons."""
     try:
         if not interaction.response.is_done():
-            await interaction.response.send_message(text, ephemeral=True)
+            guild_id = getattr(interaction, "guild_id", None)
+            view = choice_view(guild_id) if guild_id and locked_for_guild(guild_id) else None
+            await interaction.response.send_message(text, ephemeral=True, view=view)
     except Exception:
         logger.debug("[clone-redirect] reply failed", exc_info=True)
 

@@ -1541,14 +1541,10 @@
               else if (isNew) acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop using as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: "" }); } }));
               else if (c.eligible) acts.appendChild(h("button", { class: "btn sm", text: "Use as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: String(c.clone_id) }); } }));
               if (c.locked) acts.appendChild(h("button", { class: "btn sm danger", text: "Unlock bot", onclick: function () {
-                typedTakeover("UNLOCK", "Unlock clone #" + c.clone_id + " across all servers. Per-server payments already made remain recorded.").then(function (confirm) {
-                  if (confirm !== null) post("owner_clone_unlock", { clone: String(c.clone_id), confirm: confirm });
-                });
+                post("owner_clone_unlock", { clone: String(c.clone_id) });
               } }));
               else acts.appendChild(h("button", { class: "btn sm ghost", text: "Lock bot", onclick: function () {
-                typedTakeover("LOCK", "Lock clone #" + c.clone_id + " across all servers. It stays online, but every server must pay $10 once to unlock its own access.").then(function (confirm) {
-                  if (confirm !== null) post("owner_clone_lock", { clone: String(c.clone_id), confirm: confirm });
-                });
+                post("owner_clone_lock", { clone: String(c.clone_id) });
               } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
                 typedTakeover("STOP", "Stop clone #" + c.clone_id + ". Its servers lose the bot until it is relinked.").then(function (confirm) {
