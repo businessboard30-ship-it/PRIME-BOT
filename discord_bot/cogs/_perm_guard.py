@@ -124,7 +124,7 @@ async def global_interaction_check(interaction: discord.Interaction) -> bool:
     if clone_quiet.silenced(interaction.guild_id):
         raise ControlBlocked("This server is moving to the new bot. Try again in a few minutes.")
     if getattr(interaction.client, "clone_id", None) is not None:   # clones only; the main bot never redirects
-        text = clone_redirect.current("commands", interaction.guild_id)
+        text = clone_redirect.current("commands", interaction.guild_id, interaction.user.id)
         # Keep conversational AI available on retiring clones. Its normal
         # answer includes a deterministic replacement-invite footer; other
         # slash commands continue to use the retirement redirect.
