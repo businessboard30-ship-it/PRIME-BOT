@@ -106,7 +106,7 @@ class CloneHealthCog(commands.Cog):
         of the support server. Each clone receives only its own webhook destination.
         """
         now = time.time()
-        if now - self._join_channels_checked_at < 300:
+        if now - self._join_channels_checked_at < 60:
             return
         self._join_channels_checked_at = now
         guild = self.bot.get_guild(int(getattr(config, "DISCORD_SUPPORT_SERVER_ID", 0) or 0))
