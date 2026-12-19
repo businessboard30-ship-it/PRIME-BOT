@@ -49,6 +49,6 @@ async def prep_env_reset(sess, body):
         return {"message": f"{name} reset to its Railway value.", "name": name}
     return {"target": name, "detail": {"operation": "reset"}, "fn": fn}
 
-ROUTES = {"owner_env": ("config", env_list)}
+ROUTES = {"owner_env": ("config", env_list), "owner_env_test": ("config", env_test)}
 WRITES = {"owner_env_save": ("config", 20, prep_env_save),
           "owner_env_reset": ("config", 20, prep_env_reset)}
