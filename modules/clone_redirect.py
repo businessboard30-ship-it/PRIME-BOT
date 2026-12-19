@@ -172,6 +172,40 @@ LEAVE_AFTER_HOURS = 48
 NOTICES_PER_PASS = 20          # paced so a big clone does not send a burst of messages
 
 
+async def notify_locked_servers(bot) -> None:
+    """Tell every existing unpaid guild about the lock, once per lock cycle."""
+    import discord
+    my_id = getattr(bot, "clone_id", None)
+    if my_id is None or not _state.get("locked"):
+        return
+    async with (await tk._pool()).acquire() as conn:
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+            "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))"
+        )
+        done = {r["guild_id"] for r in await conn.fetch(
+            "SELECT guild_id FROM clone_lock_notices WHERE clone_id = $1", my_id
+        )}
+    for guild in [g for g in bot.guilds if g.id not in done and g.id not in _paid][:NOTICES_PER_PASS]:
+        text = choice_text("This bot is locked", locked=True)
+        sent = False
+        for channel in [guild.system_channel] + list(guild.text_channels):
+            if channel and channel.permissions_for(guild.me).send_messages:
+                try:
+                    await channel.send(text, view=choice_view(guild.id))
+                    sent = True
+                    break
+                except discord.HTTPException:
+                    continue
+        if sent:
+            async with (await tk._pool()).acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO clone_lock_notices (guild_id, clone_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                    guild.id, my_id
+                )
+        await asyncio.sleep(1)
+
+
 async def _notice_table(conn) -> None:
     await conn.execute("CREATE TABLE IF NOT EXISTS clone_leave_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
                        "timed BOOLEAN NOT NULL, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id, timed))")
@@ -253,7 +287,10 @@ async def _loop(bot) -> None:
             logger.exception("[clone-redirect] refresh failed")
         try:
             if bot.is_ready():
-                await notify_transfers(bot)
+                if _state.get("locked"):
+                    await notify_locked_servers(bot)
+                else:
+                    await notify_transfers(bot)
         except Exception:
             logger.exception("[clone-redirect] transfer notice failed")
         await asyncio.sleep(REFRESH_SECONDS)
