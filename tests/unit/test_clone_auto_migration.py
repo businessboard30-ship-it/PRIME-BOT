@@ -357,6 +357,9 @@ def test_the_join_handler_never_blocks_on_the_migration():
 def test_the_reconciliation_pass_is_bounded_and_scans_wide_only_rarely():
     assert cq.BATCH <= 5 and cq.ORPHAN_SCAN_TICKS >= 120 and cq.RETRY_SECONDS >= 300
     assert tk.in_scope(5, None) and not tk.in_scope(6, 5)
+    assert tk.in_scope(5, [5, 6]) and tk.in_scope(6, [5, 6])
+    assert not tk.in_scope(7, [5, 6])
+    assert not tk.in_scope(5, [])
 
 
 # ---- dashboard payload (pure) --------------------------------------------------------------------------------------------
