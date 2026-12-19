@@ -33,6 +33,12 @@ class PaymentWatchCog(commands.Cog):
             if st == "changed":
                 from gumroad_payments import _alert_owner
                 await _alert_owner("🔧 " + why)
+            from modules import gumroad_sales_sync
+            sync = await gumroad_sales_sync.reconcile()      # first run = the whole sales history; later runs = last 30 days
+            if sync.get("full_history") and sync.get("complete"):
+                from gumroad_payments import _alert_owner
+                await _alert_owner(f"📥 Gumroad history imported: {sync['fetched']} sales, {sync['imported_new']} new, "
+                                   f"{sync['matched']} matched to Discord users, {sync['unmatched']} unmatched, {sync['refunded_seen']} refunded.")
             done = await payment_recover.recover_missed_sales()
             fixed = [r for r, m in done.items() if m == "ok"]
             if fixed:
