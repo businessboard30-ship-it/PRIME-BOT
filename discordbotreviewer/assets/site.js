@@ -1,5 +1,5 @@
 (() => {
-  const API = "https://web-production-6ab6d926.up.railway.app/api/public_bot_directory";
+  const API = "https://dashboard-api-production-03bd3204.up.railway.app/api/public_bot_directory";
   const grid = document.getElementById("bot-grid");
   const search = document.getElementById("search");
   const sort = document.getElementById("sort");
