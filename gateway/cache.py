@@ -115,4 +115,10 @@ class Cache:
 def make_cache(redis_url: str = None) -> Cache:
     import os
     redis_url = os.environ.get("GATEWAY_REDIS_URL", "") if redis_url is None else redis_url
-    return Cache(RedisBackend(redis_url) if redis_url else MemoryBackend())
+    if redis_url:
+        try:
+            return Cache(RedisBackend(redis_url))
+        except Exception as exc:  # missing redis package or unusable URL: keep the gateway up on the in-process cache
+            import logging
+            logging.getLogger(__name__).warning("GATEWAY_REDIS_URL unusable (%s); using the in-process cache", type(exc).__name__)
+    return Cache(MemoryBackend())

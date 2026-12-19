@@ -47,8 +47,20 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
         return len(raw)
 
+    def _state_or_reply(self):
+        """Startup problems get a 503 naming only the exception type (never its text), and are logged in full."""
+        try:
+            return _get_state()
+        except Exception as exc:
+            import logging
+            logging.getLogger("data_gateway").exception("gateway startup failed")
+            self._send(503, {"ok": False, "error": "gateway_init_failed", "detail": type(exc).__name__})
+            return None
+
     def do_GET(self):
-        st = _get_state()
+        st = self._state_or_reply()
+        if st is None:
+            return
         q = parse_qs(urlparse(self.path).query)
         if "stats" in q:
             token = os.environ.get("GATEWAY_ADMIN_TOKEN", "")
@@ -65,7 +77,9 @@ class handler(BaseHTTPRequestHandler):
         self._send(200, {"ok": True, "enabled": bool(st["cfg"])})
 
     def do_POST(self):
-        st = _get_state()
+        st = self._state_or_reply()
+        if st is None:
+            return
         if not st["cfg"]:
             return self._send(503, {"ok": False, "error": "gateway_disabled"})
         try:

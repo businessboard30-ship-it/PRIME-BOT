@@ -398,3 +398,12 @@ def test_autoresponders_gateway_down_falls_back_to_database(monkeypatch):
     d._autoresponders_cache = {}
     d._AUTORESPONDERS_CACHE_TTL_SECONDS = 300
     assert run(d.get_autoresponders(9, None))[0]["id"] == 3 and pool.calls == 1
+
+
+def test_unusable_redis_falls_back_to_memory_cache(monkeypatch):
+    import gateway.cache as gc
+
+    def boom(url):
+        raise ImportError("no redis")
+    monkeypatch.setattr(gc, "RedisBackend", boom)
+    assert isinstance(gc.make_cache("redis://x").backend, gc.MemoryBackend)
