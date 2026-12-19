@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 REFRESH_SECONDS = 20
 STALE_SECONDS = 120
-OFF: Dict[str, Any] = {"commands": False, "interactions": False, "invite": None, "replacement": None}
+OFF: Dict[str, Any] = {"commands": False, "interactions": False, "invite": None, "replacement": None, "locked": False}
 _state: Dict[str, Any] = dict(OFF)
 _at = 0.0
 
@@ -72,8 +72,17 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
     if not tk.in_scope(my_clone_id, st.get("source")):
         _state = dict(OFF)
+    # Manual owner lock is independent of takeover/retirement and never stops the process.
+    async with (await tk._pool()).acquire() as conn:
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
+            "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)"
+        )
+        _state["locked"] = bool(await conn.fetchval(
+            "SELECT locked FROM clone_lock_state WHERE clone_id = $1", my_clone_id
+        ))
     _state["timed"] = bool(_state["invite"]) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
-    if _state["commands"] or _state["interactions"]:
+    if _state["commands"] or _state["interactions"] or _state["locked"]:
         await load_paid(my_clone_id)
     _at = time.monotonic()
     return _state
@@ -113,9 +122,13 @@ async def mark_paid(guild_id: int, clone_id: int) -> None:
     _paid.add(guild_id)
 
 
-def choice_text(headline: str) -> str:
-    """The two choices, in the same words wherever a server is asked to pick."""
+def choice_text(headline: str, locked: bool = False) -> str:
+    """Explain a global clone lock and its per-server one-time unlock."""
     import config
+    if locked:
+        return (f"🔒 **{headline}**\nThis bot is locked by its owner. It remains online, but its features are paused in this server.\n\n"
+                f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this bot for this server only. "
+                "Other servers must unlock separately.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
             "**Move to the new bot (free):** add it, and your server's settings and progress can be carried across.\n"
             f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once, for this server):** nothing to re-post or set up again, "
@@ -126,11 +139,14 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     import discord
     import config
     view = discord.ui.View(timeout=None)
-    view.add_item(discord.ui.Button(label="Add the new bot (free)", url=invite or _state["invite"]))
-    view.add_item(discord.ui.Button(label=f"Keep using this bot (${config.KEEP_CLONE_FEE_USD:g})",
+    target_invite = invite or _state.get("invite")
+    if target_invite:
+        view.add_item(discord.ui.Button(label="Add the new bot (free)", url=target_invite))
+    view.add_item(discord.ui.Button(label=f"Keep this bot (${config.KEEP_CLONE_FEE_USD:g})",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
-    view.add_item(discord.ui.Button(label="Transfer FAQ", url=config.TRANSFER_FAQ_URL, row=1))
-    view.add_item(discord.ui.Button(label="Support server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
+    if target_invite:
+        view.add_item(discord.ui.Button(label="Transfer FAQ", url=config.TRANSFER_FAQ_URL, row=1))
+        view.add_item(discord.ui.Button(label="Support server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
     return view
 
 
@@ -140,9 +156,10 @@ async def on_join(bot, guild) -> bool:
     if my_id is None:
         return False
     await refresh(my_id)
-    if not (_state["commands"] or _state["interactions"]) or guild.id in _paid:
+    if not (_state.get("locked") or _state["commands"] or _state["interactions"]) or guild.id in _paid:
         return False
-    text = choice_text("This bot has moved")
+    text = choice_text("This bot is locked" if _state.get("locked") else "This bot has moved",
+                       locked=bool(_state.get("locked")))
     targets = [guild.system_channel] + list(guild.text_channels)
     for channel in targets:
         if channel and channel.permissions_for(guild.me).send_messages:
@@ -221,6 +238,10 @@ def current(kind: str, guild_id: Optional[int] = None) -> Optional[str]:
         return None
     if guild_id in _paid:
         return None
+    if _state.get("locked"):
+        import config
+        return (f"🔒 This bot is locked in this server. An administrator can unlock it once for "
+                f"${config.KEEP_CLONE_FEE_USD:g} using the **Keep this bot** button in the lock notice.")
     return message(_state["invite"]) if _state.get(kind) and _state.get("invite") else None
 
 
