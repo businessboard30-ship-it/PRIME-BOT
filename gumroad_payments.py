@@ -653,6 +653,15 @@ async def process_gumroad_ping(fields: dict) -> tuple:
     from modules.payment_watch import record_ping      # lets the payment watch see that pings are arriving
     await record_ping()
     code, msg = await _process_gumroad_ping_inner(fields)
+    try:        # ledger + refund handling (stored unverified; only an API-confirmed refund can revoke). Never breaks the ping.
+        from modules import gumroad_sales_sync as _gss
+        action = await _gss.record_ping(fields)
+        if action == "premium_revoked":
+            await _alert_owner(f"↩️ Gumroad refund confirmed for sale `{fields.get('sale_id', '?')}`: premium revoked for that server.")
+        elif action in ("refund_manual_review", "refund_unmatched"):
+            await _alert_owner(f"↩️ Gumroad refund confirmed for sale `{fields.get('sale_id', '?')}` but it needs a manual look ({action}).")
+    except Exception:
+        logger.exception("[gumroad] sales ledger update failed")
     if code >= 500 or msg in _ALERT_MESSAGES:
         detail = _ALERT_MESSAGES.get(msg, "Webhook processing failed.")
         await _alert_owner(
