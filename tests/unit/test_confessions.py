@@ -397,6 +397,7 @@ class PicStore(FakeStore):
         return rows
     async def pick_spawn(self, g, c=None, min_age_minutes=60): return self.spawn_pick
     async def mark_spawned(self, cid): self.marked.append(cid)
+    async def release_spawn(self, cid, prev): self.released = getattr(self, 'released', []) + [cid]
     async def set_config(self, g, c=None, **f):
         self.cfg.update(f)
         self.saved.update(f)
@@ -501,9 +502,20 @@ def test_spawn_reposts_the_longest_waiting_confession_with_its_pictures(monkeypa
     assert run(cog._spawn_one(guild, dict(store.cfg))) == 9
     kw = channel.send.await_args.kwargs
     assert kw["files"][0].filename == "confession_4_1.jpg"
-    assert store.marked == [4] and store.posts and store.posts[-1][3] == 99
+    assert not getattr(store, 'released', []) and store.posts and store.posts[-1][3] == 99   # pick_spawn claims it, nothing to give back
     store.spawn_pick = None
     assert run(cog._spawn_one(guild, dict(store.cfg))) is None        # empty archive: nothing posted
+
+
+def test_a_failed_spawn_gives_the_claimed_confession_back(monkeypatch):
+    import discord
+    store = PicStore({**CFG})
+    store.spawn_pick = {"id": 4, "number": 9, "content": "an old secret", "guild_id": 1, "prev_spawned_at": None}
+    cog, inter, channel = _setup(monkeypatch, store)
+    cog.load_images = AsyncMock(return_value=[])
+    channel.send = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=500, reason="x"), "boom"))
+    assert run(cog._spawn_one(channel.guild, dict(store.cfg))) is None
+    assert store.released == [4] and not store.posts
 
 
 def test_spawn_now_has_a_cooldown_and_restarts_the_clock(monkeypatch):
