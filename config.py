@@ -17,7 +17,7 @@ except Exception:  # pragma: no cover - must never stop a bot from starting
 # Shared API service URL. modules.owner_env.bootstrap() above loads env:PUBLIC_BASE_URL
 # from bot_global_settings before this value is read. The fallback is only for a fresh DB
 # or a temporary database outage; all running services use the same saved URL after restart.
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://web-production-6ab6d926.up.railway.app").strip().rstrip("/")
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://dashboard-api-production-03bd3204.up.railway.app").strip().rstrip("/")
 _PUBLIC_BASE = PUBLIC_BASE_URL
 
 # Stable, host-independent address = the GitHub Pages redirector (redirector/).
