@@ -14132,6 +14132,24 @@ class Database:
             if time.monotonic() - fetched_at < self._LEVELING_CACHE_TTL_SECONDS:
                 return config
 
+        from gateway import hooks as _gw
+        gw_row = _gw.FALLBACK
+        if _gw.enabled():
+            # Shared cache across clones; the gateway scopes by the caller's own identity, so only use it for that clone.
+            gw_row = await _gw.fetch("leveling.config.get", guild_id)
+        if gw_row is not _gw.FALLBACK:
+            d = dict(gw_row) if gw_row else {
+                "guild_id": guild_id, "clone_id": clone_id,
+                "announce_channel_id": None, "announce_auto_created": False,
+                "xp_rate": "default", "card_style": "card",
+                "wizard_channel_id": None, "wizard_message_id": None, "wizard_invoker_id": None,
+                "leaderboard_autopost_channel_id": None,
+            }
+            d.setdefault("leaderboard_last_posted_at", None)
+            d.setdefault("leaderboard_last_levelup_at", None)
+            self._leveling_config_cache[cache_key] = (d, time.monotonic())
+            return d
+
         pool = await get_pool()
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
@@ -14206,6 +14224,8 @@ class Database:
                 merged["leaderboard_autopost_channel_id"],
             )
         self._leveling_config_cache.pop((guild_id, clone_id), None)
+        from gateway import hooks as _gw
+        await _gw.invalidate("leveling", guild_id)
 
     async def get_due_leaderboard_autoposts(self, clone_id: Optional[int], limit: int = 10) -> List[Dict]:
         """Single batched query (not one per guild) for guilds whose daily

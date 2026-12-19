@@ -32,6 +32,14 @@ Real egress must be read from the database provider's usage dashboard.
 
 The clone takeover/transfer code (`modules/clone_*`) is paused and must not be touched or resumed.
 
+## Correction after PR 3 review
+
+The background loops above are NOT unconditional pollers. Most already use `AdaptiveSkip`
+(`discord_bot/cogs/_adaptive_skip.py`), which backs off when a check keeps coming back empty, and
+`get_leveling_config` already has a 300 s per-process cache. So earlier egress work exists; the remaining gap is that
+every clone process holds its own copy of these caches and its own pool. Real hot spots still need measuring with
+`pg_stat_statements`, not guessing from loop intervals.
+
 ## Next steps (proposed PRs)
 
 - PR 2: gateway service (per-clone HMAC auth, guild scoping, Redis cache, traffic accounting) and a client that

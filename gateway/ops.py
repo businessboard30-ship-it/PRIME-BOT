@@ -18,8 +18,10 @@ OPS = {
         name="leveling.config.get",
         ttl_cat="leveling_config",
         namespace="leveling",
+        # Stable settings only. leaderboard_last_* change on every level-up and are only used inside SQL, so they stay out.
         sql=("SELECT guild_id, clone_id, announce_channel_id, announce_auto_created, xp_rate, card_style, "
-             "leaderboard_autopost_channel_id FROM discord_leveling_config "
+             "wizard_channel_id, wizard_message_id, wizard_invoker_id, leaderboard_autopost_channel_id "
+             "FROM discord_leveling_config "
              "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2"),
     ),
 }
