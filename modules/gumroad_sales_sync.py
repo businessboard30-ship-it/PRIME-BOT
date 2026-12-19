@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -99,6 +101,42 @@ def normalise_sale(s: dict, *, verified: bool) -> Optional[dict]:
         "chargebacked": _truthy(s.get("chargebacked") or s.get("chargedback") or s.get("disputed")),
         "is_test": _truthy(s.get("test")), "verified": verified,
     }
+
+
+# Checkout references the bot creates: gum_{payment_type}_{discord_user_id}_{8 hex}  (ad placements add an _ad{id} tail).
+# payment_type is lowercase letters and underscores only (premium, premium_plus, ...), so the first 17-20 digit segment is
+# unambiguous. gum_renew_* references carry a Gumroad sale/subscription id, never a Discord id, so they never parse.
+_REF_RE = re.compile(r"^gum_(?P<ptype>[a-z]+(?:_[a-z]+)*)_(?P<uid>[0-9]{17,20})_(?P<code>[0-9a-f]{8})(?P<tail>_ad[0-9]{1,12})?$")
+_DISCORD_EPOCH_MS = 1420070400000
+_MIN_SNOWFLAKE_MS = 1420070400000          # 2015-01-01: Discord did not exist before this
+_NON_USER_TYPES = frozenset({"renew"})
+
+
+def is_valid_discord_id(value) -> bool:
+    """A real-looking Discord snowflake: 17-20 digits, fits a signed 64-bit id, and its embedded timestamp is between 2015 and tomorrow."""
+    s = str(value).strip()
+    if not s.isascii() or not s.isdigit() or not 17 <= len(s) <= 20:
+        return False
+    n = int(s)
+    if n <= 0 or n >= 2 ** 63:
+        return False
+    ms = (n >> 22) + _DISCORD_EPOCH_MS
+    return _MIN_SNOWFLAKE_MS <= ms <= int(time.time() * 1000) + 86_400_000
+
+
+def parse_reference(ref) -> Optional[Tuple[str, int]]:
+    """(payment_type, discord_user_id) from a well-formed checkout reference, else None. Never raises, never guesses."""
+    if not isinstance(ref, str):
+        return None
+    m = _REF_RE.match(ref.strip())
+    if not m:
+        return None
+    ptype, uid = m.group("ptype"), m.group("uid")
+    if ptype in _NON_USER_TYPES or (m.group("tail") and ptype != "ad_placement"):
+        return None
+    if not is_valid_discord_id(uid):
+        return None
+    return ptype, int(uid)
 
 
 def should_revoke(row: dict) -> bool:
@@ -228,14 +266,32 @@ async def upsert_sale(conn, row: dict) -> dict:
 
 
 async def match_sale(conn, sale: dict) -> Tuple[Optional[int], Optional[int], Optional[str]]:
-    """(user_id, payment_id, method). 1) the checkout reference in payment_logs (exact, the bot created it);
-    2) the buyer's email, only when every earlier reference-matched sale with that email belongs to ONE Discord user.
-    Anything else stays unmatched: guessing a user could hand someone else's purchase to them."""
+    """(user_id, payment_id, method). Never guesses; a conflict leaves the sale unmatched.
+    1) the checkout reference in payment_logs (exact, the bot created it) -> "reference". If the reference also carries a
+       Discord id that disagrees with that row, the sale is left unmatched (conflict) rather than trusting either side.
+    2) no payment log, but a structurally valid reference with a valid Discord id -> "reference_user_id" (no payment id),
+       unless another sale with the same reference already belongs to a different user.
+    3) only for sales with NO reference at all: the buyer's email, when every earlier reference-matched sale with that
+       email belongs to ONE Discord user. A sale that has a reference never falls back to email."""
     ref = sale.get("reference")
     if ref:
+        parsed = parse_reference(ref)
         p = await conn.fetchrow("SELECT payment_id, user_id FROM payment_logs WHERE paystack_reference = $1 AND provider = 'gumroad'", ref)
         if p:
-            return int(p["user_id"]), int(p["payment_id"]), "reference"
+            uid = int(p["user_id"])
+            if parsed and parsed[1] != uid:
+                logger.warning("[gumroad-sales] sale %s: reference names a different Discord id than its payment log; left unmatched", sale.get("sale_id"))
+                return None, None, None
+            return uid, int(p["payment_id"]), "reference"
+        if parsed:
+            uid = parsed[1]
+            owners = await conn.fetch("SELECT DISTINCT matched_user_id FROM gumroad_sales WHERE reference = $1 AND matched_user_id IS NOT NULL "
+                                      "AND sale_id <> $2", ref, str(sale.get("sale_id") or ""))
+            if any(int(o["matched_user_id"]) != uid for o in owners):
+                logger.warning("[gumroad-sales] sale %s: same reference already belongs to another user; left unmatched", sale.get("sale_id"))
+                return None, None, None
+            return uid, None, "reference_user_id"
+        return None, None, None
     email = sale.get("email")
     if email:
         users = await conn.fetch("SELECT DISTINCT matched_user_id FROM gumroad_sales WHERE lower(email) = $1 AND matched_user_id IS NOT NULL "
@@ -275,7 +331,8 @@ async def apply_sale(conn, row: dict) -> dict:
     if cur["matched_user_id"] is None and not cur["is_test"]:
         uid, payid, how = await match_sale(conn, cur)
         if uid is not None:
-            await conn.execute("UPDATE gumroad_sales SET matched_user_id=$2, matched_payment_id=$3, match_method=$4 WHERE sale_id=$1",
+            await conn.execute("UPDATE gumroad_sales SET matched_user_id=$2, matched_payment_id=$3, match_method=$4, updated_at=NOW() "
+                               "WHERE sale_id=$1 AND matched_user_id IS NULL",
                                row["sale_id"], uid, payid, how)
             cur.update(matched_user_id=uid, matched_payment_id=payid, match_method=how)
     action = cur.get("action")
@@ -321,6 +378,37 @@ async def sync_sales(after: Optional[str] = None, *, sales: Optional[List[dict]]
     return out
 
 
+async def rematch_unmatched(limit: int = 2000) -> Dict[str, int]:
+    """Re-run matching for sales already stored without an owner (imported before the reference rules existed, or whose
+    payment log was missing). Reads gumroad_sales/payment_logs and writes ONLY matched_user_id / matched_payment_id /
+    match_method on rows that are still unmatched. It never activates premium, never touches refund/test/dispute flags or
+    actions, and never overwrites an existing owner (the UPDATE is guarded by matched_user_id IS NULL)."""
+    out = {"checked": 0, "matched": 0, "by_reference": 0, "by_reference_user_id": 0, "by_email_history": 0, "still_unmatched": 0, "errors": 0}
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        await ensure_table(conn)
+        rows = await conn.fetch("SELECT sale_id, reference, email FROM gumroad_sales WHERE matched_user_id IS NULL AND NOT is_test "
+                                "ORDER BY first_seen_at LIMIT $1", limit)
+        for r in rows:
+            out["checked"] += 1
+            sale = dict(r)
+            try:
+                uid, payid, how = await match_sale(conn, sale)
+                if uid is None:
+                    out["still_unmatched"] += 1
+                    continue
+                res = await conn.execute("UPDATE gumroad_sales SET matched_user_id=$2, matched_payment_id=$3, match_method=$4, updated_at=NOW() "
+                                         "WHERE sale_id=$1 AND matched_user_id IS NULL", sale["sale_id"], uid, payid, how)
+                if str(res).endswith(" 0"):          # someone else matched it first: leave their result alone
+                    continue
+                out["matched"] += 1
+                out["by_" + how] = out.get("by_" + how, 0) + 1
+            except Exception:
+                logger.exception("[gumroad-sales] rematch failed for sale %s", sale.get("sale_id"))
+                out["errors"] += 1
+    return out
+
+
 async def totals() -> Dict[str, int]:
     pool = await _pool()
     async with pool.acquire() as conn:
@@ -345,6 +433,10 @@ async def reconcile() -> Dict[str, Any]:
     full = flag is None or _runs % FULL_EVERY == 0
     after = None if full else (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
     res = await sync_sales(after)
+    try:    # every run, not just new imports: old sales stored unmatched get another chance (database only, no API, no activation)
+        res["rematch"] = await rematch_unmatched()
+    except Exception:
+        logger.exception("[gumroad-sales] rematch pass failed")
     if full and res["complete"]:
         async with pool.acquire() as conn:
             await conn.execute("INSERT INTO admin_config (key, value, updated_at) VALUES ($1, $2, NOW()) "
