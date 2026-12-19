@@ -1540,7 +1540,7 @@
               } }));
               else if (isNew) acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop using as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: "" }); } }));
               else if (c.eligible) acts.appendChild(h("button", { class: "btn sm", text: "Use as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: String(c.clone_id) }); } }));
-              if (c.locked) acts.appendChild(h("button", { class: "btn sm", text: "Unlock bot", onclick: function () {
+              if (c.locked) acts.appendChild(h("button", { class: "btn sm danger", text: "Unlock bot", onclick: function () {
                 typedTakeover("UNLOCK", "Unlock clone #" + c.clone_id + " across all servers. Per-server payments already made remain recorded.").then(function (confirm) {
                   if (confirm !== null) post("owner_clone_unlock", { clone: String(c.clone_id), confirm: confirm });
                 });
@@ -1560,10 +1560,10 @@
                   if (confirm !== null) post("owner_clone_retire", { clone: String(c.clone_id), confirm: confirm });
                 });
               } }));
-              list.appendChild(h("article", { class: "cm-bot" + (isNew ? " is-new" : "") },
+              list.appendChild(h("article", { class: "cm-bot" + (isNew ? " is-new" : "") + (c.locked ? " is-locked" : "") },
                 h("img", { src: c.avatar_url, alt: "", loading: "lazy", width: "44", height: "44" }),
                 h("div", { class: "cm-bot-main" },
-                  h("div", { class: "cm-bot-title" }, h("strong", { text: c.bot_username || "Unnamed bot" }), pill(c.state || "unknown", c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn"), isNew ? pill("New bot", "ok") : null),
+                  h("div", { class: "cm-bot-title" }, h("strong", { text: c.bot_username || "Unnamed bot" }), pill(c.state || "unknown", c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn"), c.locked ? pill("LOCKED", "bad") : null, isNew ? pill("New bot", "ok") : null),
                   h("small", { text: "Clone #" + c.clone_id + " · " + (c.servers == null ? "?" : c.servers) + " servers · " + (c.members == null ? "?" : c.members) + " members · seen " + (c.last_heartbeat ? fmt(c.last_heartbeat) : "never") }),
                   (c.warnings || []).map(function (w) { return h("p", { class: "cm-warn", text: w }); }),
                   h("details", null, h("summary", { text: "IDs" }), h("small", { text: "Bot user " + (c.bot_user_id || "?") + " · Application " + (c.application_id || "?") + (r ? " · Owner " + r.owner_id : "") })),
