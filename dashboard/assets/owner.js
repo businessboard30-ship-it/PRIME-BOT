@@ -1540,10 +1540,10 @@
               } }));
               else if (isNew) acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop using as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: "" }); } }));
               else if (c.eligible) acts.appendChild(h("button", { class: "btn sm", text: "Use as new bot", onclick: function () { post("owner_clone_replacement_set", { clone: String(c.clone_id) }); } }));
-              if (c.locked) acts.appendChild(h("button", { class: "btn sm danger", text: "Unlock bot", onclick: function () {
+              if (c.locked) acts.appendChild(h("button", { class: "btn sm unlock", text: "Unlock bot", onclick: function () {
                 post("owner_clone_unlock", { clone: String(c.clone_id) });
               } }));
-              else acts.appendChild(h("button", { class: "btn sm ghost", text: "Lock bot", onclick: function () {
+              else acts.appendChild(h("button", { class: "btn sm lock", text: "Lock bot", onclick: function () {
                 post("owner_clone_lock", { clone: String(c.clone_id) });
               } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
