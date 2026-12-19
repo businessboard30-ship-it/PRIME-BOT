@@ -11,6 +11,7 @@ class ReadOp:
     ttl_cat: str
     sql: str  # $1 = guild_id, $2 = clone_id (int or NULL)
     namespace: str
+    kind: str = "row"  # "row" -> one dict or None; "rows" -> list of dicts
 
 
 OPS = {
@@ -23,5 +24,15 @@ OPS = {
              "wizard_channel_id, wizard_message_id, wizard_invoker_id, leaderboard_autopost_channel_id "
              "FROM discord_leveling_config "
              "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2"),
+    ),
+    # Read on every message by the automation cog. Only the columns consumers use (no created_at).
+    "automation.autoresponders.get": ReadOp(
+        name="automation.autoresponders.get",
+        ttl_cat="guild_config",
+        namespace="automation",
+        kind="rows",
+        sql=("SELECT id, guild_id, clone_id, trigger, response, created_by "
+             "FROM discord_autoresponders "
+             "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 ORDER BY id ASC"),
     ),
 }

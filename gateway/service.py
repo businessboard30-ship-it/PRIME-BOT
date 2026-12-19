@@ -1,4 +1,5 @@
 """Gateway core: authorize -> cache -> narrow query -> meter. Transport-independent so it is easy to test."""
+import json
 import time
 
 from .auth import AuthError, Identity
@@ -37,9 +38,14 @@ class GatewayService:
             pool = await self.get_pool()
             t = time.monotonic()
             async with pool.acquire() as conn:
-                row = await conn.fetchrow(op.sql, guild_id, clone_scope)
+                if op.kind == "rows":
+                    rows = await conn.fetch(op.sql, guild_id, clone_scope)
+                else:
+                    row = await conn.fetchrow(op.sql, guild_id, clone_scope)
             stats["q"] += 1
             stats["ms"] += (time.monotonic() - t) * 1000
+            if op.kind == "rows":
+                return [dict(r) for r in rows]
             return dict(row) if row else None
 
         try:
@@ -47,7 +53,8 @@ class GatewayService:
         except Exception:
             self.meter.record(identity.clone_id, op_name, guild_id, error=True, req_bytes=req_bytes)
             raise
-        self.meter.record(identity.clone_id, op_name, guild_id, req_bytes=req_bytes, hit=hit,
+        resp_bytes = len(json.dumps(value, default=str, separators=(",", ":")).encode())  # bytes handed to the clone
+        self.meter.record(identity.clone_id, op_name, guild_id, req_bytes=req_bytes, resp_bytes=resp_bytes, hit=hit,
                           db_queries=stats["q"], db_ms=stats["ms"])
         return {"ok": True, "data": value, "cached": hit}
 
