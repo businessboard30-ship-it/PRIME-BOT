@@ -33,7 +33,8 @@ def _always_run_ids() -> Set[int]:
 
 
 def decide_parkable(clone_id: int, *, locked: bool, owner_id: Optional[int], guild_ids: Set[int],
-                    paid_guild_ids: Set[int], admin_ids: Iterable[int], always_run: Set[int]) -> bool:
+                    paid_guild_ids: Set[int], admin_ids: Iterable[int], always_run: Set[int],
+                    linked_guild_ids: Optional[Set[int]] = None) -> bool:
     """Pure. True only when the clone is locked AND serves at least one server AND none of them has paid access.
 
     A locked clone with no servers stays up: a brand-new server's lock notice and payment buttons need it online.
@@ -43,7 +44,10 @@ def decide_parkable(clone_id: int, *, locked: bool, owner_id: Optional[int], gui
         return False
     if not locked or not guild_ids:
         return False
-    return not (guild_ids & paid_guild_ids)
+    if guild_ids & paid_guild_ids:
+        return False
+    # Only park once every server's lock notice carries the web checkout link, so payment still works while parked.
+    return linked_guild_ids is not None and guild_ids <= linked_guild_ids
 
 
 async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
@@ -54,8 +58,9 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
     import config
     from database import get_pool
 
+    from modules import keep_clone_link
     ids = sorted({int(c) for c in clone_ids})
-    if not ids:
+    if not ids or keep_clone_link.checkout_url(1, 1) is None:   # no link secret configured: never park
         return set()
     pool = await get_pool()
     async with pool.acquire() as conn:
@@ -70,6 +75,14 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
         await conn.execute(
             "CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
             "paid BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (guild_id, clone_id))")
+        await conn.execute(
+            "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+            "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))")
+        await conn.execute("ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE")
+        linked: Dict[int, Set[int]] = {c: set() for c in lk}
+        for r in await conn.fetch(
+                "SELECT clone_id, guild_id FROM clone_lock_notices WHERE linked AND clone_id = ANY($1::int[])", lk):
+            linked[r["clone_id"]].add(r["guild_id"])
         owners = {r["clone_id"]: r["owner_id"] for r in await conn.fetch(
             "SELECT clone_id, owner_id FROM discord_cloned_bots WHERE clone_id = ANY($1::int[])", lk)}
         guilds: Dict[int, Set[int]] = {c: set() for c in lk}
@@ -94,4 +107,4 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
     always = _always_run_ids()
     return {c for c in lk if decide_parkable(
         c, locked=True, owner_id=owners.get(c), guild_ids=guilds[c], paid_guild_ids=paid[c],
-        admin_ids=admin_ids, always_run=always)}
+        admin_ids=admin_ids, always_run=always, linked_guild_ids=linked[c])}

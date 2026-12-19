@@ -29,6 +29,8 @@ class FakeConn:
             return [{"clone_id": c, "owner_id": o} for c, o in self.db["owners"].items() if c in args[0]]
         if "FROM discord_guilds" in q:
             return [{"clone_id": c, "guild_id": g} for c, gs in self.db["guilds"].items() if c in args[0] for g in gs]
+        if "FROM clone_lock_notices" in q:
+            return [{"clone_id": c, "guild_id": g} for c, gs in self.db["linked"].items() if c in args[0] for g in gs]
         if "FROM clone_moved_guilds" in q:
             return [{"clone_id": c, "guild_id": g} for c, gs in self.db["moved_paid"].items() if c in args[0] for g in gs]
         if "FROM discord_guild_subscriptions" in q:
@@ -55,13 +57,15 @@ class FakePool:
 @pytest.fixture
 def db(monkeypatch):
     state = {"locked": {2}, "owners": {2: 111, 3: 111, 4: OWNER}, "guilds": {2: {10, 11}, 3: {20}, 4: {30}},
-             "moved_paid": {}, "subs": [], "down": False}
+             "moved_paid": {}, "subs": [], "down": False,
+             "linked": {2: {10, 11}, 3: {20}, 4: {30}}}
     import database
 
     async def get_pool():
         return FakePool(state)
     monkeypatch.setattr(database, "get_pool", get_pool, raising=False)
     monkeypatch.delenv("CLONE_MANAGER_ALWAYS_RUN_IDS", raising=False)
+    monkeypatch.setenv("KEEP_CLONE_LINK_SECRET", "test-secret")
     return state
 
 
@@ -113,9 +117,19 @@ def test_locked_clone_with_no_servers_stays_up_and_unlocked_clone_untouched(db):
     assert parkable(2, 3) == set()
 
 
+def test_not_parked_until_every_notice_has_the_web_link(db, monkeypatch):
+    db["linked"] = {2: {10}}                      # guild 11's old notice has not been edited yet
+    assert parkable(2) == set()
+    db["linked"] = {2: {10, 11}}
+    assert parkable(2) == {2}
+    monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
+    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    assert parkable(2) == set()                   # no link secret -> no web checkout -> never park
+
+
 def test_pure_decision_ignores_paid_guild_of_other_clone():
     assert cls.decide_parkable(2, locked=True, owner_id=1, guild_ids={1, 2}, paid_guild_ids={9},
-                               admin_ids={OWNER}, always_run=set())
+                               admin_ids={OWNER}, always_run=set(), linked_guild_ids={1, 2})
 
 
 # ---- supervisor wiring -------------------------------------------------------------------------------------------

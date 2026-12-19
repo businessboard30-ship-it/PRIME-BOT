@@ -1,0 +1,100 @@
+"""Web checkout link + editing earlier lock notices."""
+import asyncio
+
+import pytest
+
+from modules import clone_redirect as cr
+from modules import keep_clone_link as kl
+
+
+@pytest.fixture(autouse=True)
+def secret(monkeypatch):
+    monkeypatch.setenv("KEEP_CLONE_LINK_SECRET", "s3cret")
+
+
+def test_signature_is_bound_to_guild_and_clone():
+    sig = kl.sign(10, 2)
+    assert kl.verify(10, 2, sig)
+    assert not kl.verify(11, 2, sig) and not kl.verify(10, 3, sig) and not kl.verify(10, 2, "x") and not kl.verify(10, 2, None)
+
+
+def test_url_points_at_api_service_and_needs_secret(monkeypatch):
+    assert "/api/keep_clone_checkout?g=10&c=2&s=" in kl.checkout_url(10, 2)
+    monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
+    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    assert kl.checkout_url(10, 2) is None
+
+
+def test_endpoint_rejects_bad_signature():
+    from api import keep_clone_checkout as ep
+    ep._initialized = True
+    status, _ = asyncio.run(ep._handle({"g": ["10"], "c": ["2"], "s": ["bad"]}))
+    assert status == 403
+    status, _ = asyncio.run(ep._handle({"g": ["x"], "c": ["2"], "s": ["bad"]}))
+    assert status == 400
+
+
+def test_locked_notice_view_has_web_button(monkeypatch):
+    monkeypatch.setattr(cr, "_state", {"locked": True, "invite": None}, raising=False)
+    monkeypatch.setattr(cr, "_my_clone_id", 2)
+    labels = [(getattr(i, "label", ""), getattr(i, "url", None)) for i in cr.choice_view(10).children]
+    assert any(l == "Pay on the web" and u and "keep_clone_checkout" in u for l, u in labels)
+    monkeypatch.setattr(cr, "_state", {"locked": False, "invite": None}, raising=False)
+    assert not any(getattr(i, "label", "") == "Pay on the web" for i in cr.choice_view(10).children)
+
+
+def test_old_notice_is_edited_with_the_link(monkeypatch):
+    """An unlinked notice with a stored message id is edited in place, then marked linked."""
+    edits, updates = [], []
+
+    class Msg:
+        id, channel = 55, type("C", (), {"id": 7})()
+
+        async def edit(self, view=None):
+            edits.append(view)
+
+    class Chan:
+        async def fetch_message(self, mid):
+            return Msg()
+
+    class Guild:
+        id = 10
+
+        def get_channel(self, cid):
+            return Chan()
+
+    class Bot:
+        clone_id = 2
+
+        def get_guild(self, gid):
+            return Guild()
+
+    class Conn:
+        async def fetch(self, q, *a):
+            return [{"guild_id": 10, "channel_id": 7, "message_id": 55}]
+
+        async def execute(self, q, *a):
+            updates.append(q)
+
+    class Pool:
+        def acquire(self):
+            class C:
+                async def __aenter__(s):
+                    return Conn()
+
+                async def __aexit__(s, *a):
+                    return False
+            return C()
+
+    async def pool():
+        return Pool()
+    monkeypatch.setattr(cr.tk, "_pool", pool)
+    monkeypatch.setattr(cr, "_state", {"locked": True, "invite": None}, raising=False)
+    monkeypatch.setattr(cr, "_my_clone_id", 2)
+    monkeypatch.setattr(cr, "_ready", {"clone_lock_notices", "clone_lock_notices_cols"})
+
+    async def nosleep(s):
+        return None
+    monkeypatch.setattr(cr.asyncio, "sleep", nosleep)
+    asyncio.run(cr.link_existing_notices(Bot()))
+    assert len(edits) == 1 and any("linked = TRUE" in q for q in updates)

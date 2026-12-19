@@ -33,6 +33,7 @@ _state: Dict[str, Any] = dict(OFF)
 _at = 0.0
 _ready: set = set()      # tables already ensured in this process (no repeated DDL round trips)
 _loaded = False            # True once this process has read the lock state at least once
+_my_clone_id: Optional[int] = None    # this process's clone id (set by refresh), used to build web checkout links
 _free_invite: Optional[str] = None   # Clone 1 (free Welcome Bot) invite, resolved from the database/config
 FREE_BOT_CLONE_ID = 1
 
@@ -100,7 +101,8 @@ def message(invite: str) -> str:
 async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
     """Build the new state completely, then swap it in. A failure anywhere leaves the PREVIOUS state (including a
     known lock) untouched, so a transient database error can never unlock a clone."""
-    global _state, _at, _loaded
+    global _state, _at, _loaded, _my_clone_id
+    _my_clone_id = my_clone_id
     if my_clone_id is None:
         _state, _at, _loaded = dict(OFF), time.monotonic(), True
         return _state
@@ -205,6 +207,12 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     target_invite = invite or _state.get("invite")
     view.add_item(discord.ui.Button(label=f"Keep This Bot — ${config.KEEP_CLONE_FEE_USD:g}",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
+    if _state.get("locked") and _my_clone_id:
+        # Web checkout served by the API service: works even while the supervisor has this clone parked.
+        from modules import keep_clone_link
+        web = keep_clone_link.checkout_url(guild_id, _my_clone_id)
+        if web:
+            view.add_item(discord.ui.Button(label="Pay on the web", url=web))
     free_invite = free_bot_invite()
     if free_invite:
         view.add_item(discord.ui.Button(label="Add This Bot — FREE", url=free_invite))
@@ -253,21 +261,97 @@ async def notify_locked_servers(bot) -> None:
         )}
     for guild in [g for g in bot.guilds if g.id not in done and g.id not in _paid][:NOTICES_PER_PASS]:
         text = choice_text("This bot is locked", locked=True)
-        sent = False
-        for channel in [guild.system_channel] + list(guild.text_channels):
-            if channel and channel.permissions_for(guild.me).send_messages:
-                try:
-                    await channel.send(text, view=choice_view(guild.id))
-                    sent = True
-                    break
-                except discord.HTTPException:
-                    continue
-        if sent:
+        await _send_lock_notice(guild, my_id, text)
+        await asyncio.sleep(1)
+
+
+async def _notice_cols(conn) -> None:
+    await _ensure_once(conn, "clone_lock_notices",
+        "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+        "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))")
+    await _ensure_once(conn, "clone_lock_notices_cols",
+        "ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS channel_id BIGINT, "
+        "ADD COLUMN IF NOT EXISTS message_id BIGINT, ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE")
+
+
+async def _send_lock_notice(guild, my_id: int, text: str) -> bool:
+    """Post a fresh lock notice (with the web checkout link) and remember its channel/message ids so it can be edited later."""
+    import discord
+    for channel in [guild.system_channel] + list(guild.text_channels):
+        if channel and channel.permissions_for(guild.me).send_messages:
+            try:
+                msg = await channel.send(text, view=choice_view(guild.id))
+            except discord.HTTPException:
+                continue
             async with (await tk._pool()).acquire() as conn:
+                await _notice_cols(conn)
                 await conn.execute(
-                    "INSERT INTO clone_lock_notices (guild_id, clone_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-                    guild.id, my_id
-                )
+                    "INSERT INTO clone_lock_notices (guild_id, clone_id, channel_id, message_id, linked) "
+                    "VALUES ($1, $2, $3, $4, TRUE) ON CONFLICT (guild_id, clone_id) DO UPDATE SET "
+                    "channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id, linked = TRUE",
+                    guild.id, my_id, channel.id, msg.id)
+            return True
+    return False
+
+
+async def _find_own_notice(guild, bot):
+    """Older notices were stored without their message id: look for this bot's own lock message in recent history."""
+    import discord
+    for channel in ([guild.system_channel] + list(guild.text_channels))[:10]:
+        if not channel:
+            continue
+        perms = channel.permissions_for(guild.me)
+        if not (perms.view_channel and perms.read_message_history):
+            continue
+        try:
+            async for m in channel.history(limit=50):
+                if m.author.id != bot.user.id:
+                    continue
+                for row in getattr(m, "components", None) or []:
+                    for child in getattr(row, "children", []) or []:
+                        if str(getattr(child, "custom_id", "") or "").startswith(PAY_PREFIX):
+                            return m
+        except discord.HTTPException:
+            continue
+    return None
+
+
+async def link_existing_notices(bot) -> None:
+    """Edit lock notices sent earlier so they carry the web checkout link (a parked clone can't answer the
+    in-Discord button). Servers whose notice is gone get a fresh one. Failures are retried next pass; a clone is only
+    parked once every server's notice has the link (see discord_bot/clone_lock_status.py)."""
+    import discord
+    my_id = getattr(bot, "clone_id", None)
+    if my_id is None or not _state.get("locked"):
+        return
+    async with (await tk._pool()).acquire() as conn:
+        await _notice_cols(conn)
+        rows = await conn.fetch(
+            "SELECT guild_id, channel_id, message_id FROM clone_lock_notices WHERE clone_id = $1 AND NOT linked "
+            "LIMIT $2", my_id, NOTICES_PER_PASS)
+    for r in rows:
+        guild = bot.get_guild(r["guild_id"])
+        if guild is None:
+            continue                       # not in this guild any more / not cached yet: retried later
+        msg = None
+        try:
+            if r["channel_id"] and r["message_id"]:
+                ch = guild.get_channel(r["channel_id"])
+                msg = await ch.fetch_message(r["message_id"]) if ch else None
+            else:
+                msg = await _find_own_notice(guild, bot)
+            if msg is not None:
+                await msg.edit(view=choice_view(guild.id))
+                async with (await tk._pool()).acquire() as conn:
+                    await conn.execute(
+                        "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE "
+                        "WHERE guild_id = $1 AND clone_id = $2", guild.id, my_id, msg.channel.id, msg.id)
+            else:
+                await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
+        except discord.NotFound:
+            await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
+        except discord.HTTPException:
+            logger.warning("[clone-redirect] could not add the checkout link to a lock notice in guild %s", guild.id)
         await asyncio.sleep(1)
 
 
@@ -391,6 +475,7 @@ async def _loop(bot) -> None:
             if bot.is_ready():
                 if _state.get("locked"):
                     await notify_locked_servers(bot)
+                    await link_existing_notices(bot)
                 else:
                     await notify_transfers(bot)
         except Exception:
