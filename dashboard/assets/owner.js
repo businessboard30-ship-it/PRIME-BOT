@@ -1508,7 +1508,7 @@
           });
           from.onchange = function () {
             var selected = Array.from(from.selectedOptions).map(function (o) { return o.value; });
-            if (selected.indexOf("*") >= 0) post("owner_clone_source_set", { clones: [] });
+            if (selected.indexOf("*") >= 0) post("owner_clone_source_set", { clone: "" });
             else post("owner_clone_source_set", { clones: selected });
           };
           var to = h("select", { "aria-label": "New bot" }, [h("option", { value: "", text: "Choose a bot" })].concat(
