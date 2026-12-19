@@ -49,6 +49,19 @@ async def prep_env_reset(sess, body):
         return {"message": f"{name} reset to its Railway value.", "name": name}
     return {"target": name, "detail": {"operation": "reset"}, "fn": fn}
 
+async def env_test(q):
+    """Test a saved credential without returning or exposing its value."""
+    oe = _env()
+    name = str(q.get("name") or "").strip()
+    if name not in oe.BY_NAME:
+        return {"_error": (422, "Choose a valid environment variable.")}
+    saved = await oe.load_all()
+    value = saved.get(name) if name in saved else os.environ.get(name)
+    if not value:
+        return {"result": "unknown", "message": "This variable is not set."}
+    result, message = await oe.test_key(name, str(value))
+    return {"result": result, "message": message}
+
 ROUTES = {"owner_env": ("config", env_list), "owner_env_test": ("config", env_test)}
 WRITES = {"owner_env_save": ("config", 20, prep_env_save),
           "owner_env_reset": ("config", 20, prep_env_reset)}
