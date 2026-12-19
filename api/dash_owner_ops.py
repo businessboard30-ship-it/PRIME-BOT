@@ -202,20 +202,37 @@ async def prep_main_bot_revoke(sess, body) -> dict:
 
 
 async def prep_clone_source(sess, body) -> dict:
-    """Which clone moves to the replacement: blank means all."""
-    raw = str(body.get("clone") or "").strip()
-    cid = _int(raw) if raw else None
-    if raw and cid is None:
-        return {"_error": (422, "Give a clone number.")}
+    """Select the source clones to consolidate. An empty clone list means all clones."""
+    raw = body.get("clones")
+    if raw is None:
+        single = str(body.get("clone") or "").strip()
+        raw = None if not single else [single]
+    if raw is not None and (not isinstance(raw, list) or not raw):
+        return {"_error": (422, "Select at least one source clone, or choose all clones.")}
+    ids = None
+    if raw is not None:
+        ids = []
+        for value in raw:
+            cid = _int(value)
+            if cid is None:
+                return {"_error": (422, "One of the selected clone numbers is invalid.")}
+            ids.append(cid)
+        ids = sorted(set(ids))
+        from modules import main_bot_guard as mb
+        if any(mb.is_main(cid) for cid in ids):
+            return {"_error": (409, mb.MAIN_MSG)}
+        from modules import admin_clones as acl
+        for cid in ids:
+            if not await acl._db().get_discord_clone(cid):
+                return {"_error": (404, f"Clone #{cid} was not found.")}
 
     async def fn():
-        from modules import clone_takeover as tk, main_bot_guard as mb
-        if cid is not None and mb.is_main(cid):
-            _refuse(409, mb.MAIN_MSG)
-        await tk.set_source(cid, _actor(sess))
-        return {"message": ("All clones will move." if cid is None else f"Only clone #{cid} will move.") + " Approvals were switched off."}
+        from modules import clone_takeover as tk
+        await tk.set_source(ids, _actor(sess))
+        label = "All clones" if ids is None else ", ".join(f"#{cid}" for cid in ids)
+        return {"message": f"{label} selected as source clones. Approvals were switched off."}
 
-    return {"target": f"clone:{cid}" if cid else "clone:all", "fn": fn}
+    return {"target": "clone:sources", "fn": fn}
 
 
 async def prep_clone_replacement(sess, body) -> dict:
