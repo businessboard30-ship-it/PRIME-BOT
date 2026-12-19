@@ -29,8 +29,46 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PROJECT: ${{ vars.CF_PAGES_PROJECT || 'prime-bot-verify' }}
+      - name: Make main the production branch
+        # If the project was first created with another production branch, every deploy from main is only a Preview and the
+        # plain https://<project>.pages.dev address answers 404. This makes main the production branch before deploying.
+        run: |
+          curl -sS -X PATCH "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json" \
+            --data '{"production_branch":"main"}' | jq -r '"production branch update ok: \(.success)", (.errors[]?.message // empty)'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CF_PAGES_PROJECT || 'prime-bot-verify' }}
       - name: Deploy
         run: npx --yes wrangler@4 pages deploy captcha-pages --project-name="${PROJECT}" --branch=main
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.CF_PAGES_PROJECT || 'prime-bot-verify' }}
+      - name: Report the real address and check it
+        run: |
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/${PROJECT}"
+          info=$(curl -sS "$api" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}")
+          sub=$(echo "$info" | jq -r '.result.subdomain // empty')
+          prodbranch=$(echo "$info" | jq -r '.result.production_branch // empty')
+          domains=$(echo "$info" | jq -r '(.result.domains // []) | join(", ")')
+          latest=$(echo "$info" | jq -r '.result.latest_deployment.url // empty')
+          envname=$(echo "$info" | jq -r '.result.latest_deployment.environment // empty')
+          echo "::notice title=Pages domains::${domains:-none reported} | production branch: ${prodbranch:-?} | latest deployment: ${latest:-?} (${envname:-?})"
+          if [ -z "$sub" ]; then echo "::error::Could not read the project from Cloudflare (check the API token has Pages: Edit and the account id)"; exit 1; fi
+          code=000
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "https://${sub}/" || true)
+            [ "$code" = "200" ] && break
+            sleep 5
+          done
+          if [ "$code" = "200" ]; then
+            echo "::notice title=Set TURNSTILE_PAGES_URL to::https://${sub}"
+          else
+            echo "::error title=Address still not serving::https://${sub} answered HTTP ${code}. Real domains: ${domains}"
+            exit 1
+          fi
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
