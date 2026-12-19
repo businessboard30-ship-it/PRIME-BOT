@@ -237,6 +237,24 @@ async def _wait_for_clone_ready(
 
 
 
+def _included_clone_ids() -> set:
+    """Clone ids this supervisor is allowed to run.
+
+    Defaults to clones 2, 3 and 4 so a newly deployed dedicated manager
+    cannot accidentally start clone 1 (or any other clone) on this host.
+    Override with CLONE_MANAGER_INCLUDE_IDS when deliberately changing
+    the host assignment. An explicit empty value disables the allowlist.
+    """
+    raw = os.environ.get("CLONE_MANAGER_INCLUDE_IDS", "2,3,4")
+    ids = set()
+    for part in raw.replace(",", " ").split():
+        try:
+            ids.add(int(part))
+        except ValueError:
+            logger.warning(f"CLONE_MANAGER_INCLUDE_IDS: ignoring non-numeric entry {part!r}")
+    return ids
+
+
 def _excluded_clone_ids() -> set:
     """Clone ids this supervisor must NOT run, from CLONE_MANAGER_EXCLUDE_IDS
     (comma/space separated, e.g. "3,7"). Use it for clones hosted on another
@@ -277,6 +295,11 @@ async def _reconcile(managed: Dict[int, ManagedClone]):
     except Exception as e:
         logger.error(f"Failed to fetch active clones from the database: {e}")
         return
+
+    included = _included_clone_ids()
+    if included:
+        active = [c for c in active if c["clone_id"] in included]
+        logger.info(f"Clone manager allowlist: {sorted(included)}")
 
     excluded = _excluded_clone_ids()
     if excluded:
