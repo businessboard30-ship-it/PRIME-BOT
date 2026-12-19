@@ -269,3 +269,10 @@ def test_gateway_settings_are_database_manageable():
     for n in ("GATEWAY_URL", "GATEWAY_STRICT", "GATEWAY_REDIS_URL", "GATEWAY_MASTER_SECRET", "GATEWAY_ADMIN_TOKEN"):
         assert n in owner_env.BY_NAME
     assert owner_env.BY_NAME["GATEWAY_MASTER_SECRET"].secret and owner_env.BY_NAME["GATEWAY_REDIS_URL"].secret
+
+
+def test_clone_id_from_argv_both_spellings(monkeypatch):
+    from gateway.client import _clone_id_from_argv
+    for argv, want in ((["x", "--clone-id", "7"], "7"), (["x", "--clone-id=7"], "7"), (["x"], "main"), (["x", "--clone-id", "abc"], "main")):
+        monkeypatch.setattr("sys.argv", argv)
+        assert _clone_id_from_argv() == want

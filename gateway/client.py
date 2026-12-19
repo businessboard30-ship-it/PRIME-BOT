@@ -17,9 +17,15 @@ PATH = "/api/gateway"
 
 
 def _clone_id_from_argv() -> str:
+    """The clone id this process was started with (`--clone-id 3` or `--clone-id=3`), else "main"."""
     import sys
     a = sys.argv
-    return a[a.index("--clone-id") + 1] if "--clone-id" in a and a.index("--clone-id") + 1 < len(a) else "main"
+    for i, tok in enumerate(a):
+        if tok == "--clone-id" and i + 1 < len(a) and a[i + 1].isdigit():
+            return a[i + 1]
+        if tok.startswith("--clone-id=") and tok.split("=", 1)[1].isdigit():
+            return tok.split("=", 1)[1]
+    return "main"
 
 
 class GatewayUnavailable(Exception):
