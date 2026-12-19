@@ -1607,72 +1607,100 @@
 
   /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
   function envPage() {
-    var out = h("div", null), data = null, selectedGroup = "", selectedName = "";
+    var out = h("div", null), data = null, selectedGroup = "", selectedName = "", query = "";
     shell("env", out);
+
     function draw() {
       out.textContent = "";
       loadInto(out, "owner_env", {}, function (j) {
         data = j;
         var groups = j.groups || [];
-        var groupSel = h("select", { class: "field" });
-        groups.forEach(function (g) { groupSel.appendChild(h("option", { value: g.name, text: g.name })); });
-        var vars = h("select", { class: "field" });
-        var value = h("input", { class: "field", type: "password", placeholder: "Enter a new value" });
-        var state = h("p", { class: "muted" });
-        var secretNote = h("p", { class: "muted", text: "Secret values are encrypted and never displayed. Leave the field empty unless you want to replace the value." });
-        var resetBtn = h("button", { class: "btn sm ghost", text: "Reset to Railway value" });
-        var saveBtn = h("button", { class: "btn sm", text: "Save variable" });
-        var list = h("div", { class: "owner-scroll" });
-        function currentGroup() { return groups.filter(function (g) { return g.name === groupSel.value; })[0] || groups[0]; }
-        function currentItem() { var g = currentGroup(); return g && g.items.filter(function (x) { return x.name === vars.value; })[0]; }
-        function fillVars() {
-          var g = currentGroup(); vars.textContent = "";
-          (g ? g.items : []).forEach(function (x) { vars.appendChild(h("option", { value: x.name, text: x.label + " · " + (x.set ? "set" : "empty") })); });
-          fillState();
-        }
-        function fillState() {
-          var x = currentItem(); selectedName = x ? x.name : "";
-          value.value = ""; value.type = x && x.secret ? "password" : "text";
-          value.placeholder = x && x.secret && x.set ? "Set (hidden) — type to replace" : "Enter value";
-          state.textContent = x ? x.name + " · " + x.state + (x.restart ? " · restart required" : "") : "";
-          resetBtn.disabled = !x || !x.set;
-          secretNote.hidden = !(x && x.secret);
-        }
-        groupSel.addEventListener("change", fillVars);
-        vars.addEventListener("change", fillState);
-        saveBtn.addEventListener("click", function () {
-          var x = currentItem(), raw = value.value.trim();
-          if (!x || !raw) { toast("Enter a value first.", "bad"); return; }
-          saveBtn.disabled = true;
-          api("owner_env_save", {}, { name: x.name, value: raw }).then(function (r) {
-            toast(r.message || "Saved.", "ok"); draw();
-          }).catch(fail).then(function () { saveBtn.disabled = false; });
-        });
-        resetBtn.addEventListener("click", function () {
-          var x = currentItem(); if (!x) return;
-          resetBtn.disabled = true;
-          api("owner_env_reset", {}, { name: x.name }).then(function (r) {
-            toast(r.message || "Reset.", "ok"); draw();
-          }).catch(fail).then(function () { resetBtn.disabled = false; });
-        });
-        fillVars();
+        if (!groups.length) { out.appendChild(h("p", { class: "muted", text: "No shared variables are available." })); return; }
+        if (!selectedGroup || !groups.some(function (g) { return g.name === selectedGroup; })) selectedGroup = groups[0].name;
+        var groupSel = h("select", { class: "field", "aria-label": "Variable category" });
+        groups.forEach(function (g) { groupSel.appendChild(h("option", { value: g.name, text: g.name + " (" + g.items.length + ")" })); });
+        groupSel.value = selectedGroup;
+        var search = h("input", { class: "field", type: "search", placeholder: "Search variable name or description…", "aria-label": "Search variables" });
+        search.value = query;
+        var list = h("div", { class: "owner-env-list" });
+        var editor = h("div", { class: "card owner-env-editor" });
+        var count = h("p", { class: "muted" });
+        var intro = h("div", { class: "card" },
+          h("h2", { text: "Shared environment settings" }),
+          h("p", { class: "muted", text: "Manage the same shared settings used by /admin envsetup. Changes are saved centrally and shared by the bot, API and clones. Railway-only infrastructure credentials stay protected." }),
+          h("div", { class: "form-grid" }, field("Category", groupSel), field("Find a variable", search)));
+        out.appendChild(intro);
         out.appendChild(h("div", { class: "card" },
-          h("p", { class: "muted", text: "These are the same shared variables used by /admin envsetup. Changes are saved centrally in the database and shared by the bot, API and clones. Database access and encryption credentials remain locked to Railway." }),
-          h("label", null, "Variable group", groupSel),
-          h("label", null, "Variable", vars),
-          state, value, secretNote,
-          h("div", { class: "owner-bar" }, saveBtn, resetBtn)));
-        out.appendChild(h("div", { class: "card" }, h("h3", { text: "Current variables" }), list));
-        function rows() {
-          list.textContent = "";
+          h("div", { class: "owner-bar" }, h("h3", { text: "Choose a variable" }), count),
+          list));
+        out.appendChild(editor);
+
+        function currentGroup() { return groups.filter(function (g) { return g.name === selectedGroup; })[0] || groups[0]; }
+        function currentItem() {
           var g = currentGroup();
-          if (g) list.appendChild(table(["Variable", "Status", "Apply"], g.items.map(function (x) {
-            return [h("button", { class: "btn sm ghost", text: x.label, onclick: function () { groupSel.value = g.name; vars.value = x.name; fillState(); } }),
-              x.set ? (x.secret ? "Set (hidden)" : x.state) : "Empty",
-              x.restart ? "Restart required" : "Live / ready"];
-          })));
+          return g && g.items.filter(function (x) { return x.name === selectedName; })[0];
         }
-        rows();
+        function renderList() {
+          list.textContent = "";
+          var g = currentGroup(), q = query.trim().toLowerCase();
+          var items = (g ? g.items : []).filter(function (x) {
+            return !q || (x.name + " " + x.label).toLowerCase().indexOf(q) !== -1;
+          });
+          count.textContent = items.length + " of " + (g ? g.items.length : 0) + " variables";
+          if (!items.length) {
+            list.appendChild(h("p", { class: "muted", text: "No variables match that search in this category." }));
+            editor.textContent = "";
+            return;
+          }
+          if (!items.some(function (x) { return x.name === selectedName; })) selectedName = items[0].name;
+          items.forEach(function (x) {
+            var statusText = x.set ? (x.secret ? "Configured · hidden" : (x.state || "Configured")) : "Not configured";
+            var b = h("button", { type: "button", class: "owner-env-item" + (x.name === selectedName ? " active" : ""),
+              "aria-pressed": x.name === selectedName ? "true" : "false",
+              onclick: function () { selectedName = x.name; renderList(); renderEditor(); } },
+              h("span", { class: "owner-env-item-main" }, h("strong", { text: x.label }), h("small", { text: x.name })),
+              h("span", { class: "owner-env-item-status" }, h("span", { class: "owner-env-dot" + (x.set ? " set" : "") }), statusText,
+                x.restart ? h("small", { text: "Restart needed" }) : null));
+            list.appendChild(b);
+          });
+          renderEditor();
+        }
+        function renderEditor() {
+          var x = currentItem();
+          editor.textContent = "";
+          if (!x) return;
+          var value = h("input", { class: "field", type: x.secret ? "password" : "text",
+            placeholder: x.secret && x.set ? "Configured — enter a new value to replace" : "Enter value",
+            autocomplete: "new-password", spellcheck: "false" });
+          var note = x.secret
+            ? "This is a secret. Its current value is never shown. Enter a new value only if you want to replace it."
+            : "Enter the full value you want the bots to use.";
+          var saveBtn = h("button", { class: "btn", type: "button", text: "Save changes" });
+          var resetBtn = h("button", { class: "btn sm ghost", type: "button", text: "Reset to Railway value", disabled: !x.set });
+          editor.appendChild(h("div", { class: "owner-bar" },
+            h("div", null, h("h3", { text: x.label }), h("p", { class: "muted", text: x.name }))));
+          editor.appendChild(h("p", { class: "muted", text: (x.state || (x.set ? "Configured" : "Not configured")) + (x.restart ? " · A restart is required for this change." : " · Changes apply to running processes where supported.") }));
+          editor.appendChild(h("label", null, "New value", value));
+          editor.appendChild(h("p", { class: "muted", text: note }));
+          editor.appendChild(h("div", { class: "owner-bar" }, saveBtn, resetBtn));
+          saveBtn.addEventListener("click", function () {
+            var raw = value.value.trim();
+            if (!raw) { toast("Enter a value before saving.", "bad"); value.focus(); return; }
+            saveBtn.disabled = true;
+            api("owner_env_save", {}, { name: x.name, value: raw }).then(function (r) {
+              toast(r.message || "Saved.", "ok"); draw();
+            }).catch(fail).then(function () { saveBtn.disabled = false; });
+          });
+          resetBtn.addEventListener("click", function () {
+            resetBtn.disabled = true;
+            api("owner_env_reset", {}, { name: x.name }).then(function (r) {
+              toast(r.message || "Reset.", "ok"); draw();
+            }).catch(fail).then(function () { resetBtn.disabled = false; });
+          });
+        }
+        groupSel.addEventListener("change", function () { selectedGroup = groupSel.value; selectedName = ""; renderList(); });
+        search.addEventListener("input", function () { query = search.value; renderList(); });
+        renderList();
       });
     }
     draw();
