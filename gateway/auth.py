@@ -13,6 +13,8 @@ import os
 import time
 from dataclasses import dataclass
 
+from .keys import DERIVED_KEY_ID, derive_key, valid_clone_id
+
 MAX_SKEW_SECONDS = 60
 NONCE_TTL_SECONDS = 120
 
@@ -57,8 +59,9 @@ def sign(secret: str, ts: str, nonce: str, method: str, path: str, body: bytes) 
 
 
 class Authenticator:
-    def __init__(self, clones: dict, nonce_store, now=time.time):
+    def __init__(self, clones: dict, nonce_store, now=time.time, master: str = None):
         self.clones = clones
+        self.master = master
         self.nonces = nonce_store  # needs: async seen_or_add(key, ttl) -> bool (True if already seen)
         self.now = now
 
@@ -68,6 +71,11 @@ class Authenticator:
         ts, nonce, sig = get("X-Timestamp"), get("X-Nonce"), get("X-Signature")
         cfg = self.clones.get(clone_id)
         secret = (cfg or {}).get("keys", {}).get(key_id)
+        if cfg is None and self.master and key_id == DERIVED_KEY_ID and valid_clone_id(clone_id):
+            # No hand-written entry: derive this clone's key from the master secret. Clone-scoped SQL keeps each
+            # clone to its own rows; add an explicit GATEWAY_CLONE_KEYS entry to also pin a clone to a guild list.
+            cfg = {"keys": {}, "guilds": "*"}
+            secret = derive_key(self.master, clone_id)
         if not (cfg and secret and ts and nonce and sig):
             raise AuthError(401, "unauthorized")
         try:

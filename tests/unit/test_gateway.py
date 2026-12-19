@@ -235,3 +235,37 @@ def test_writing_leveling_config_invalidates_gateway_cache(monkeypatch):
     monkeypatch.setattr(_database, "get_pool", fake_get_pool)
     run(_fresh_db().set_leveling_config(12, None, xp_rate="fast"))
     assert ("cache.invalidate", 12, {"namespace": "leveling"}) in fc.calls
+
+
+# ---- derived keys (no per-clone typing) ----
+from gateway.keys import DERIVED_KEY_ID, derive_key  # noqa: E402
+
+
+def test_derived_key_auth_and_isolation():
+    cache = Cache(MemoryBackend())
+    auth = Authenticator({}, cache.backend, master="M")
+    body = b"{}"
+    ok = run(auth.authenticate(headers("12", DERIVED_KEY_ID, derive_key("M", "12"), body), "POST", "/api/gateway", body))
+    assert ok.clone_id == "12"
+    # clone 12's key cannot be used as clone 13, nor as main
+    for cid, n in (("13", "x1"), ("main", "x2")):
+        with pytest.raises(AuthError):
+            run(auth.authenticate(headers(cid, DERIVED_KEY_ID, derive_key("M", "12"), body, nonce=n), "POST", "/api/gateway", body))
+    with pytest.raises(AuthError):  # junk clone ids are not derivable
+        run(auth.authenticate(headers("../x", DERIVED_KEY_ID, derive_key("M", "../x"), body, nonce="x3"), "POST", "/api/gateway", body))
+
+
+def test_client_derives_from_master_and_argv(monkeypatch):
+    monkeypatch.delenv("GATEWAY_KEY_SECRET", raising=False)
+    monkeypatch.delenv("GATEWAY_CLONE_ID", raising=False)
+    monkeypatch.setenv("GATEWAY_MASTER_SECRET", "M")
+    monkeypatch.setattr("sys.argv", ["x", "--clone-id", "12"])
+    c = GatewayClient("https://gw.test")
+    assert (c.clone_id, c.key_id, c._secret) == ("12", DERIVED_KEY_ID, derive_key("M", "12"))
+
+
+def test_gateway_settings_are_database_manageable():
+    from modules import owner_env
+    for n in ("GATEWAY_URL", "GATEWAY_STRICT", "GATEWAY_REDIS_URL", "GATEWAY_MASTER_SECRET", "GATEWAY_ADMIN_TOKEN"):
+        assert n in owner_env.BY_NAME
+    assert owner_env.BY_NAME["GATEWAY_MASTER_SECRET"].secret and owner_env.BY_NAME["GATEWAY_REDIS_URL"].secret

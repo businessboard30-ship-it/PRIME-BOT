@@ -1,5 +1,5 @@
 """POST /api/gateway: signed clone requests. GET /api/gateway?stats=1 (Bearer GATEWAY_ADMIN_TOKEN): usage summary.
-Disabled (503) until GATEWAY_CLONE_KEYS is set, so deploying this changes nothing by itself."""
+Disabled (503) until GATEWAY_URL (database setting) or GATEWAY_CLONE_KEYS is set, so deploying this changes nothing by itself."""
 import asyncio
 import gzip
 import hmac
@@ -20,9 +20,12 @@ _state = {}
 def _get_state():
     if not _state:
         from database import get_pool
+        from gateway.keys import ensure_master
         cache = make_cache()
-        _state["cfg"] = load_clone_config()
-        _state["auth"] = Authenticator(_state["cfg"], cache.backend)
+        cfg = load_clone_config()
+        master = asyncio.run(ensure_master()) if os.environ.get("GATEWAY_URL") else ""  # GATEWAY_URL on = gateway on
+        _state["cfg"] = cfg or ({"_derived": {"keys": {}, "guilds": "*"}} if master else {})
+        _state["auth"] = Authenticator(cfg, cache.backend, master=master)
         _state["meter"] = Meter()
         _state["svc"] = GatewayService(get_pool, cache, _state["meter"])
     return _state

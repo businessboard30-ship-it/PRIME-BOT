@@ -16,6 +16,12 @@ from .auth import sign
 PATH = "/api/gateway"
 
 
+def _clone_id_from_argv() -> str:
+    import sys
+    a = sys.argv
+    return a[a.index("--clone-id") + 1] if "--clone-id" in a and a.index("--clone-id") + 1 < len(a) else "main"
+
+
 class GatewayUnavailable(Exception):
     pass
 
@@ -45,9 +51,12 @@ class GatewayClient:
     def __init__(self, url=None, clone_id=None, key_id=None, secret=None, *, timeout=5.0, max_retries=2, transport=None):
         e = os.environ
         self.url = (url or e.get("GATEWAY_URL", "")).rstrip("/")
-        self.clone_id = str(clone_id or e.get("GATEWAY_CLONE_ID", ""))
+        self.clone_id = str(clone_id or e.get("GATEWAY_CLONE_ID", "") or _clone_id_from_argv())
         self.key_id = key_id or e.get("GATEWAY_KEY_ID", "")
         self._secret = secret or e.get("GATEWAY_KEY_SECRET", "")
+        if not self._secret and e.get("GATEWAY_MASTER_SECRET"):  # nothing typed per clone: derive from the master
+            from .keys import DERIVED_KEY_ID, derive_key
+            self.key_id, self._secret = DERIVED_KEY_ID, derive_key(e["GATEWAY_MASTER_SECRET"], self.clone_id)
         self.max_retries = max(0, min(max_retries, 3))  # never unlimited
         self.breaker = CircuitBreaker()
         self._http = httpx.AsyncClient(timeout=timeout, transport=transport)
