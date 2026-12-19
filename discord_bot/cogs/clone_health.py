@@ -144,6 +144,8 @@ class CloneHealthCog(commands.Cog):
                         if member:
                             overwrites[member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
                     channel = await guild.create_text_channel(channel_name, overwrites=overwrites, topic=f"Private join notifications for clone #{clone_id}.", reason=f"Private join-alert channel for clone #{clone_id}")
+                if channel_id != channel.id:
+                    webhook_url = None
                 if not webhook_url:
                     hooks = await channel.webhooks()
                     hook = next((h for h in hooks if h.name == f"Clone {clone_id} join alerts"), None)
