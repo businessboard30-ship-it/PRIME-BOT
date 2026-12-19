@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any, Dict, Optional
 
@@ -30,6 +31,9 @@ STALE_SECONDS = 120
 OFF: Dict[str, Any] = {"commands": False, "interactions": False, "invite": None, "replacement": None, "locked": False}
 _state: Dict[str, Any] = dict(OFF)
 _at = 0.0
+_loaded = False            # True once this process has read the lock state at least once
+_free_invite: Optional[str] = None   # Clone 1 (free Welcome Bot) invite, resolved from the database/config
+FREE_BOT_CLONE_ID = 1
 
 
 def invite_url(app_id) -> Optional[str]:
@@ -53,15 +57,43 @@ def compute_state(my_clone_id: Optional[int], selected: Optional[int], approvals
     return {"commands": commands, "interactions": interactions, "invite": invite, "replacement": selected}
 
 
+async def _resolve_free_invite() -> None:
+    """Clone 1's real application id: its database row first, then the configured public application id."""
+    global _free_invite
+    import config
+    app_id = None
+    try:
+        from database import db
+        row = await db.get_discord_clone(FREE_BOT_CLONE_ID)
+        app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
+    except Exception:
+        logger.exception("[clone-redirect] could not read Clone 1 for the free invite")
+    app_id = app_id or getattr(config, "FREE_BOT_APPLICATION_ID", None) or getattr(config, "TOPGG_BOT_ID", None)
+    url = invite_url(app_id) if app_id else None
+    if url:
+        _free_invite = url
+
+
+def free_bot_invite() -> Optional[str]:
+    """Sync; the cached Clone 1 invite (never a made-up URL)."""
+    if _free_invite:
+        return _free_invite
+    import config
+    app_id = getattr(config, "FREE_BOT_APPLICATION_ID", None) or getattr(config, "TOPGG_BOT_ID", None)
+    return invite_url(app_id) if app_id else None
+
+
 def message(invite: str) -> str:
     return ("This bot is being retired and replaced by a new one. Please add the replacement to your server and "
             f"use it from now on: {invite}")
 
 
 async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
-    global _state, _at
+    """Build the new state completely, then swap it in. A failure anywhere leaves the PREVIOUS state (including a
+    known lock) untouched, so a transient database error can never unlock a clone."""
+    global _state, _at, _loaded
     if my_clone_id is None:
-        _state, _at = dict(OFF), time.monotonic()
+        _state, _at, _loaded = dict(OFF), time.monotonic(), True
         return _state
     st = await tk.get_approval_state()
     app_id = None
@@ -69,22 +101,23 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
         from database import db
         row = await db.get_discord_clone(st["selected"])
         app_id = (row or {}).get("application_id") or (row or {}).get("bot_user_id")
-    _state = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
+    new = compute_state(my_clone_id, st["selected"], st["approvals"], st["paused"], app_id)
     if not tk.in_scope(my_clone_id, st.get("source")):
-        _state = dict(OFF)
+        new = dict(OFF)
     # Manual owner lock is independent of takeover/retirement and never stops the process.
     async with (await tk._pool()).acquire() as conn:
         await conn.execute(
             "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
             "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)"
         )
-        _state["locked"] = bool(await conn.fetchval(
+        new["locked"] = bool(await conn.fetchval(
             "SELECT locked FROM clone_lock_state WHERE clone_id = $1", my_clone_id
         ))
-    _state["timed"] = bool(_state["invite"]) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
-    if _state["commands"] or _state["interactions"] or _state["locked"]:
+    new["timed"] = bool(new.get("invite")) and tk.usable("auto_departure", st["approvals"], st["selected"], st["paused"])
+    if new["commands"] or new["interactions"] or new["locked"]:
         await load_paid(my_clone_id)
-    _at = time.monotonic()
+    await _resolve_free_invite()
+    _state, _at, _loaded = new, time.monotonic(), True
     return _state
 
 
@@ -108,6 +141,8 @@ async def load_paid(my_clone_id: int) -> None:
 
 
 async def mark_paid(guild_id: int, clone_id: int) -> None:
+    if not guild_id or not clone_id:
+        raise ValueError("mark_paid needs a real guild_id and clone_id")
     async with (await tk._pool()).acquire() as conn:
         await _table(conn)
         await conn.execute("INSERT INTO clone_moved_guilds (guild_id, clone_id, paid) VALUES ($1, $2, TRUE) "
@@ -125,7 +160,7 @@ def choice_text(headline: str, locked: bool = False) -> str:
     import config
     if locked:
         return (f"🔒 **{headline}**\nThis bot is reserved for premium servers, so its features are paused here. "
-                "Want a free alternative? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
+                "Server administrators can unlock it for a one-time payment of ${config.KEEP_CLONE_FEE_USD:g}. Prefer a free option? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
                 f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this premium bot for this server only. "
                 "Other servers must unlock separately.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
@@ -139,16 +174,16 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     import config
     view = discord.ui.View(timeout=None)
     target_invite = invite or _state.get("invite")
-    # Clone 1 is the free Welcome Bot; the locked clone remains the premium option.
-    free_bot_invite = "https://discord.com/oauth2/authorize?client_id=1539561247299604610&permissions=8&scope=bot+applications.commands"
-    view.add_item(discord.ui.Button(label="Add This Bot — FREE", url=free_bot_invite))
-    view.add_item(discord.ui.Button(label=f"Keep this bot (${config.KEEP_CLONE_FEE_USD:g})",
+    view.add_item(discord.ui.Button(label=f"Keep This Bot — ${config.KEEP_CLONE_FEE_USD:g}",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
+    free_invite = free_bot_invite()
+    if free_invite:
+        view.add_item(discord.ui.Button(label="Add This Bot — FREE", url=free_invite))
     if target_invite:
         view.add_item(discord.ui.Button(label="Transfer FAQ", url=config.TRANSFER_FAQ_URL, row=1))
-    # Support is useful on every lock notice, even when there is no replacement invite.
+    # Support is independent of the free-bot invite and of any replacement invite.
     if config.DISCORD_SUPPORT_SERVER_INVITE:
-        view.add_item(discord.ui.Button(label="Support server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
+        view.add_item(discord.ui.Button(label="Support Server", url=config.DISCORD_SUPPORT_SERVER_INVITE, row=1))
     return view
 
 
@@ -262,29 +297,22 @@ async def pay(interaction) -> None:
         guild_id=guild_id)
 
 
-def is_keep_clone_payment_interaction(interaction) -> bool:
-    """Allow only Keep this bot checkout controls through a clone lock.
+VERIFY_PREFIX = "keepverify:"
+_STATUS_KEEP_RE = re.compile(r"^paystatus:\d+:keep_clone:\d+$")
 
-    A timed user-wide bypass would make every old server panel usable after
-    someone presses Pay. Match the clicked component label instead.
-    """
-    msg = getattr(interaction, "message", None)
-    data = getattr(interaction, "data", None) or {}
-    custom_id = data.get("custom_id")
-    if msg is None or not custom_id:
-        return False
-    for row in (getattr(msg, "components", None) or []):
-        for component in (getattr(row, "children", None) or []):
-            if getattr(component, "custom_id", None) != custom_id:
-                continue
-            label = (getattr(component, "label", None) or "").strip().casefold()
-            return (
-                ("verify" in label and "paid" in label)
-                or label == "check status"
-                or "paystack" in label
-                or "gumroad" in label
-            )
-    return False
+
+def is_keep_clone_payment_custom_id(custom_id) -> bool:
+    """The ONLY controls allowed through a lock: Keep-this-bot checkout, its Verify button, and its Check status.
+
+    Matching is on the component's custom_id (fixed prefixes written by this codebase), never on a label, so another
+    feature's "I've Paid — Verify" or any other panel can never ride along. Interactions only reach callbacks that are
+    registered in the view store, so a prefix can only ever reach the matching payment view."""
+    cid = str(custom_id or "")
+    return cid.startswith(PAY_PREFIX) or cid.startswith(VERIFY_PREFIX) or bool(_STATUS_KEEP_RE.match(cid))
+
+
+def is_keep_clone_payment_interaction(interaction) -> bool:
+    return is_keep_clone_payment_custom_id((getattr(interaction, "data", None) or {}).get("custom_id"))
 
 
 def _is_clone_owner(user_id: Optional[int]) -> bool:
@@ -307,17 +335,20 @@ def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> 
 
 
 def current(kind: str, guild_id: Optional[int] = None, user_id: Optional[int] = None) -> Optional[str]:
-    """Sync and cheap. Returns a lock/redirect message, except for the project owner."""
+    """Sync and cheap. Returns a lock/redirect message, except for the project owner.
+
+    A LOCK never goes stale: if refreshing fails, the last known lock keeps being enforced. Only the soft
+    retirement redirect fails open after STALE_SECONDS."""
     if _is_clone_owner(user_id):
         return None
-    if time.monotonic() - _at > STALE_SECONDS:
-        return None
-    if guild_id in _paid:
+    if guild_id is not None and guild_id in _paid:
         return None
     if _state.get("locked"):
         import config
         return (f"🔒 This bot is locked in this server. An administrator can unlock it once for "
-                f"${config.KEEP_CLONE_FEE_USD:g} using the **Keep this bot** button in the lock notice.")
+                f"${config.KEEP_CLONE_FEE_USD:g} using the **Keep This Bot** button in the lock notice.")
+    if time.monotonic() - _at > STALE_SECONDS:
+        return None
     return message(_state["invite"]) if _state.get(kind) and _state.get("invite") else None
 
 
@@ -349,60 +380,81 @@ async def _reply(interaction, text: str) -> None:
         logger.debug("[clone-redirect] reply failed", exc_info=True)
 
 
+_INTERACTION_ARG = {"dispatch_view": 2, "dispatch_dynamic_items": 2, "dispatch_modal": 1}
+
+
+def _interaction_of(name: str, args, kwargs):
+    if "interaction" in kwargs:
+        return kwargs["interaction"]
+    idx = _INTERACTION_ARG[name]
+    return args[idx] if len(args) > idx else None
+
+
+def gate(interaction) -> Optional[str]:
+    """Pure decision for a component or modal interaction: None = let it run, "pay" = start checkout,
+    otherwise the text to show INSTEAD of running the callback."""
+    user_id = getattr(getattr(interaction, "user", None), "id", None)
+    gid = getattr(interaction, "guild_id", None)
+    custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
+    if _is_clone_owner(user_id):
+        return "owner_pay" if custom_id.startswith(PAY_PREFIX) else None
+    if custom_id.startswith(PAY_PREFIX):
+        return "pay"
+    if is_keep_clone_payment_custom_id(custom_id):
+        return None
+    if not _loaded:
+        return "This bot is starting up. Please try again in a moment."
+    return current("interactions", gid, user_id)
+
+
 def install(bot) -> None:
-    """Clones only. Enforce locks on normal views, DynamicItems and modal submits."""
+    """Clones only. Enforce locks on normal views, DynamicItems and modal submits BEFORE their callbacks run."""
     if getattr(bot, "clone_id", None) is None or getattr(bot, "_clone_redirect_installed", False):
         return
     bot._clone_redirect_installed = True
     bot._clone_redirect_task = asyncio.create_task(_loop(bot))
     store = bot._connection._view_store
 
-    # discord.py routes ordinary persistent Views and DynamicItems through
-    # different dispatch methods. Wrapping only dispatch_view leaves every
-    # DynamicItem button/menu available while a clone is locked.
-    for name in ("dispatch_view", "dispatch_dynamic_items", "dispatch_modal"):
+    # discord.py routes persistent Views/selects, DynamicItems and modal submits through three separate methods
+    # with DIFFERENT signatures (dispatch_modal is (custom_id, interaction, components, resolved)).
+    for name in _INTERACTION_ARG:
         orig = getattr(store, name, None)
         if orig is None:
             continue
 
-        def make(original):
+        def make(original, method):
             def wrapped(*args, **kwargs):
-                interaction = args[-1]
-                from modules import clone_quiet
-                gid = getattr(interaction, "guild_id", None)
-                user_id = getattr(getattr(interaction, "user", None), "id", None)
-                if clone_quiet.silenced(gid):
-                    asyncio.get_running_loop().create_task(
-                        _reply(interaction, "This server is moving to the new bot.")
-                    )
-                    return
-
-                custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
-
-                # The project owner never needs to purchase an unlock.
-                if _is_clone_owner(user_id):
-                    if custom_id.startswith(PAY_PREFIX):
-                        asyncio.get_running_loop().create_task(
-                            _reply(interaction, "Owner access is free. You can use this premium bot in this server without paying.")
-                        )
+                interaction = _interaction_of(method, args, kwargs)
+                if interaction is None:
+                    return original(*args, **kwargs)
+                try:
+                    from modules import clone_quiet
+                    if clone_quiet.silenced(getattr(interaction, "guild_id", None)):
+                        asyncio.get_running_loop().create_task(_reply(interaction, "This server is moving to the new bot."))
                         return
-                    return original(*args, **kwargs)
-
-                # The only interactive control intentionally left available
-                # to everyone on a lock notice is the per-server payment flow.
-                if custom_id.startswith(PAY_PREFIX):
-                    asyncio.get_running_loop().create_task(pay(interaction))
+                    verdict = gate(interaction)
+                except Exception:
+                    logger.exception("[clone-redirect] gate failed")
+                    verdict = "🔒 This bot is temporarily unavailable." if _state.get("locked") or not _loaded else None
+                loop = asyncio.get_running_loop()
+                if verdict == "pay":
+                    loop.create_task(_safe_pay(interaction))
                     return
-
-                # Keep the checkout's own ephemeral controls working,
-                # but never unlock unrelated panels after a buyer starts checkout.
-                if is_keep_clone_payment_interaction(interaction):
-                    return original(*args, **kwargs)
-                text = current("interactions", gid, user_id)
-                if text:
-                    asyncio.get_running_loop().create_task(_reply(interaction, text))
+                if verdict == "owner_pay":
+                    loop.create_task(_reply(interaction, "Owner access is free. You can use this premium bot in this server without paying."))
+                    return
+                if verdict:
+                    loop.create_task(_reply(interaction, verdict))
                     return
                 return original(*args, **kwargs)
             return wrapped
 
-        setattr(store, name, make(orig))
+        setattr(store, name, make(orig, name))
+
+
+async def _safe_pay(interaction) -> None:
+    try:
+        await pay(interaction)
+    except Exception:
+        logger.exception("[clone-redirect] checkout failed to start")
+        await _reply(interaction, "Couldn't start checkout right now. Please try again shortly.")

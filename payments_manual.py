@@ -434,7 +434,10 @@ async def _unlock_custom_role(reference: str, buyer_id: int, guild_id: Optional[
 async def _unlock_keep_clone(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
     """One server pays to keep using a clone that has moved (modules/clone_redirect.py)."""
     from modules import clone_redirect
-    await clone_redirect.mark_paid(guild_id, clone_id)
+    if not guild_id or not clone_id:
+        logger.warning("[keep_clone] %s: refusing to unlock without a guild and clone", reference)
+        return
+    await clone_redirect.mark_paid(int(guild_id), int(clone_id))
 
 
 async def _unlock_music_pro(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
@@ -982,6 +985,10 @@ class _GenericVerifyPaymentView(discord.ui.View):
         super().__init__(timeout=600)
         self.payment_type = payment_type
         self.guild_id = guild_id
+        if payment_type == "keep_clone":
+            # Lets a locked clone recognise THIS checkout's Verify button by custom_id (never by label).
+            import uuid
+            self.verify.custom_id = f"keepverify:{guild_id or 0}:{uuid.uuid4().hex[:12]}"
 
     @discord.ui.button(label="✅ I've Paid — Verify", style=discord.ButtonStyle.success)
     async def verify(self, interaction: discord.Interaction, button: discord.ui.Button):

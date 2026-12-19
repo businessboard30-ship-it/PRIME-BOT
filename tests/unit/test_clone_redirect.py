@@ -53,18 +53,18 @@ def test_message_contains_invite():
 
 
 def test_current_is_off_when_state_is_stale(monkeypatch):
-    cr._state, cr._at = st(5), cr.time.monotonic()
+    cr._state, cr._at, cr._loaded = st(5), cr.time.monotonic(), True
     assert cr.current("commands") and cr.current("interactions")
     cr._at -= cr.STALE_SECONDS + 1
     assert cr.current("commands") is None
-    cr._state, cr._at = dict(cr.OFF), 0.0
+    cr._state, cr._at, cr._loaded = dict(cr.OFF), 0.0, False
 
 
 def test_dispatch_wrapper_replies_instead_of_dispatching_when_enabled():
     class Resp:
         def __init__(self): self.sent = []
         def is_done(self): return bool(self.sent)
-        async def send_message(self, t, ephemeral=False): self.sent.append((t, ephemeral))
+        async def send_message(self, t, ephemeral=False, **kw): self.sent.append((t, ephemeral))
 
     class It: response = Resp()
 
@@ -83,7 +83,7 @@ def test_dispatch_wrapper_replies_instead_of_dispatching_when_enabled():
         bot, it = Bot(), It()
         cr._loop = lambda b: asyncio.sleep(0)       # no refresh loop in the test
         cr.install(bot)
-        cr._state, cr._at = st(5), cr.time.monotonic()
+        cr._state, cr._at, cr._loaded = st(5), cr.time.monotonic(), True
         bot._connection._view_store.dispatch_view(2, "x", it)
         await asyncio.sleep(0.05)
         assert bot._connection._view_store.calls == 0
@@ -92,7 +92,7 @@ def test_dispatch_wrapper_replies_instead_of_dispatching_when_enabled():
         bot._connection._view_store.dispatch_view(2, "x", it)
         assert bot._connection._view_store.calls == 1
     asyncio.new_event_loop().run_until_complete(run())
-    cr._state, cr._at = dict(cr.OFF), 0.0
+    cr._state, cr._at, cr._loaded = dict(cr.OFF), 0.0, False
 
 
 def test_install_skips_main_bot():
