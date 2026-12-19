@@ -150,6 +150,13 @@ def _build() -> List[Spec]:
         ("BOT_PROFILE_VOTE_GATE", "Vote gate on bot profile (1/0)", "bool"),
         ("CATCH_SUPPORT_SERVER_ONLY", "Catch only in support server (1/0)", "bool"),
     ])
+    add("Data gateway", [
+        ("GATEWAY_URL", "Gateway address (turns the gateway on)", "url"),
+        ("GATEWAY_STRICT", "Gateway only, no database fallback (1/0)", "bool"),
+        ("GATEWAY_REDIS_URL", "Shared cache (Redis) URL, optional", "str", True),
+        ("GATEWAY_MASTER_SECRET", "Gateway master secret (auto-created)", "str", True),
+        ("GATEWAY_ADMIN_TOKEN", "Gateway usage page token, optional", "str", True),
+    ])
     return [x for x in s if x.name not in LOCKED]
 
 

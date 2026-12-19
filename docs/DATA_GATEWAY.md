@@ -1,21 +1,26 @@
 # PRIME-BOT Data Gateway (core, PR 2)
 
-Inert until `GATEWAY_CLONE_KEYS` is set on the API service (`/api/gateway` answers 503 before that). No cog uses it yet.
+Inert until **Gateway address** is saved in the database settings (`/api/gateway` answers 503 before that). No cog uses it yet.
 
 ## Request flow
 Clone -> `POST /api/gateway` (HMAC-signed) -> auth (clone + key id, 60 s clock window, nonce replay check)
 -> guild check -> cache (Redis if configured) -> one narrow named query -> meter -> JSON (gzip when >1 KB).
 
-## Environment variables
-API service (runs `api_server.py`):
-- `GATEWAY_CLONE_KEYS`: JSON `{"main":{"keys":{"k1":"<secret>"},"guilds":"*"},"12":{"keys":{"k1":"<secret>"},"guilds":[111]}}`
-- `GATEWAY_REDIS_URL`: optional; without it each API process uses its own in-memory cache (fine for one instance only)
-- `GATEWAY_ADMIN_TOKEN`: optional; enables `GET /api/gateway?stats=1[&day=YYYY-MM-DD]` with `Authorization: Bearer ...`
-- `DATABASE_URL`: unchanged, stays on the API service
+## Setup (no Railway variables)
+Everything lives in the database settings, in the owner's `/admin envsetup` form, group **Data gateway**:
+1. Set **Gateway address** to the API service's public URL. This one value turns the gateway on for the API and for
+   every bot that starts afterwards (each reads it from the database at startup).
+2. Restart. The API auto-creates the **master secret** and each clone derives its own key from it. Nothing else to type.
+3. Optional: **Shared cache (Redis) URL** (without it each API process caches in memory), **usage page token**
+   (enables `GET /api/gateway?stats=1[&day=YYYY-MM-DD]` with `Authorization: Bearer <token>`), and **Gateway only**
+   (`1` = no direct-database fallback, use once a clone is fully migrated).
 
-Each clone service: `GATEWAY_URL`, `GATEWAY_CLONE_ID`, `GATEWAY_KEY_ID`, `GATEWAY_KEY_SECRET` (no database URL needed
-once its cogs are migrated). Generate secrets randomly; never commit them. Rotate by adding a second key id,
-switching the clone to it, then removing the old one.
+Turning it off: reset **Gateway address** in the same form. Railway env vars of the same names still work as a fallback.
+`GATEWAY_CLONE_KEYS` (JSON) is now only for pinning a specific clone to a guild list or using hand-made keys.
+
+Trust note: while clones still hold `DATABASE_URL` they can read the master secret, which is no more access than they
+already have. Before removing a clone's database credentials, give it only its own key:
+`python -m gateway.keys <clone_id>` prints it; set it as `GATEWAY_KEY_SECRET` (plus `GATEWAY_URL`) on that clone.
 
 ## Operations (v1)
 - `leveling.config.get` (TTL 300 s): narrow replacement for `SELECT * FROM discord_leveling_config`.
