@@ -9119,11 +9119,70 @@ class Database:
             Database._automod_refresh_gate = gate
         return gate[1]
 
+    _AUTOMOD_REFRESH_BATCH_DELAY_SECONDS = 0.3
+    _automod_refresh_pending: Dict[tuple, "asyncio.Future"] = {}
+    _automod_refresh_drain: Optional["asyncio.Task"] = None
+
+    async def _automod_batched_refresh(self, key: tuple) -> Dict:
+        loop = asyncio.get_running_loop()
+        fut = self._automod_refresh_pending.get(key)
+        if fut is None or fut.done() or fut.get_loop() is not loop:
+            fut = loop.create_future()
+            self._automod_refresh_pending[key] = fut
+        drain = Database._automod_refresh_drain
+        if drain is None or drain.done() or drain.get_loop() is not loop:
+            Database._automod_refresh_drain = loop.create_task(self._automod_drain_refreshes())
+        return await asyncio.shield(fut)
+
+    async def _automod_drain_refreshes(self) -> None:
+        await asyncio.sleep(self._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS)
+        batch, self._automod_refresh_pending = self._automod_refresh_pending, {}
+        by_clone: Dict[Optional[int], list] = {}
+        for (gid, cid) in batch:
+            by_clone.setdefault(cid, []).append(gid)
+        for cid, gids in by_clone.items():
+            try:
+                t0 = time.monotonic()
+                async with self._automod_refresh_semaphore():
+                    pool = await get_pool()
+                    async with pool.acquire() as conn:
+                        t1 = time.monotonic()
+                        rows = await conn.fetch(
+                            "SELECT * FROM discord_automod_config WHERE guild_id = ANY($1::bigint[]) "
+                            "AND clone_id IS NOT DISTINCT FROM $2", gids, cid)
+                        t2 = time.monotonic()
+                found = {}
+                for row in rows:
+                    d = dict(row)
+                    d["banned_words"] = json.loads(d["banned_words"]) if isinstance(d["banned_words"], str) else d["banned_words"]
+                    fa = d.get("filter_actions")
+                    d["filter_actions"] = json.loads(fa) if isinstance(fa, str) else (fa or {})
+                    found[d["guild_id"]] = d
+                self._automod_stat("fetches")
+                self._automod_stat("fetch_total_s", t2 - t0)
+                if t2 - t0 > self._automod_stats["fetch_max_s"]:
+                    self._automod_stats["fetch_max_s"] = t2 - t0
+                lvl = logger.warning if (t2 - t0) >= 1.0 else logger.debug
+                lvl("[automod-cache] batched refresh clone=%s guilds=%d total=%.3fs (pool wait+connect=%.3fs, query=%.3fs)",
+                    cid, len(gids), t2 - t0, t1 - t0, t2 - t1)
+                for gid in gids:
+                    f = batch[(gid, cid)]
+                    if not f.done():
+                        f.set_result(found.get(gid) or {"guild_id": gid, "clone_id": cid, **self._AUTOMOD_DEFAULTS, "filter_actions": {}})
+            except Exception as exc:
+                for gid in gids:
+                    f = batch[(gid, cid)]
+                    if not f.done():
+                        f.set_exception(exc)
+                        f.exception()   # mark retrieved
+        self._automod_log_stats()
+
     async def _automod_load(self, key: tuple, flight: "_AutomodFlight", reason: str) -> Dict:
         try:
             if reason == "refresh":
-                async with self._automod_refresh_semaphore():
-                    d = await self._automod_fetch_row(key, reason)
+                # Expired entries are refreshed together: a burst of N stale guilds used to cost N pool acquires (each
+                # paying connect/queue time on a 3-connection clone pool); now it is one query for all of them.
+                d = await self._automod_batched_refresh(key)
             else:
                 d = await self._automod_fetch_row(key, reason)
         except Exception:
