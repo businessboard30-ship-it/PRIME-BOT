@@ -36,16 +36,16 @@ async def list_clones(limit: int = 100) -> List[Dict[str, Any]]:
 
 
 async def register_for_owner(token: str, owner_id: int) -> Dict[str, Any]:
-    """Register a brand new clone for `owner_id`, free (owners are exempt from the activation fee).
+    """Register another distinct bot token for this owner.
 
-    Mirrors Discord's rule that one owner has one clone row: if the owner already has one, this refuses
-    and the caller should relink instead (keeps economy/leveling/premium history)."""
+    Owners may register multiple clones. Each registration creates a new clone_id so every bot
+    keeps its own independent token, settings and server data. Reusing an existing bot token is
+    rejected by the shared token validator/database uniqueness rules rather than silently relinking
+    an earlier clone.
+    """
     from discord_clone_service import validate_bot_token, build_invite_url, set_default_install_params
     from utils.crypto import secret_manager
     db = _db()
-    if await db.get_discord_clones_by_owner(owner_id):
-        return {"ok": False, "error": "You already have a clone. Relink it to a new token instead, "
-                                      "so its data carries over."}
     result = await validate_bot_token(token)
     if not result.get("ok"):
         return {"ok": False, "error": f"Couldn't validate that token: {result.get('error')}"}
