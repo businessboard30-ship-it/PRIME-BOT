@@ -59,6 +59,12 @@ async def set_locked(clone_id: int, locked: bool, actor_id: int) -> Optional[str
             "ON CONFLICT (clone_id) DO UPDATE SET locked = EXCLUDED.locked, "
             "updated_by = EXCLUDED.updated_by, updated_at = NOW()",
             clone_id, bool(locked), actor_id)
+        if locked:
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))"
+            )
+            await conn.execute("DELETE FROM clone_lock_notices WHERE clone_id = $1", clone_id)
     return None
 
 
