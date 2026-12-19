@@ -416,11 +416,49 @@ TESTABLE = frozenset({
     "GROQ_API_KEY", "GROQ_API_KEY_BACKUP", "GROQ_API_KEY_BACKUP2", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY", "PAYSTACK_SECRET_KEY", "GUMROAD_ACCESS_TOKEN",
     "TURNSTILE_SECRET_KEY", "BOT_BUILDER_GITHUB_TOKEN",
+    "GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN",
 })
+
+
+async def _test_gateway(name: str, value: str) -> Tuple[str, str]:
+    """Checks for the data-gateway settings. Read-only: no cache writes, no database queries."""
+    import aiohttp
+    try:
+        if name == "GATEWAY_REDIS_URL":
+            import redis.asyncio as aioredis
+            r = aioredis.from_url(value, socket_timeout=5, socket_connect_timeout=5)
+            try:
+                await r.ping()
+            finally:
+                await r.aclose()
+            return "ok", "Redis answered a ping"
+        base = value if name == "GATEWAY_URL" else (os.environ.get("GATEWAY_URL") or (await load_all()).get("GATEWAY_URL") or "")
+        base = base.strip().rstrip("/")
+        if not base:
+            return "unknown", "save the gateway address first"
+        headers, url = {}, base + "/api/gateway"
+        if name == "GATEWAY_ADMIN_TOKEN":
+            headers, url = {"Authorization": f"Bearer {value}"}, url + "?stats=1"
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as sess:
+            async with sess.get(url, headers=headers) as r:
+                if r.status == 401:
+                    return "bad", "token rejected (HTTP 401); the gateway service may not have this value yet"
+                if r.status != 200:
+                    return "bad", f"gateway answered HTTP {r.status}"
+                data = await r.json(content_type=None)
+        if name == "GATEWAY_ADMIN_TOKEN":
+            return "ok", "usage page accepted the token"
+        if not data.get("enabled"):
+            return "bad", "reachable, but the gateway reports itself disabled (restart the API service so it reads the saved settings)"
+        return "ok", "gateway reachable and enabled"
+    except Exception as exc:
+        return "bad", f"{type(exc).__name__}: could not connect"
 
 
 async def test_key(name: str, value: str) -> Tuple[str, str]:
     """("ok" | "bad" | "unknown", short text). Never raises, never returns the key."""
+    if name in ("GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN"):
+        return await _test_gateway(name, value)
     import aiohttp
     bearer = {"Authorization": f"Bearer {value}"}
     method, url, kw = "GET", "", {}
