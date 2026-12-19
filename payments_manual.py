@@ -437,7 +437,7 @@ async def _unlock_keep_clone(reference: str, buyer_id: int, guild_id: Optional[i
     if not guild_id or not clone_id:
         logger.warning("[keep_clone] %s: refusing to unlock without a guild and clone", reference)
         return
-    await clone_redirect.mark_paid(int(guild_id), int(clone_id))
+    await clone_redirect.mark_paid(int(guild_id), int(clone_id), int(buyer_id or 0))
 
 
 async def _unlock_music_pro(reference: str, buyer_id: int, guild_id: Optional[int], clone_id: Optional[int]):
