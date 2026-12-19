@@ -108,6 +108,8 @@ async def check(bot, db, alert: bool = True) -> bool:
         text = build_message(key, live)
         logger.error("[duplicate-instance] %s", text.replace("\n", " | "))
         sent = False
+        if os.environ.get("DUPLICATE_ALERT_DM", "").strip().lower() not in ("1", "true", "yes", "on"):
+            return False        # DM off by default: the finding is still logged above, nobody is messaged
         for uid in sorted(getattr(config, "DASH_OWNER_IDS", None) or getattr(config, "DISCORD_CLONE_ADMIN_IDS", set())):
             try:
                 user = bot.get_user(uid) or await bot.fetch_user(uid)
