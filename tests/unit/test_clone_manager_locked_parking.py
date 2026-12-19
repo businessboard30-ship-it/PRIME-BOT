@@ -66,6 +66,12 @@ def db(monkeypatch):
     monkeypatch.setattr(database, "get_pool", get_pool, raising=False)
     monkeypatch.delenv("CLONE_MANAGER_ALWAYS_RUN_IDS", raising=False)
     monkeypatch.setenv("KEEP_CLONE_LINK_SECRET", "test-secret")
+    import gumroad_autocreate as auto
+
+    async def no_reload(*a, **k):
+        return None
+    monkeypatch.setattr(auto, "load_runtime", no_reload)
+    monkeypatch.setattr(auto, "link_for", lambda t: "https://gumroad.example/l/keep")
     return state
 
 
@@ -125,6 +131,12 @@ def test_not_parked_until_every_notice_has_the_web_link(db, monkeypatch):
     monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
     monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
     assert parkable(2) == set()                   # no link secret -> no web checkout -> never park
+
+
+def test_no_gumroad_product_means_never_park(db, monkeypatch):
+    import gumroad_autocreate as auto
+    monkeypatch.setattr(auto, "link_for", lambda t: "")
+    assert parkable(2) == set()
 
 
 def test_pure_decision_ignores_paid_guild_of_other_clone():
