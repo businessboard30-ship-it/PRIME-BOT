@@ -17064,6 +17064,13 @@ class Database:
                    ON CONFLICT (key) DO UPDATE SET payload = $2::jsonb, updated_at = NOW()""",
                 str(key)[:40], json.dumps(payload, default=str))
 
+    async def bot_snapshot_touch(self, key: str) -> bool:
+        """Refresh a snapshot's updated_at WITHOUT resending its payload (tiny query). False if the row doesn't exist."""
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            res = await conn.execute("UPDATE bot_status_snapshots SET updated_at = NOW() WHERE key = $1", str(key)[:40])
+        return str(res).endswith(" 1")
+
     async def bot_snapshot_get(self, key: str) -> Optional[dict]:
         """{"payload": dict, "updated_at": datetime} or None when the worker never published `key`."""
         pool = await get_pool()

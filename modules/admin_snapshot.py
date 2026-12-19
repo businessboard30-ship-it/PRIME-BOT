@@ -45,15 +45,38 @@ def build_config() -> List[Dict[str, Any]]:
             for c in admin_ops.config_entries(config)]
 
 
+_last_hash: Dict[str, str] = {}
+_last_full: Dict[str, float] = {}
+FULL_REFRESH_S = 900         # even unchanged logs/config are fully rewritten this often (self-heals a lost row)
+ALWAYS_SEND = (KEY_MAIN,)    # uptime/latency change every minute, so there is nothing to skip
+
+
 async def publish(bot: Any, db: Any) -> None:
-    """Write all three snapshots. One failing key never blocks the others."""
+    """Write all three snapshots. One failing key never blocks the others.
+
+    Egress: logs and config are large and rarely change between ticks. When one is identical to what was last
+    written, only its updated_at is refreshed (a tiny query) instead of resending the whole payload."""
+    import hashlib
+    import json
     for key, build in ((KEY_MAIN, lambda: build_main(bot)),
                        (KEY_LOGS, lambda: {"lines": build_logs()}),
                        (KEY_CONFIG, lambda: {"entries": build_config()})):
         try:
             payload = build()
-            payload = {**payload, "published_at": time.time()} if isinstance(payload, dict) else payload
+            digest = hashlib.sha1(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+            now = time.time()
+            if (key not in ALWAYS_SEND and _last_hash.get(key) == digest
+                    and now - _last_full.get(key, 0.0) < FULL_REFRESH_S):
+                touched = False
+                try:
+                    touched = bool(await db.bot_snapshot_touch(key))
+                except Exception:
+                    logger.debug("[snapshot] touch failed for %r", key, exc_info=True)
+                if touched:
+                    continue
+            payload = {**payload, "published_at": now} if isinstance(payload, dict) else payload
             await db.bot_snapshot_put(key, payload)
+            _last_hash[key], _last_full[key] = digest, now
         except Exception:
             logger.warning("[snapshot] couldn't publish %r", key, exc_info=True)
 
