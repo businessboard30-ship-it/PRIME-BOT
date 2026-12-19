@@ -127,7 +127,7 @@ def choice_text(headline: str, locked: bool = False) -> str:
     import config
     if locked:
         return (f"🔒 **{headline}**\nThis bot is reserved for premium servers, so its features are paused here. "
-                "Want to try a bot for free? Add our free Welcome Bot instead — it comes packed with plenty of great features.\n\n"
+                "Want a free alternative? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
                 f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this premium bot for this server only. "
                 "Other servers must unlock separately.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
@@ -143,7 +143,7 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     target_invite = invite or _state.get("invite")
     # Clone 1 is the free Welcome Bot; the locked clone remains the premium option.
     free_bot_invite = "https://discord.com/oauth2/authorize?client_id=1539561247299604610&permissions=8&scope=bot+applications.commands"
-    view.add_item(discord.ui.Button(label="Add This Bot – Free", url=free_bot_invite))
+    view.add_item(discord.ui.Button(label="Add This Bot — FREE", url=free_bot_invite))
     view.add_item(discord.ui.Button(label=f"Keep this bot (${config.KEEP_CLONE_FEE_USD:g})",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
     if target_invite:
@@ -270,13 +270,28 @@ def is_paying(user_id: int, guild_id) -> bool:
     return _paying.get((user_id, guild_id), 0) > time.monotonic()
 
 
-def locked_for_guild(guild_id: Optional[int]) -> bool:
-    """True while the clone is locked for this guild and it has not paid."""
+def _is_clone_owner(user_id: Optional[int]) -> bool:
+    """The project owner may use premium clones in every server without paying."""
+    if not user_id:
+        return False
+    try:
+        import config
+        return int(user_id) in config.DISCORD_CLONE_ADMIN_IDS
+    except Exception:
+        return False
+
+
+def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> bool:
+    """True while this clone is locked for this guild, except for its owner."""
+    if _is_clone_owner(user_id):
+        return False
     return bool(_state.get("locked") and guild_id not in _paid)
 
 
-def current(kind: str, guild_id: Optional[int] = None) -> Optional[str]:
-    """Sync and cheap. Returns the redirect message for "commands" or "interactions", or None."""
+def current(kind: str, guild_id: Optional[int] = None, user_id: Optional[int] = None) -> Optional[str]:
+    """Sync and cheap. Returns a lock/redirect message, except for the project owner."""
+    if _is_clone_owner(user_id):
+        return None
     if time.monotonic() - _at > STALE_SECONDS:
         return None
     if guild_id in _paid:
@@ -310,39 +325,63 @@ async def _reply(interaction, text: str) -> None:
     try:
         if not interaction.response.is_done():
             guild_id = getattr(interaction, "guild_id", None)
-            view = choice_view(guild_id) if guild_id and locked_for_guild(guild_id) else None
+            view = choice_view(guild_id) if guild_id and locked_for_guild(guild_id, getattr(interaction.user, "id", None)) else None
             await interaction.response.send_message(text, ephemeral=True, view=view)
     except Exception:
         logger.debug("[clone-redirect] reply failed", exc_info=True)
 
 
 def install(bot) -> None:
-    """Clones only. Starts the refresh loop and wraps button/menu/modal dispatch. Safe to call once."""
+    """Clones only. Enforce locks on normal views, DynamicItems and modal submits."""
     if getattr(bot, "clone_id", None) is None or getattr(bot, "_clone_redirect_installed", False):
         return
     bot._clone_redirect_installed = True
     bot._clone_redirect_task = asyncio.create_task(_loop(bot))
     store = bot._connection._view_store
-    for name in ("dispatch_view", "dispatch_modal"):
-        orig = getattr(store, name)
 
-        def make(orig):
+    # discord.py routes ordinary persistent Views and DynamicItems through
+    # different dispatch methods. Wrapping only dispatch_view leaves every
+    # DynamicItem button/menu available while a clone is locked.
+    for name in ("dispatch_view", "dispatch_dynamic_items", "dispatch_modal"):
+        orig = getattr(store, name, None)
+        if orig is None:
+            continue
+
+        def make(original):
             def wrapped(*args, **kwargs):
                 interaction = args[-1]
                 from modules import clone_quiet
-                if clone_quiet.silenced(getattr(interaction, "guild_id", None)):
-                    asyncio.get_running_loop().create_task(_reply(interaction, "This server is moving to the new bot."))
+                gid = getattr(interaction, "guild_id", None)
+                user_id = getattr(getattr(interaction, "user", None), "id", None)
+                if clone_quiet.silenced(gid):
+                    asyncio.get_running_loop().create_task(
+                        _reply(interaction, "This server is moving to the new bot.")
+                    )
                     return
+
                 custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
+
+                # The project owner never needs to purchase an unlock.
+                if _is_clone_owner(user_id):
+                    if custom_id.startswith(PAY_PREFIX):
+                        asyncio.get_running_loop().create_task(
+                            _reply(interaction, "Owner access is free. You can use this premium bot in this server without paying.")
+                        )
+                        return
+                    return original(*args, **kwargs)
+
+                # The only interactive control intentionally left available
+                # to everyone on a lock notice is the per-server payment flow.
                 if custom_id.startswith(PAY_PREFIX):
                     asyncio.get_running_loop().create_task(pay(interaction))
                     return
-                gid = getattr(interaction, "guild_id", None)
-                paying = is_paying(getattr(getattr(interaction, "user", None), "id", 0), gid)
-                text = None if paying else current("interactions", gid)
+
+                paying = is_paying(user_id or 0, gid)
+                text = None if paying else current("interactions", gid, user_id)
                 if text:
                     asyncio.get_running_loop().create_task(_reply(interaction, text))
                     return
-                return orig(*args, **kwargs)
+                return original(*args, **kwargs)
             return wrapped
+
         setattr(store, name, make(orig))

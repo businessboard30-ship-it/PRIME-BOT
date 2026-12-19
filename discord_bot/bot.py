@@ -575,7 +575,15 @@ class AnimeBotDiscord(commands.Bot):
             return
         if isinstance(error, ControlBlocked):
             if not interaction.response.is_done():
-                await interaction.response.send_message(error.message, ephemeral=True)
+                view = None
+                try:
+                    from modules import clone_redirect
+                    guild_id = getattr(interaction, "guild_id", None)
+                    if guild_id and clone_redirect.locked_for_guild(guild_id, interaction.user.id):
+                        view = clone_redirect.choice_view(guild_id)
+                except Exception:
+                    logger.debug("Could not attach clone-lock choices to blocked command", exc_info=True)
+                await interaction.response.send_message(error.message, ephemeral=True, view=view)
             return
         if isinstance(error, TooManyPrivilegedMembers):
             if not interaction.response.is_done():
