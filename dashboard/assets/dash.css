@@ -486,7 +486,7 @@ body.paying{overflow:hidden}
 .cm-warn{color:var(--warn);font-size:13px;margin:6px 0 0}
 .cm-empty{padding:28px 16px;text-align:center;border:1px dashed var(--border-strong);border-radius:10px;color:var(--muted)}
 .cm-bots{display:grid;gap:12px;margin:12px 0 16px}
-.cm-bot{display:flex;gap:14px;padding:16px;border:1px solid var(--border);border-radius:10px}.cm-bot.is-new{border-color:var(--ok)}
+.cm-bot{display:flex;gap:14px;padding:16px;border:1px solid var(--border);border-radius:10px}.cm-bot.is-new{border-color:var(--ok)}.cm-bot.is-locked{border-color:var(--bad);box-shadow:inset 3px 0 0 var(--bad)}
 .cm-bot img{flex:none;width:44px;height:44px;border-radius:50%;background:var(--surface-2)}
 .cm-bot-main{flex:1;min-width:0;overflow-wrap:anywhere}.cm-bot-title{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:3px}
 .cm-bot details{margin:6px 0;font-size:12px}.cm-bot summary{cursor:pointer;color:var(--muted)}
