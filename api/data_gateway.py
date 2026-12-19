@@ -1,0 +1,75 @@
+"""POST /api/gateway: signed clone requests. GET /api/gateway?stats=1 (Bearer GATEWAY_ADMIN_TOKEN): usage summary.
+Disabled (503) until GATEWAY_CLONE_KEYS is set, so deploying this changes nothing by itself."""
+import asyncio
+import gzip
+import hmac
+import json
+import os
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import parse_qs, urlparse
+
+from gateway.auth import AuthError, Authenticator, load_clone_config
+from gateway.cache import make_cache
+from gateway.metering import Meter
+from gateway.service import GatewayService
+
+MAX_BODY = 16 * 1024
+_state = {}
+
+
+def _get_state():
+    if not _state:
+        from database import get_pool
+        cache = make_cache()
+        _state["cfg"] = load_clone_config()
+        _state["auth"] = Authenticator(_state["cfg"], cache.backend)
+        _state["meter"] = Meter()
+        _state["svc"] = GatewayService(get_pool, cache, _state["meter"])
+    return _state
+
+
+class handler(BaseHTTPRequestHandler):
+    def _send(self, status, obj):
+        raw = json.dumps(obj, separators=(",", ":"), default=str).encode()
+        enc = "gzip" in (self.headers.get("Accept-Encoding") or "") and len(raw) > 1024
+        if enc:
+            raw = gzip.compress(raw)
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        if enc:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+        return len(raw)
+
+    def do_GET(self):
+        st = _get_state()
+        q = parse_qs(urlparse(self.path).query)
+        if "stats" in q:
+            token = os.environ.get("GATEWAY_ADMIN_TOKEN", "")
+            sent = (self.headers.get("Authorization") or "").removeprefix("Bearer ")
+            if not token or not hmac.compare_digest(token, sent):
+                return self._send(401, {"ok": False, "error": "unauthorized"})
+            return self._send(200, st["meter"].summary((q.get("day") or [None])[0]))
+        self._send(200, {"ok": True, "enabled": bool(st["cfg"])})
+
+    def do_POST(self):
+        st = _get_state()
+        if not st["cfg"]:
+            return self._send(503, {"ok": False, "error": "gateway_disabled"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self._send(413, {"ok": False, "error": "too_large"})
+            body = self.rfile.read(n)
+            ident = asyncio.run(st["auth"].authenticate(self.headers, "POST", "/api/gateway", body))
+            res = asyncio.run(st["svc"].call(ident, json.loads(body or b"{}"), req_bytes=n))
+            self._send(200, res)
+        except AuthError as e:
+            self._send(e.status, {"ok": False, "error": e.code})
+        except (ValueError, json.JSONDecodeError):
+            self._send(400, {"ok": False, "error": "bad_request"})
+        except Exception:
+            self._send(500, {"ok": False, "error": "internal"})

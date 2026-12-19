@@ -173,6 +173,7 @@ ROUTES = {
     "/api/bot_builder_secure": "api.bot_builder_secure",
     "/api/bot_shop": "api.bot_shop",
     "/api/dash": "api.dash",
+    "/api/gateway": "api.data_gateway",  # data gateway; 503 until GATEWAY_CLONE_KEYS is set
     # Discord app-verification requires real, permanently reachable ToS/
     # Privacy URLs — these were written in api/legal_pages.py but never
     # wired into the dispatcher (and its class names don't match the
