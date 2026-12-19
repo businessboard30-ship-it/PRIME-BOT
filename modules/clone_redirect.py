@@ -286,6 +286,18 @@ def is_keep_clone_payment_interaction(interaction) -> bool:
     return False
 
 
+def _is_clone_owner(user_id: Optional[int]) -> bool:
+    """The configured project owner may use premium clones in every server."""
+    if not user_id:
+        return False
+    try:
+        import config
+        return int(user_id) in config.DISCORD_CLONE_ADMIN_IDS
+    except Exception:
+        logger.exception("[clone-redirect] could not check project-owner allowlist")
+        return False
+
+
 def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> bool:
     """True while this clone is locked for this guild, except for its owner."""
     if _is_clone_owner(user_id):
