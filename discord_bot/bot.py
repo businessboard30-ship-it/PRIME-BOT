@@ -1199,13 +1199,8 @@ class AnimeBotDiscord(commands.Bot):
         return []
 
     async def _alert_owners_of_join(self, guild: discord.Guild):
-        """DMs the bot's owner(s) immediately when it's added to a new
-        server. Best-effort: a closed-DM owner or a rate-limited send
-        should never block on_guild_join or crash the gateway handler."""
-        owner_ids = await self._owner_ids_for_alert()
-        if not owner_ids:
-            return
-
+        """Send main-bot join alerts by DM; clone join alerts go to that clone's private support channel."""
+        clone_id = getattr(self, "clone_id", None)
         try:
             owner = await resolve_guild_owner(guild)
         except (discord.HTTPException, discord.Forbidden):
@@ -1224,12 +1219,34 @@ class AnimeBotDiscord(commands.Bot):
         if guild.icon:
             embed.set_thumbnail(url=guild.icon.url)
 
+        if clone_id is not None:
+            # Clones are not members of the support server. The main bot provisions
+            # one private channel + webhook per clone; this clone posts only to its
+            # own webhook and never DMs the clone owner about a server join.
+            try:
+                from modules import clone_join_feed_store
+                _channel_id, webhook_url = await clone_join_feed_store.get(clone_id)
+                if not webhook_url:
+                    logger.warning("[join-alert] no support channel is provisioned for clone #%s; alert not DM'd", clone_id)
+                    return
+                webhook = discord.Webhook.from_url(webhook_url, client=self)
+                await webhook.send(
+                    embed=embed,
+                    username=f"Clone #{clone_id} join alerts",
+                    allowed_mentions=discord.AllowedMentions.none(),
+                )
+                return
+            except Exception:
+                logger.exception("[join-alert] could not post to the private support channel for clone #%s", clone_id)
+                return
+
+        owner_ids = await self._owner_ids_for_alert()
         for user_id in owner_ids:
             try:
                 user = self.get_user(user_id) or await self.fetch_user(user_id)
                 await user.send(embed=embed)
             except (discord.HTTPException, discord.Forbidden, discord.NotFound):
-                logger.warning(f"Could not DM join alert to owner {user_id}")
+                logger.warning("Could not DM join alert to owner %s", user_id)
 
     async def on_guild_remove(self, guild: discord.Guild):
         logger.info(f"Left guild: {guild.name} ({guild.id})")
