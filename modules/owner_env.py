@@ -151,7 +151,7 @@ def _build() -> List[Spec]:
         ("CATCH_SUPPORT_SERVER_ONLY", "Catch only in support server (1/0)", "bool"),
     ])
     add("Database connections", [
-        ("DB_KEEPALIVE_CONNS", "Connections kept warm (1-5, default 3)", "int"),
+        ("DB_KEEPALIVE_CONNS", "Connections kept warm (1-5, 3 bot / 2 clone)", "int"),
         ("DB_KEEPALIVE_SECONDS", "Warm-up ping seconds (10-55, default 40)", "int"),
     ])
     add("Data gateway", [
