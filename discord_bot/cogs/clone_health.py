@@ -51,6 +51,7 @@ class CloneHealthCog(commands.Cog):
         self._last_edit = 0.0
         self._failures = 0
         self._channel_warned = False
+        self._join_channels_checked_at = 0.0
 
     async def cog_load(self):
         self.tick.start()
@@ -104,6 +105,10 @@ class CloneHealthCog(commands.Cog):
         The main bot creates the channels because clone processes are not members
         of the support server. Each clone receives only its own webhook destination.
         """
+        now = time.time()
+        if now - self._join_channels_checked_at < 300:
+            return
+        self._join_channels_checked_at = now
         guild = self.bot.get_guild(int(getattr(config, "DISCORD_SUPPORT_SERVER_ID", 0) or 0))
         if guild is None or guild.me is None:
             return
