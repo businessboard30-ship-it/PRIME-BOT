@@ -153,7 +153,7 @@ async def prep_clone_lock(sess, body) -> dict:
             _refuse(404, problem)
         return {"clone_id": cid, "locked": True,
                 "message": "Clone locked across all servers. It stays online; each server can pay once to unlock itself."}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "LOCK"}
+    return {"target": f"clone:{cid}", "fn": fn}
 
 
 async def prep_clone_unlock(sess, body) -> dict:
@@ -166,7 +166,7 @@ async def prep_clone_unlock(sess, body) -> dict:
         if problem:
             _refuse(404, problem)
         return {"clone_id": cid, "locked": False, "message": "Clone unlocked across all servers."}
-    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNLOCK"}
+    return {"target": f"clone:{cid}", "fn": fn}
 
 
 async def prep_clone_stop(sess, body) -> dict:
