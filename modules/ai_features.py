@@ -804,6 +804,14 @@ async def ai_chat(user_id: int, message: str, is_anime_question: bool = False,
         from modules.ai_redact import redact as _redact
         message = _redact(message)        # Phase 7: a pasted credential is never sent to the model or saved in history
         if not GROQ_API_KEYS:
+            # Saved keys are loaded from the database in the background; right after a restart (or while the database is slow)
+            # that has not finished yet. Wait for it once before telling anyone the key is missing.
+            try:
+                from modules import owner_env as _oe
+                await _oe.ensure_live()
+            except Exception:
+                pass
+        if not GROQ_API_KEYS:
             ai_chat.last_error = "GROQ_API_KEY is not set in the environment."
             return "⚠️ AI service not configured. Admin needs to set GROQ_API_KEY."
 
