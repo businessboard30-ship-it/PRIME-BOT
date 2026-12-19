@@ -194,26 +194,52 @@ def usable(key: str, approvals: Dict[str, dict], selected: Optional[int], paused
 
 
 def in_scope(clone_id, source) -> bool:
-    """source None means every clone moves; otherwise only that one."""
-    return source is None or clone_id == source
+    """None means every clone; a number or list means only the selected source clone(s)."""
+    if source is None:
+        return True
+    if isinstance(source, (list, tuple, set)):
+        return clone_id in source
+    return clone_id == source
 
 
 async def _ensure_source(conn) -> None:
+    # Keep the legacy single-source row readable for rollback compatibility,
+    # while the new table supports an explicit multi-clone selection.
     await conn.execute("CREATE TABLE IF NOT EXISTS clone_takeover_source (id SMALLINT PRIMARY KEY CHECK (id = 1), clone_id INTEGER NOT NULL)")
+    await conn.execute("CREATE TABLE IF NOT EXISTS clone_takeover_sources (clone_id INTEGER PRIMARY KEY)")
+    await conn.execute(
+        "INSERT INTO clone_takeover_sources (clone_id) SELECT clone_id FROM clone_takeover_source "
+        "ON CONFLICT DO NOTHING"
+    )
 
 
-async def set_source(clone_id: Optional[int], by_user: int) -> None:
-    """Choose which clone moves (None = all). A change switches every approval off."""
+async def set_source(clone_ids, by_user: int) -> None:
+    """Choose source clone(s); None means all. A change switches every approval off."""
+    if clone_ids is None:
+        chosen = None
+    elif isinstance(clone_ids, int):
+        chosen = [clone_ids]
+    elif isinstance(clone_ids, (list, tuple, set)):
+        chosen = sorted({int(x) for x in clone_ids if int(x) > 0})
+        if not chosen:
+            chosen = []
+    else:
+        raise ValueError("Choose one or more source clones, or all clones.")
     async with (await _pool()).acquire() as conn:
         await _ensure_approvals(conn)
         await _ensure_source(conn)
-        if clone_id is None:
-            await conn.execute("DELETE FROM clone_takeover_source WHERE id = 1")
+        await conn.execute("DELETE FROM clone_takeover_sources")
+        await conn.execute("DELETE FROM clone_takeover_source WHERE id = 1")
+        if chosen is None:
+            pass
+        elif len(chosen) == 1:
+            await conn.execute("INSERT INTO clone_takeover_source (id, clone_id) VALUES (1, $1)", chosen[0])
+            await conn.execute("INSERT INTO clone_takeover_sources (clone_id) VALUES ($1) ON CONFLICT DO NOTHING", chosen[0])
         else:
-            await conn.execute("INSERT INTO clone_takeover_source (id, clone_id) VALUES (1, $1) "
-                               "ON CONFLICT (id) DO UPDATE SET clone_id = EXCLUDED.clone_id", clone_id)
+            for cid in chosen:
+                await conn.execute("INSERT INTO clone_takeover_sources (clone_id) VALUES ($1) ON CONFLICT DO NOTHING", cid)
         await conn.execute("UPDATE clone_takeover_approvals SET enabled = FALSE WHERE enabled")
-        await _log(conn, "approvals_reset", by_user, {"reason": "source changed", "source": clone_id})
+        await _log(conn, "approvals_reset", by_user, {"reason": "source changed", "source": chosen})
 
 
 async def get_approval_state() -> Dict[str, Any]:
@@ -225,7 +251,8 @@ async def get_approval_state() -> Dict[str, Any]:
         paused = bool(await conn.fetchval("SELECT paused FROM clone_takeover_control WHERE id = 1"))
         sel = await conn.fetchval("SELECT clone_id FROM clone_replacement_selection WHERE id = 1")
         await _ensure_source(conn)
-        source = await conn.fetchval("SELECT clone_id FROM clone_takeover_source WHERE id = 1")
+        sources = [r["clone_id"] for r in await conn.fetch("SELECT clone_id FROM clone_takeover_sources ORDER BY clone_id")]
+        source = None if not sources else sources
     return {"approvals": {r["key"]: dict(r) for r in rows}, "paused": paused, "selected": sel, "source": source}
 
 
