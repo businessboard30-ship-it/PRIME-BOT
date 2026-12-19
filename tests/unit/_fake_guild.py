@@ -88,7 +88,7 @@ class FakeChannel:
 class FakeGuild:
     def __init__(self, id=1536047270321979514):
         self.id = id
-        self.calls, self.fail = [], {}
+        self.calls, self.fail, self.fail_status = [], {}, 403
         self.roles = [FakeRole(self, "@everyone", default=True, id=id, position=0, permissions=1024)]
         self.channels, self.members = [], {}
         self.verification_level = discord.VerificationLevel.low
@@ -98,7 +98,7 @@ class FakeGuild:
         n = self.fail.get(what)
         if n:
             self.fail[what] = n - 1 if n > 0 else n
-            raise discord.HTTPException(SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions")
+            raise discord.HTTPException(SimpleNamespace(status=self.fail_status, reason="Forbidden" if self.fail_status == 403 else "Server Error"), "Missing Permissions" if self.fail_status == 403 else "Server error")
 
     @property
     def categories(self):

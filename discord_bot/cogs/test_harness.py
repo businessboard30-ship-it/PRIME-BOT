@@ -516,8 +516,11 @@ class TestHarnessCog(commands.Cog):
                     if snap.get("hash") != run["snapshot_hash"]:
                         result = {"ok": False, "error": "snapshot does not match its stored hash", "done": 0, "planned": 0}
                     else:
+                        # delete_extras: ONLY here. The harness runs in its own test guild (gate re-checked before every call) and
+                        # must remove the throw-away channels/roles the test itself created. Every other restore path never deletes.
                         result = await gs.restore(guild, snap, reason=f"test harness run #{run['id']}: {why}",
-                                                  pause=RESTORE_PAUSE, still_allowed=lambda: self._guild_ok(gid))
+                                                  pause=RESTORE_PAUSE, still_allowed=lambda: self._guild_ok(gid),
+                                                  delete_extras=True)
                 except Exception as exc:  # noqa: BLE001
                     logger.exception("[test_harness] restore crashed")
                     result = {"ok": False, "error": f"restore crashed: {type(exc).__name__}", "done": 0, "planned": 0}

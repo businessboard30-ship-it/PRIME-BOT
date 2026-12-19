@@ -58,6 +58,11 @@ def restore(g, snap, **kw):
     return run(gs.restore(g, snap, reason="t", pause=0, sleep=nosleep, **kw))
 
 
+def restore_cleanup(g, snap, **kw):
+    """The test harness opt-in: also remove what the test itself added."""
+    return restore(g, snap, delete_extras=True, **kw)
+
+
 def by_name(g, name):
     return next(c for c in g.channels if c.name == name)
 
@@ -166,7 +171,7 @@ def test_everything_the_test_added_is_removed():
         g.add_channel(f"spam{i}", "text", cat)
     g.add_channel("stray", "text", by_name(g, "CHAT"))
     g.add_role("raider1")
-    res = restore(g, s)
+    res = restore_cleanup(g, s)
     assert res["ok"], res
     assert not any(c.name.startswith(("spam", "RAID", "stray")) for c in g.channels) and not any(r.name == "raider1" for r in g.roles)
     assert [r.name for r in g.roles if r.managed] == ["BotRole"]
@@ -236,7 +241,7 @@ def test_a_failed_op_is_reported_and_the_rest_still_runs():
     res = restore(g, s)
     assert not res["ok"] and len(res["failed"]) == 1 and "Missing Permissions" in res["failed"][0][1]
     assert res["done"] >= 1 and res["remaining"]
-    assert res["skipped"] and all("was not restored" in why for _, why in res["skipped"])   # dependents skipped, not crashed
+    assert res["skipped"] and all(("was not restored" in why or "not retried" in why) for _, why in res["skipped"])   # dependents skipped, not crashed
 
 
 def test_five_failures_in_a_row_abort_the_run():
@@ -244,7 +249,8 @@ def test_five_failures_in_a_row_abort_the_run():
     s = snap_of(g)
     for c in [c for c in g.channels if c.type.name != "category"]:
         run(c.delete())
-    g.fail["create_channel"] = -1                                       # every create is refused
+    g.fail["create_channel"] = -1                                       # every create fails (a server error, not a permission refusal)
+    g.fail_status = 500
     res = restore(g, s)
     assert res["aborted"] and len(res["failed"]) == 5 and not res["ok"]
 

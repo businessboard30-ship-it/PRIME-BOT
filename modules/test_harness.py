@@ -130,6 +130,15 @@ def format_report(result: dict, *, why: str) -> str:
             lines += [f"• {a} — {b}" for a, b in items[:8]]
             if len(items) > 8:
                 lines.append(f"• …and {len(items) - 8} more")
+    rows = [r for r in (result.get("report") or []) if r.get("status") not in ("already_correct",)]
+    if rows:
+        lines.append(f"What happened to each item ({len(rows)}):")
+        lines += [f"• {r['name']} — {r['text']}" for r in rows[:8]]
+        if len(rows) > 8:
+            lines.append(f"• …and {len(rows) - 8} more")
+    amb = result.get("ambiguous") or []
+    if amb:
+        lines.append(f"Needs a manual choice ({len(amb)}): " + ", ".join(amb[:5]))
     rem = result.get("remaining") or []
     if rem:
         lines.append(f"Still different from the snapshot ({len(rem)}):")
