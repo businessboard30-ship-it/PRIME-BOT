@@ -324,6 +324,15 @@ def test_corrupt_schedule_is_stopped_and_a_crash_is_a_failure_not_a_loop(runner,
     assert run()["stopped"] == 1 and ("stop", 1, "bad_schedule", False) in fake.log
     fake = runner([job()])
 
+    # This is an intentional simulated crash. Never send a real Discord alert
+    # from a unit test when exercising the cron runner's exception path.
+    from api import cron_error_alerts
+
+    async def ignore_test_alert(*a, **k):
+        return {"ok": True, "via": "test_mock", "attempts": {}}
+
+    monkeypatch.setattr(cron_error_alerts, "notify_owner_error", ignore_test_alert)
+
     async def boom(*a, **k):
         raise ValueError("secret-in-message")
     monkeypatch.setattr(cron, "run_job", boom)
