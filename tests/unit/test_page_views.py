@@ -115,7 +115,7 @@ def test_routed_and_only_a_number_per_page_is_stored():
 def test_page_script_counts_once_per_page_per_session_and_is_xss_safe():
     js = Path("website/assets/site.js").read_text(encoding="utf-8")
     cfg = Path("website/assets/config.js").read_text(encoding="utf-8")
-    assert 'PAGE_VIEWS_API_URL: "https://web-production-6ab6d926.up.railway.app/api/page_views"' in cfg
+    assert 'PAGE_VIEWS_API_URL: "https://dashboard-api-production-03bd3204.up.railway.app/api/page_views"' in cfg
     block = js[js.index("page views box"):]
     assert "sessionStorage" in block and "textContent" in block and 'name="page-views"' in block
     assert "innerHTML" not in block
