@@ -79,7 +79,12 @@ class RingBufferHandler(logging.Handler):
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
-            msg = record.getMessage()
+            try:
+                msg = record.getMessage()
+            except (TypeError, ValueError):
+                # discord.py embeds raw tracebacks (which can contain '%') into
+                # messages that also carry args; never let that spam handleError.
+                msg = str(record.msg)
             if record.exc_info and record.exc_info[1] is not None:
                 exc = record.exc_info[1]
                 msg = f"{msg} | {type(exc).__name__}: {exc}"
