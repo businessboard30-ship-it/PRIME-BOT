@@ -32,6 +32,7 @@
     { id: "clones", label: "Clone Management", icon: "server", group: "Owner only", need: "servers", desc: "Every clone, the proposed replacement, register, relink or stop." },
     { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },
     { id: "config", label: "Config", icon: "code", group: "Owner only", need: "config", desc: "Settings the bot is running with (secrets hidden)." },
+    { id: "env", label: "Environment variables", icon: "sliders", group: "Owner only", need: "config", desc: "Edit shared bot keys and URLs from the dashboard." },
     { id: "audit", label: "Audit log", icon: "scroll", group: "Owner only", need: "audit", desc: "Everything done from the panel and Discord." },
     { id: "security", label: "Security", icon: "lock", group: "Owner only", need: "controls", desc: "Confirm it's you, or sign out everywhere." }
   ];
@@ -1603,6 +1604,80 @@
     draw();
   }
 
+
+  /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
+  function envPage() {
+    var out = h("div", null), data = null, selectedGroup = "", selectedName = "";
+    shell("env", out);
+    function draw() {
+      out.textContent = "";
+      loadInto(out, "owner_env", {}, function (j) {
+        data = j;
+        var groups = j.groups || [];
+        var groupSel = h("select", { class: "field" });
+        groups.forEach(function (g) { groupSel.appendChild(h("option", { value: g.name, text: g.name })); });
+        var vars = h("select", { class: "field" });
+        var value = h("input", { class: "field", type: "password", placeholder: "Enter a new value" });
+        var state = h("p", { class: "muted" });
+        var secretNote = h("p", { class: "muted", text: "Secret values are encrypted and never displayed. Leave the field empty unless you want to replace the value." });
+        var resetBtn = h("button", { class: "btn sm ghost", text: "Reset to Railway value" });
+        var saveBtn = h("button", { class: "btn sm", text: "Save variable" });
+        var list = h("div", { class: "owner-scroll" });
+        function currentGroup() { return groups.filter(function (g) { return g.name === groupSel.value; })[0] || groups[0]; }
+        function currentItem() { var g = currentGroup(); return g && g.items.filter(function (x) { return x.name === vars.value; })[0]; }
+        function fillVars() {
+          var g = currentGroup(); vars.textContent = "";
+          (g ? g.items : []).forEach(function (x) { vars.appendChild(h("option", { value: x.name, text: x.label + " · " + (x.set ? "set" : "empty") })); });
+          fillState();
+        }
+        function fillState() {
+          var x = currentItem(); selectedName = x ? x.name : "";
+          value.value = ""; value.type = x && x.secret ? "password" : "text";
+          value.placeholder = x && x.secret && x.set ? "Set (hidden) — type to replace" : "Enter value";
+          state.textContent = x ? x.name + " · " + x.state + (x.restart ? " · restart required" : "") : "";
+          resetBtn.disabled = !x || !x.set;
+          secretNote.hidden = !(x && x.secret);
+        }
+        groupSel.addEventListener("change", fillVars);
+        vars.addEventListener("change", fillState);
+        saveBtn.addEventListener("click", function () {
+          var x = currentItem(), raw = value.value.trim();
+          if (!x || !raw) { toast("Enter a value first.", "bad"); return; }
+          saveBtn.disabled = true;
+          api("owner_env_save", {}, { name: x.name, value: raw }).then(function (r) {
+            toast(r.message || "Saved.", "ok"); draw();
+          }).catch(fail).then(function () { saveBtn.disabled = false; });
+        });
+        resetBtn.addEventListener("click", function () {
+          var x = currentItem(); if (!x) return;
+          resetBtn.disabled = true;
+          api("owner_env_reset", {}, { name: x.name }).then(function (r) {
+            toast(r.message || "Reset.", "ok"); draw();
+          }).catch(fail).then(function () { resetBtn.disabled = false; });
+        });
+        fillVars();
+        out.appendChild(h("div", { class: "card" },
+          h("p", { class: "muted", text: "These are the same shared variables used by /admin envsetup. Changes are saved centrally in the database and shared by the bot, API and clones. Database access and encryption credentials remain locked to Railway." }),
+          h("label", null, "Variable group", groupSel),
+          h("label", null, "Variable", vars),
+          state, value, secretNote,
+          h("div", { class: "owner-bar" }, saveBtn, resetBtn)));
+        out.appendChild(h("div", { class: "card" }, h("h3", { text: "Current variables" }), list));
+        function rows() {
+          list.textContent = "";
+          var g = currentGroup();
+          if (g) list.appendChild(table(["Variable", "Status", "Apply"], g.items.map(function (x) {
+            return [h("button", { class: "btn sm ghost", text: x.label, onclick: function () { groupSel.value = g.name; vars.value = x.name; fillState(); } }),
+              x.set ? (x.secret ? "Set (hidden)" : x.state) : "Empty",
+              x.restart ? "Restart required" : "Live / ready"];
+          })));
+        }
+        rows();
+      });
+    }
+    draw();
+  }
+
   /* ---------- Visitors (owner only: names and ids of people who used the dashboard) ---------- */
   var PLAN_LABEL = { card_plan: "Card plan", dev_monthly: "Developer", dev_yearly: "Developer", anime_plus: "Anime upgrade" };
   function visitorsPage() {
@@ -1641,7 +1716,7 @@
       var page = PAGES.filter(function (p) { return p.id === (sub || "") && allowed(p); })[0];
       if (!page) { location.hash = "#/owner"; return; }
       ({ "": overview, health: health, servers: servers, users: users, payments: payments, audit: audit, security: security,
-        controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config,
+        controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config, env: envPage,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
         helpers: helpersPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();
     }
