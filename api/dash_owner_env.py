@@ -1,0 +1,54 @@
+"""Owner dashboard controls for the shared environment settings (/admin envsetup)."""
+from __future__ import annotations
+
+import os
+
+def _env():
+    from modules import owner_env as oe
+    return oe
+
+async def env_list(q):
+    oe = _env()
+    saved = await oe.load_all()
+    groups = []
+    for group in oe.GROUPS:
+        items = []
+        for spec in oe.group_specs(group):
+            state, restart = oe.status(spec.name, saved)
+            current = saved.get(spec.name) if spec.name in saved else os.environ.get(spec.name)
+            items.append({"name": spec.name, "label": spec.label, "kind": spec.kind,
+                          "secret": spec.secret, "state": state,
+                          "set": bool(current), "restart": bool(restart)})
+        groups.append({"name": group, "items": items})
+    return {"groups": groups, "history": await oe.history(10)}
+
+async def prep_env_save(sess, body):
+    oe = _env()
+    name = str(body.get("name") or "").strip()
+    spec = oe.BY_NAME.get(name)
+    raw = str(body.get("value") or "")
+    if not spec:
+        return {"_error": (422, "Choose a valid environment variable.")}
+    ok, value = oe.clean(spec, raw)
+    if not ok:
+        return {"_error": (422, f"{spec.label}: {value}.")}
+    async def fn():
+        await oe.save(name, value)
+        await oe.refresh_live(force=True)
+        return {"message": f"{name} saved.", "name": name}
+    return {"target": name, "detail": {"operation": "save"}, "fn": fn}
+
+async def prep_env_reset(sess, body):
+    oe = _env()
+    name = str(body.get("name") or "").strip()
+    if name not in oe.BY_NAME:
+        return {"_error": (422, "Choose a valid environment variable.")}
+    async def fn():
+        await oe.reset(name)
+        await oe.refresh_live(force=True)
+        return {"message": f"{name} reset to its Railway value.", "name": name}
+    return {"target": name, "detail": {"operation": "reset"}, "fn": fn}
+
+ROUTES = {"owner_env": ("config", env_list)}
+WRITES = {"owner_env_save": ("config", 20, prep_env_save),
+          "owner_env_reset": ("config", 20, prep_env_reset)}
