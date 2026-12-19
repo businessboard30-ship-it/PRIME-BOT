@@ -592,6 +592,7 @@ async def refresh_live(force: bool = False) -> None:
     try:
         saved = await load_all()
     except Exception:
+        _live_at = now - LIVE_TTL + 5     # the database was slow or unreachable: try again in ~5s, not after a full 30s
         return
     for name in LIVE:
         v = saved.get(name)
@@ -604,6 +605,20 @@ async def refresh_live(force: bool = False) -> None:
                 os.environ[name] = RAILWAY_VALUE[name]
             else:
                 os.environ.pop(name, None)
+
+
+async def ensure_live(timeout: float = 6.0) -> None:
+    """Wait (bounded) for the live keys to be loaded from the database. Used when a key looks empty: right after a restart, or
+    while the database is slow, the first lookup runs before the background refresh has finished, which used to produce
+    false "key is not set" answers for a key that IS saved. Never raises."""
+    try:
+        task = _live_task
+        if task is not None and not task.done():
+            await asyncio.wait_for(asyncio.shield(task), timeout)
+        else:
+            await asyncio.wait_for(refresh_live(force=True), timeout)
+    except Exception:
+        pass
 
 
 def kick_refresh() -> None:
