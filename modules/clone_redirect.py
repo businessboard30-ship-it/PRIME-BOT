@@ -126,8 +126,9 @@ def choice_text(headline: str, locked: bool = False) -> str:
     """Explain a global clone lock and its per-server one-time unlock."""
     import config
     if locked:
-        return (f"🔒 **{headline}**\nThis bot is locked by its owner. It remains online, but its features are paused in this server.\n\n"
-                f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this bot for this server only. "
+        return (f"🔒 **{headline}**\nThis bot is reserved for premium servers, so its features are paused here. "
+                "Want to try a bot for free? Add our free Welcome Bot instead — it comes packed with plenty of great features.\n\n"
+                f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this premium bot for this server only. "
                 "Other servers must unlock separately.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
             "**Move to the new bot (free):** add it, and your server's settings and progress can be carried across.\n"
@@ -140,8 +141,9 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
     import config
     view = discord.ui.View(timeout=None)
     target_invite = invite or _state.get("invite")
-    if target_invite:
-        view.add_item(discord.ui.Button(label="Add the new bot (free)", url=target_invite))
+    # Clone 1 is the free Welcome Bot; the locked clone remains the premium option.
+    free_bot_invite = "https://discord.com/oauth2/authorize?client_id=1539561247299604610&permissions=8&scope=bot+applications.commands"
+    view.add_item(discord.ui.Button(label="Add This Bot – Free", url=free_bot_invite))
     view.add_item(discord.ui.Button(label=f"Keep this bot (${config.KEEP_CLONE_FEE_USD:g})",
                                     style=discord.ButtonStyle.success, custom_id=f"{PAY_PREFIX}{guild_id}"))
     if target_invite:
