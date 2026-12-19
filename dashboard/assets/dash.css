@@ -95,6 +95,8 @@ code{font-size:13px;background:var(--surface-2);padding:1px 5px;border-radius:3p
 .btn.sm{min-height:32px;padding:0 11px;font-size:13px}
 .btn.ghost{background:transparent}
 .btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn.lock{background:var(--bad);border-color:var(--bad);color:#fff}.btn.lock:hover{filter:brightness(1.1)}
+.btn.unlock{background:var(--ok);border-color:var(--ok);color:#fff}.btn.unlock:hover{filter:brightness(1.1)}
 .btn[disabled],.btn:disabled{opacity:.5;cursor:not-allowed}
 .btn.busy{pointer-events:none;opacity:.7}
 
