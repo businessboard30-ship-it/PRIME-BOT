@@ -6,7 +6,7 @@ const preview=document.getElementById("ai-polish-preview");
 const titlePreview=document.getElementById("ai-preview-title");
 const summaryPreview=document.getElementById("ai-preview-summary");
 const bodyPreview=document.getElementById("ai-preview-body");
-const endpoint="https://web-production-6ab6d926.up.railway.app/api/editorial";
+const endpoint="https://dashboard-api-production-03bd3204.up.railway.app/api/editorial";
 let original=null, pending=null, accepted=false;
 const field=name=>form.elements.namedItem(name);
 function hidden(name,value){let el=form.querySelector('input[name="'+name+'"]');if(!el){el=document.createElement("input");el.type="hidden";el.name=name;form.appendChild(el)}el.value=value}
