@@ -15,6 +15,7 @@ here on purpose — see modules/jellyfin_client.py and
 modules/gdrive_client.py docstrings for why.
 """
 
+import asyncio
 import functools
 import logging
 import secrets as secrets_module
@@ -75,7 +76,8 @@ class MediaConnectCog(commands.Cog):
             )
             return
 
-        result = paystack.initialize_payment(
+        result = await asyncio.to_thread(
+            paystack.initialize_payment,
             email=f"{interaction.user.id}@discord.user",  # Paystack requires an email; users pay via card/mobile money regardless
             amount_pesewas=MEDIA_CONNECT_FEE_GHS * 100,
             user_id=interaction.user.id,

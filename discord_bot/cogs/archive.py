@@ -7,6 +7,7 @@ reviews, or lists anything until an owner (DISCORD_CLONE_ADMIN_IDS) turns
 it on for a specific guild with specific channels.
 """
 
+import asyncio
 import logging
 
 import discord
@@ -659,7 +660,8 @@ class ArchiveCog(commands.Cog):
 
         tier_info = arc.BOOST_TIERS[tier.value]
         paystack = PaystackPayment()
-        result = paystack.initialize_payment(
+        result = await asyncio.to_thread(
+            paystack.initialize_payment,
             email=f"{interaction.user.id}@discord.archive",
             amount_minor_units=tier_info["usd"] * 100,  # USD cents
             user_id=interaction.user.id,
