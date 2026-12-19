@@ -184,6 +184,8 @@ async def _sale_is_valid(sale_id: str, payment_type: str) -> bool:
 
 
 async def _dm(user_id: int, clone_id, text: str) -> None:
+    if not user_id:      # web checkout (no Discord buyer): nobody to message
+        return
     try:
         from discord_bot.dm_send import dm_user
         token = config.DISCORD_BOT_TOKEN

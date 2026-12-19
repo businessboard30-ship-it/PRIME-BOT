@@ -2,9 +2,9 @@
 """
 GET /api/keep_clone_checkout?g=<guild_id>&c=<clone_id>&s=<signature>
 
-Starts the one-time "Keep this bot" Paystack checkout for one server WITHOUT any Discord gateway, so payment works
-while the clone process is parked. Redirects to Paystack. Nothing is unlocked here: the verified Paystack webhook
-(api/paystack_webhook.py, keep_clone branch) calls clone_redirect.mark_paid, which the supervisor then sees.
+Starts the one-time "Keep this bot" Gumroad checkout for one server WITHOUT any Discord gateway, so payment works
+while the clone process is parked. Redirects to Gumroad. Nothing is unlocked here: the Gumroad ping
+(api/gumroad_webhook.py -> gumroad_payments.process_gumroad_ping, which re-verifies the sale) runs the keep_clone unlock = clone_redirect.mark_paid, which the supervisor then sees.
 """
 import asyncio
 import html
@@ -35,13 +35,11 @@ async def _handle(query: dict) -> tuple:
     if not keep_clone_link.verify(guild_id, clone_id, query.get("s", [None])[0]):
         return 403, _page("This payment link is not valid.")
 
-    import config
-    import utils.currency as fx
-    from database import db
-    from payments import resolve_gateway
+    from database import db, get_pool
+    import gumroad_autocreate as _auto
+    import gumroad_payments as gp
     from modules import clone_redirect
 
-    from database import get_pool
     pool = await get_pool()
     async with pool.acquire() as conn:
         serves = await conn.fetchval(
@@ -54,21 +52,17 @@ async def _handle(query: dict) -> tuple:
     if already:
         return 200, _page("This server is already unlocked. Nothing to pay.")
 
-    gateway, api_key, provider = await resolve_gateway(clone_id, platform="discord")
-    if provider != "paystack":
-        return 200, _page("Online checkout isn't available for this bot yet. Please use the Keep This Bot button in Discord.")
-    price = config.KEEP_CLONE_FEE_USD
-    minor, currency = fx.usd_to_minor_units(price, "GHS")
-    result = await asyncio.to_thread(
-        gateway.initialize_payment, f"guild_{guild_id}@animebot.com", minor, 0, f"keep_clone_{guild_id}_{clone_id}",
-        payment_type="keep_clone", extra_metadata={"guild_id": guild_id, "provider": "discord", "clone_id": clone_id},
-        api_key=api_key, currency=currency)
-    if not result or result.get("status") != "success":
-        logger.error("[keep-clone-web] initialize_payment failed guild=%s clone=%s result=%r", guild_id, clone_id, result)
-        return 502, _page("Couldn't start the payment right now. Please try again shortly.")
-    await db.log_payment(0, price, result["reference"], status="pending", payment_type="keep_clone",
-                         chat_id=guild_id, provider=provider, clone_id=clone_id)
-    return 302, result["authorization_url"]
+    # Gumroad only: same product, price check, sale verification and unlock handler as the in-Discord checkout
+    # (gumroad_payments.process_gumroad_ping), which runs on this API service.
+    await _auto.load_runtime()
+    reference = gp.new_reference("keep_clone", 0)
+    link = gp.build_link("keep_clone", 0, reference)
+    if not link:
+        logger.error("[keep-clone-web] no Gumroad product link for keep_clone")
+        return 503, _page("Checkout isn't set up yet. Please try again later.")
+    await db.log_payment(0, gp.expected_price_usd("keep_clone") or 0.0, reference, status="pending",
+                         payment_type="keep_clone", chat_id=guild_id, provider=gp.PROVIDER, clone_id=clone_id)
+    return 302, link
 
 
 class handler(BaseHTTPRequestHandler):

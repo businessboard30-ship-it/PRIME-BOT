@@ -62,6 +62,10 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
     ids = sorted({int(c) for c in clone_ids})
     if not ids or keep_clone_link.checkout_url(1, 1) is None:   # no link secret configured: never park
         return set()
+    import gumroad_autocreate as _auto
+    await _auto.load_runtime()
+    if not _auto.link_for("keep_clone"):                          # no Gumroad product for the web checkout: never park
+        return set()
     pool = await get_pool()
     async with pool.acquire() as conn:
         await conn.execute(

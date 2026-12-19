@@ -1,8 +1,8 @@
-"""Signed web checkout links for "Keep this bot", usable while the clone process is parked.
+"""Signed web checkout links (Gumroad) for "Keep this bot", usable while the clone process is parked.
 
 The link is served by the API service (api/keep_clone_checkout.py), never by the clone. The signature only proves
 the link was issued by this bot for that (server, clone) pair; it grants nothing by itself. A server is unlocked only
-by the verified Paystack webhook -> clone_redirect.mark_paid, exactly as for the in-Discord button.
+by the verified Gumroad ping (gumroad_payments.process_gumroad_ping) -> clone_redirect.mark_paid, exactly as for the in-Discord button.
 """
 import hashlib
 import hmac

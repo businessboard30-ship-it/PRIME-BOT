@@ -98,3 +98,51 @@ def test_old_notice_is_edited_with_the_link(monkeypatch):
     monkeypatch.setattr(cr.asyncio, "sleep", nosleep)
     asyncio.run(cr.link_existing_notices(Bot()))
     assert len(edits) == 1 and any("linked = TRUE" in q for q in updates)
+
+
+def test_web_checkout_redirects_to_gumroad_and_logs_pending_row(monkeypatch):
+    """Valid signed link -> pending gumroad row for that server/clone, then a redirect to the Gumroad product link."""
+    import gumroad_autocreate as auto
+    import gumroad_payments as gp
+    from api import keep_clone_checkout as ep
+    from database import db
+    ep._initialized = True
+    logged = []
+
+    class Conn:
+        async def fetchval(self, q, *a):
+            return 1 if "discord_guilds" in q else None
+
+        async def execute(self, *a):
+            return None
+
+    class Pool:
+        def acquire(self):
+            class C:
+                async def __aenter__(s):
+                    return Conn()
+
+                async def __aexit__(s, *a):
+                    return False
+            return C()
+
+    async def pool():
+        return Pool()
+
+    async def noload(*a, **k):
+        return None
+
+    async def log_payment(*a, **k):
+        logged.append((a, k))
+    import database
+    monkeypatch.setattr(database, "get_pool", pool)
+    monkeypatch.setattr(auto, "load_runtime", noload)
+    monkeypatch.setattr(auto, "link_for", lambda t: "https://gumroad.example/l/keep")
+    monkeypatch.setattr(db, "log_payment", log_payment)
+    monkeypatch.setattr(cr.tk, "_pool", pool, raising=False)
+    monkeypatch.setattr(cr, "_ready", {"clone_moved_guilds"})
+    status, loc = asyncio.run(ep._handle({"g": ["10"], "c": ["2"], "s": [kl.sign(10, 2)]}))
+    assert status == 302 and loc.startswith("https://gumroad.example/l/keep") and "reference=gum_keep_clone_0_" in loc
+    (a, k), = logged
+    assert k["provider"] == "gumroad" and k["payment_type"] == "keep_clone" and k["chat_id"] == 10 and k["clone_id"] == 2
+    assert k["status"] == "pending"          # never unlocked here: only the verified Gumroad ping unlocks
