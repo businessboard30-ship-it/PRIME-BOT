@@ -172,6 +172,7 @@ async def payments(q) -> dict:
             return {"_error": (422, "Unknown payment product filter.")}
         result = await am.list_paid(page * am.PAID_PAGE, am.PAID_PAGE, product, user_id)
         payload = {"summary": summary, "gateways": await am.paid_gateway_summary(),
+                   "gumroad_history": await am.list_gumroad_history(user_id=user_id),
                    **result, "page": page, "page_size": am.PAID_PAGE}
         if q("export") == "1":
             payload["export_rows"] = (await am.list_paid(0, am.PAID_EXPORT_LIMIT, product, user_id))["rows"]

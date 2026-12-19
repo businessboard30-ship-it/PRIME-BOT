@@ -7639,7 +7639,7 @@ class Database:
                 )
                 await conn.execute(
                     "INSERT INTO payment_logs (user_id, amount, status, paystack_reference, payment_type, chat_id, group_id, provider, clone_id) "
-                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (paystack_reference) DO NOTHING",
+                    "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT DO NOTHING",
                     user_id, amount, status, reference, payment_type, chat_id, group_id, provider, clone_id
                 )
 
