@@ -266,6 +266,11 @@ def is_paying(user_id: int, guild_id) -> bool:
     return _paying.get((user_id, guild_id), 0) > time.monotonic()
 
 
+def locked_for_guild(guild_id: Optional[int]) -> bool:
+    """True while the clone is locked for this guild and it has not paid."""
+    return bool(_state.get("locked") and guild_id not in _paid)
+
+
 def current(kind: str, guild_id: Optional[int] = None) -> Optional[str]:
     """Sync and cheap. Returns the redirect message for "commands" or "interactions", or None."""
     if time.monotonic() - _at > STALE_SECONDS:
