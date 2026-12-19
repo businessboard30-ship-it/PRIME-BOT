@@ -29,6 +29,9 @@ class FakePool:
             async def __aexit__(s, *a):
                 return False
 
+            async def execute(s, *a):
+                return None
+
             async def fetchrow(s, sql, guild, clone):
                 pool.calls += 1
                 await asyncio.sleep(0.01)
@@ -149,3 +152,86 @@ def test_client_bounded_retries_and_no_4xx_retry():
     with pytest.raises(GatewayUnavailable):
         run(c2.call("leveling.config.get", 1))
     assert len(calls) == 1
+
+
+# ---- database.py integration (opt-in path) ----
+import database as _database  # noqa: E402
+from gateway import hooks as _hooks  # noqa: E402
+
+DEFAULT_KEYS = {"guild_id", "clone_id", "announce_channel_id", "announce_auto_created", "xp_rate", "card_style",
+                "wizard_channel_id", "wizard_message_id", "wizard_invoker_id", "leaderboard_autopost_channel_id",
+                "leaderboard_last_posted_at", "leaderboard_last_levelup_at"}
+
+
+class _FakeClient:
+    def __init__(self, result=None, exc=None):
+        self.result, self.exc, self.calls = result, exc, []
+
+    async def call(self, op, guild_id, **kw):
+        self.calls.append((op, guild_id, kw))
+        if self.exc:
+            raise self.exc
+        return self.result
+
+
+def _fresh_db():
+    d = _database.Database.__new__(_database.Database)
+    d._leveling_config_cache = {}
+    return d
+
+
+def test_leveling_config_via_gateway_keeps_same_shape(monkeypatch):
+    monkeypatch.setenv("GATEWAY_URL", "https://gw.test")
+    fc = _FakeClient({"ok": True, "data": {"guild_id": 7, "clone_id": None, "announce_channel_id": 5,
+                                           "announce_auto_created": False, "xp_rate": "fast", "card_style": "card",
+                                           "wizard_channel_id": None, "wizard_message_id": None,
+                                           "wizard_invoker_id": None, "leaderboard_autopost_channel_id": None}})
+    monkeypatch.setattr(_hooks, "_client", fc)
+    d = run(_fresh_db().get_leveling_config(7, None))
+    assert set(d) == DEFAULT_KEYS and d["xp_rate"] == "fast" and fc.calls == [("leveling.config.get", 7, {})]
+    # no row at the gateway -> same defaults the database path returns
+    fc2 = _FakeClient({"ok": True, "data": None})
+    monkeypatch.setattr(_hooks, "_client", fc2)
+    d2 = run(_fresh_db().get_leveling_config(8, None))
+    assert set(d2) == DEFAULT_KEYS and d2["xp_rate"] == "default" and d2["announce_channel_id"] is None
+
+
+def test_gateway_down_falls_back_loudly_unless_strict(monkeypatch, caplog):
+    monkeypatch.setenv("GATEWAY_URL", "https://gw.test")
+    monkeypatch.setattr(_hooks, "_client", _FakeClient(exc=GatewayUnavailable("circuit_open")))
+    pool = FakePool()
+
+    async def fake_get_pool():
+        return pool
+    monkeypatch.setattr(_database, "get_pool", fake_get_pool)
+    with caplog.at_level("WARNING"):
+        d = run(_fresh_db().get_leveling_config(9, None))
+    assert pool.calls == 1 and d["guild_id"] == 9
+    assert "gateway unavailable" in caplog.text
+    monkeypatch.setenv("GATEWAY_STRICT", "1")
+    with pytest.raises(GatewayUnavailable):
+        run(_fresh_db().get_leveling_config(10, None))
+    assert pool.calls == 1  # strict mode never touched the database
+
+
+def test_gateway_disabled_by_default_uses_database(monkeypatch):
+    monkeypatch.delenv("GATEWAY_URL", raising=False)
+    pool = FakePool()
+
+    async def fake_get_pool():
+        return pool
+    monkeypatch.setattr(_database, "get_pool", fake_get_pool)
+    run(_fresh_db().get_leveling_config(11, None))
+    assert pool.calls == 1
+
+
+def test_writing_leveling_config_invalidates_gateway_cache(monkeypatch):
+    monkeypatch.setenv("GATEWAY_URL", "https://gw.test")
+    fc = _FakeClient({"ok": True, "data": None})
+    monkeypatch.setattr(_hooks, "_client", fc)
+
+    async def fake_get_pool():
+        return FakePool()
+    monkeypatch.setattr(_database, "get_pool", fake_get_pool)
+    run(_fresh_db().set_leveling_config(12, None, xp_rate="fast"))
+    assert ("cache.invalidate", 12, {"namespace": "leveling"}) in fc.calls
