@@ -142,6 +142,33 @@ async def prep_clone_relink(sess, body) -> dict:
     return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "RELINK"}
 
 
+async def prep_clone_lock(sess, body) -> dict:
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+    async def fn():
+        from modules import admin_clones as acl
+        problem = await acl.set_locked(cid, True, _actor(sess))
+        if problem:
+            _refuse(404, problem)
+        return {"clone_id": cid, "locked": True,
+                "message": "Clone locked across all servers. It stays online; each server can pay once to unlock itself."}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "LOCK"}
+
+
+async def prep_clone_unlock(sess, body) -> dict:
+    cid = _int(body.get("clone"))
+    if cid is None:
+        return {"_error": (422, "Give a clone number.")}
+    async def fn():
+        from modules import admin_clones as acl
+        problem = await acl.set_locked(cid, False, _actor(sess))
+        if problem:
+            _refuse(404, problem)
+        return {"clone_id": cid, "locked": False, "message": "Clone unlocked across all servers."}
+    return {"target": f"clone:{cid}", "fn": fn, "fresh": True, "confirm": "UNLOCK"}
+
+
 async def prep_clone_stop(sess, body) -> dict:
     cid = _int(body.get("clone"))
     if cid is None:
@@ -548,6 +575,8 @@ WRITES = {
     "owner_clone_register": ("servers", 3, prep_clone_register),
     "owner_clone_relink": ("servers", 3, prep_clone_relink),
     "owner_clone_stop": ("servers", 5, prep_clone_stop),
+    "owner_clone_lock": ("servers", 5, prep_clone_lock),
+    "owner_clone_unlock": ("servers", 5, prep_clone_unlock),
     "owner_clone_replacement_set": ("servers", 10, prep_clone_replacement),
     "owner_clone_source_set": ("servers", 10, prep_clone_source),
     "owner_clone_approval_set": ("servers", 10, prep_clone_approval),
