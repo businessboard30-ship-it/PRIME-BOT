@@ -419,6 +419,12 @@
           rows.appendChild(j.rows.length ? table(["Date", "Product", "Buyer ID", "Amount", "Gateway", "Server", "Reference"], j.rows.map(function (r) {
             return [fmt(r.created_date), r.payment_type === "keep_clone" ? "Keep this bot" : (r.payment_type || "unknown"), r.user_id, money(r.amount) + " " + (r.provider === "gumroad" ? "USD" : "GHS"), r.provider || "Paystack", r.chat_id || "—", r.paystack_reference || "—"];
           })) : h("p", { class: "muted", text: "No completed payments match these filters." }));
+          var historical = j.gumroad_history || [];
+          rows.appendChild(h("h3", { text: "Imported Gumroad history · manual review" }));
+          rows.appendChild(h("p", { class: "muted", text: "These are historical Gumroad sales from the import ledger. Discord user IDs are shown for you to review. No Premium access is granted or changed here." }));
+          rows.appendChild(historical.length ? table(["Sale date", "Product", "Discord user ID", "Amount", "Sale ID", "Checkout reference", "Status", "Match"], historical.map(function (r) {
+            return [fmt(r.sold_at), r.product_name || "Unknown product", r.discord_user_id || "ID unavailable", r.amount == null ? "—" : money(r.amount) + " " + (r.currency || "USD"), r.sale_id, r.reference || "—", r.status, r.match_method || "unmatched"];
+          })) : h("p", { class: "muted", text: "No imported Gumroad history is available yet." }));
           current = j.page || 0; totalPages = Math.max(1, Math.ceil((j.total || 0) / (j.page_size || 10)));
           pager.appendChild(h("span", { class: "muted", text: "Page " + (current + 1) + " of " + totalPages + " · " + j.total + " matching payments" }));
           pager.appendChild(h("button", { class: "btn sm ghost", text: "Previous", disabled: current <= 0, onclick: function () { page = Math.max(0, page - 1); loadPaid(); } }));
