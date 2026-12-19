@@ -110,6 +110,7 @@ def _build() -> List[Spec]:
         ("GOOGLE_CLIENT_SECRET", "Google client secret", "str", True),
     ])
     add("Sites and links", [
+        ("PUBLIC_BASE_URL", "API service URL", "url"),
         ("WEBSITE_URL", "Website URL", "url"),
         ("DASHBOARD_BASE_URL", "Dashboard URL", "url"),
         ("NEXT_PUBLIC_SITE_URL", "Public site URL", "url"),
