@@ -97,6 +97,6 @@ def test_routed_and_only_a_counter_is_stored():
 def test_footer_script_counts_once_per_tab_session_and_is_xss_safe():
     js = Path("website/assets/site.js").read_text(encoding="utf-8")
     cfg = Path("website/assets/config.js").read_text(encoding="utf-8")
-    assert 'VISITS_API_URL: "https://web-production-6ab6d926.up.railway.app/api/site_visits"' in cfg
+    assert 'VISITS_API_URL: "https://dashboard-api-production-03bd3204.up.railway.app/api/site_visits"' in cfg
     assert 'sessionStorage.getItem("primeVisitCounted")' in js and 'method:counted?"GET":"POST"' in js and 'credentials:"omit"' in js
     assert "textContent=d.count.toLocaleString" in js and "innerHTML" not in js[js.index("visit counter"):]
