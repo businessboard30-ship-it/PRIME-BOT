@@ -335,3 +335,14 @@ def test_save_reset_undo_roundtrip(monkeypatch):
         assert hist and all("value" not in e and "https" not in str(e) for e in hist)
 
     asyncio.run(run())
+
+
+def test_gateway_keys_are_testable_and_errors_never_echo_secrets():
+    import asyncio
+    from modules import owner_env as oe
+    assert {"GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN"} <= oe.TESTABLE
+    secret = "redis://default:SUPERSECRETPW@127.0.0.1:1"
+    state, text = asyncio.run(oe.test_key("GATEWAY_REDIS_URL", secret))
+    assert state == "bad" and "SUPERSECRETPW" not in text
+    state, text = asyncio.run(oe.test_key("GATEWAY_URL", "http://127.0.0.1:1"))
+    assert state == "bad"
