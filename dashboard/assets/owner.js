@@ -1546,10 +1546,10 @@
               else acts.appendChild(h("button", { class: "btn sm unlock", title: "This bot is UNLOCKED. Tap to lock it.", text: "🔓 UNLOCKED — tap to lock", onclick: function () {
                 post("owner_clone_lock", { clone: String(c.clone_id) });
               } }));
-              if (c.park) acts.appendChild(h("button", { class: "btn sm", title: "Parking is ON: this bot is switched off automatically while every server it is in is locked and unpaid. Tap to turn parking off.", text: "⏸ PARK: ON — tap to turn off", onclick: function () {
+              if (c.park) acts.appendChild(h("button", { class: "btn sm park-on", title: "Parking is ON: this bot is switched off automatically while every server it is in is locked and unpaid. Tap to turn parking off.", text: "⏸ PARK: ON — tap to turn off", onclick: function () {
                 post("owner_clone_unpark", { clone: String(c.clone_id) });
               } }));
-              else acts.appendChild(h("button", { class: "btn sm ghost", title: "Parking is OFF. Tap to switch this bot off automatically while every server it is in is locked and unpaid (saves Railway cost).", text: "⏸ PARK: OFF — tap to turn on", onclick: function () {
+              else acts.appendChild(h("button", { class: "btn sm park-off", title: "Parking is OFF. Tap to switch this bot off automatically while every server it is in is locked and unpaid (saves Railway cost).", text: "⏸ PARK: OFF — tap to turn on", onclick: function () {
                 post("owner_clone_park", { clone: String(c.clone_id) });
               } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
@@ -1565,7 +1565,7 @@
               list.appendChild(h("article", { class: "cm-bot" + (isNew ? " is-new" : "") + (c.locked ? " is-locked" : "") },
                 h("img", { src: c.avatar_url, alt: "", loading: "lazy", width: "44", height: "44" }),
                 h("div", { class: "cm-bot-main" },
-                  h("div", { class: "cm-bot-title" }, h("strong", { text: c.bot_username || "Unnamed bot" }), pill(c.state || "unknown", c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn"), c.locked ? pill("LOCKED", "bad") : pill("UNLOCKED", "ok"), isNew ? pill("New bot", "ok") : null),
+                  h("div", { class: "cm-bot-title" }, h("strong", { text: c.bot_username || "Unnamed bot" }), pill(c.state || "unknown", c.state === "online" ? "ok" : c.state === "offline" ? "bad" : "warn"), c.locked ? pill("LOCKED", "bad") : pill("UNLOCKED", "ok"), c.park ? pill("PARK ON", "warn") : null, isNew ? pill("New bot", "ok") : null),
                   h("small", { text: "Clone #" + c.clone_id + " · " + (c.servers == null ? "?" : c.servers) + " servers · " + (c.members == null ? "?" : c.members) + " members · seen " + (c.last_heartbeat ? fmt(c.last_heartbeat) : "never") }),
                   (c.warnings || []).map(function (w) { return h("p", { class: "cm-warn", text: w }); }),
                   h("details", null, h("summary", { text: "IDs" }), h("small", { text: "Bot user " + (c.bot_user_id || "?") + " · Application " + (c.application_id || "?") + (r ? " · Owner " + r.owner_id : "") })),
