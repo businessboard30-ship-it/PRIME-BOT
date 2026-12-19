@@ -78,20 +78,24 @@ async def test_locked_clone_blocks_before_callback(lock, method, cid):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["dispatch_view", "dispatch_dynamic_items", "dispatch_modal"])
-async def test_owner_runs_without_paying(lock, method):
+async def test_owner_is_locked_like_everyone_else(lock, method):
     store, spies = await install(lock)
-    call(store, method, make_interaction("anything", user_id=OWNER))
-    spies[method].assert_called_once()
+    i = make_interaction("anything", user_id=OWNER)
+    call(store, method, i)
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    spies[method].assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_owner_pay_button_is_not_a_checkout(lock, monkeypatch):
+async def test_owner_pay_button_starts_a_checkout(lock, monkeypatch):
     store, spies = await install(lock)
     pay = AsyncMock()
     monkeypatch.setattr(cr, "pay", pay)
     call(store, "dispatch_view", make_interaction(f"{cr.PAY_PREFIX}{GUILD}", user_id=OWNER))
     await asyncio.sleep(0)
-    pay.assert_not_called()
+    await asyncio.sleep(0)
+    pay.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -149,7 +153,7 @@ def test_lock_never_expires_when_refresh_goes_stale(monkeypatch):
     monkeypatch.setattr(cr, "_paid", set())
     monkeypatch.setattr(cr, "_at", 0.0)           # stale
     assert cr.current("commands", GUILD, BUYER)
-    assert cr.current("commands", GUILD, OWNER) is None
+    assert cr.current("commands", GUILD, OWNER)      # the owner is not exempt
 
 
 def test_gate_blocks_everything_before_first_load(monkeypatch):

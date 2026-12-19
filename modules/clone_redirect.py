@@ -428,32 +428,16 @@ def is_keep_clone_payment_interaction(interaction) -> bool:
     return is_keep_clone_payment_custom_id((getattr(interaction, "data", None) or {}).get("custom_id"))
 
 
-def _is_clone_owner(user_id: Optional[int]) -> bool:
-    """The configured project owner may use premium clones in every server."""
-    if not user_id:
-        return False
-    try:
-        import config
-        return int(user_id) in config.DISCORD_CLONE_ADMIN_IDS
-    except Exception:
-        logger.exception("[clone-redirect] could not check project-owner allowlist")
-        return False
-
-
 def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> bool:
-    """True while this clone is locked for this guild, except for its owner."""
-    if _is_clone_owner(user_id):
-        return False
+    """True while this clone is locked for this guild. No one is exempt: the project owner unlocks a server like anyone else."""
     return bool(_state.get("locked") and guild_id not in _paid)
 
 
 def current(kind: str, guild_id: Optional[int] = None, user_id: Optional[int] = None) -> Optional[str]:
-    """Sync and cheap. Returns a lock/redirect message, except for the project owner.
+    """Sync and cheap. Returns a lock/redirect message (no exemption for anyone, including the project owner).
 
     A LOCK never goes stale: if refreshing fails, the last known lock keeps being enforced. Only the soft
     retirement redirect fails open after STALE_SECONDS."""
-    if _is_clone_owner(user_id):
-        return None
     if guild_id is not None and guild_id in _paid:
         return None
     if _state.get("locked"):
@@ -510,8 +494,6 @@ def gate(interaction) -> Optional[str]:
     user_id = getattr(getattr(interaction, "user", None), "id", None)
     gid = getattr(interaction, "guild_id", None)
     custom_id = str((getattr(interaction, "data", None) or {}).get("custom_id", ""))
-    if _is_clone_owner(user_id):
-        return "owner_pay" if custom_id.startswith(PAY_PREFIX) else None
     if custom_id.startswith(PAY_PREFIX):
         return "pay"
     if is_keep_clone_payment_custom_id(custom_id):
@@ -553,9 +535,6 @@ def install(bot) -> None:
                 loop = asyncio.get_running_loop()
                 if verdict == "pay":
                     loop.create_task(_safe_pay(interaction))
-                    return
-                if verdict == "owner_pay":
-                    loop.create_task(_reply(interaction, "Owner access is free. You can use this premium bot in this server without paying."))
                     return
                 if verdict:
                     loop.create_task(_reply(interaction, verdict))
