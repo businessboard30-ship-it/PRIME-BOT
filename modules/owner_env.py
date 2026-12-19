@@ -150,6 +150,10 @@ def _build() -> List[Spec]:
         ("BOT_PROFILE_VOTE_GATE", "Vote gate on bot profile (1/0)", "bool"),
         ("CATCH_SUPPORT_SERVER_ONLY", "Catch only in support server (1/0)", "bool"),
     ])
+    add("Database connections", [
+        ("DB_KEEPALIVE_CONNS", "Connections kept warm (1-5, default 3)", "int"),
+        ("DB_KEEPALIVE_SECONDS", "Warm-up ping seconds (10-55, default 40)", "int"),
+    ])
     add("Data gateway", [
         ("GATEWAY_URL", "Gateway address (turns the gateway on)", "url"),
         ("GATEWAY_STRICT", "Gateway only, no database fallback (1/0)", "bool"),

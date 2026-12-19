@@ -576,7 +576,7 @@ async def get_pool():
 
 
 async def pool_keepalive() -> None:
-    """Pings the pool every DB_KEEPALIVE_SECONDS (default 40, always under the 60s idle limit) so DB_KEEPALIVE_CONNS (default 1)
+    """Pings the pool every DB_KEEPALIVE_SECONDS (default 40, always under the 60s idle limit) so DB_KEEPALIVE_CONNS (default 3)
     connections never go idle long enough to be closed. Without it the first query after a quiet minute pays a fresh
     connect (1-2s on a remote database), which showed up as slow automod fetches and slash commands that missed Discord's
     3-second window. Run once from a persistent process (the bot); never raises, DB_KEEPALIVE=0 turns it off."""
@@ -589,7 +589,7 @@ async def pool_keepalive() -> None:
         except ValueError:
             return default
     interval = _num("DB_KEEPALIVE_SECONDS", 40, 10, 55)
-    want = _num("DB_KEEPALIVE_CONNS", 1, 1, 5)
+    want = _num("DB_KEEPALIVE_CONNS", 3, 1, 5)  # a config save needs read + write + reload at once
 
     async def _ping(pool):
         async with pool.acquire() as conn:
