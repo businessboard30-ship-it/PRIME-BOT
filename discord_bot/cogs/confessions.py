@@ -1591,17 +1591,20 @@ class ConfessionCog(GuildOnlyCog):
         conf = await store.pick_spawn(guild.id, self.clone_id)
         if conf is None:
             return None
-        premium = await self.premium(guild.id)
-        images = await self.load_images(conf)
-        view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], False,
-                         image_names=[n for n, _ in images], spawn=True)
         try:
+            premium = await self.premium(guild.id)
+            images = await self.load_images(conf)
+            view = post_view(cfg, premium, conf["id"], conf["number"], conf["content"], False,
+                             image_names=[n for n, _ in images], spawn=True)
             msg = await channel.send(view=view, files=self._discord_files(images), allowed_mentions=_NONE)
-        except (discord.Forbidden, discord.HTTPException):
+        except Exception as e:
+            # pick_spawn already claimed it (stamped spawned_at); give it back so it isn't skipped for a whole cycle
+            await store.release_spawn(conf["id"], conf.get("prev_spawned_at"))
+            if not isinstance(e, (discord.Forbidden, discord.HTTPException)):
+                raise
             logger.info("[confessions] couldn't spawn in guild %s", guild.id)
             return None
         await store.add_post(conf["id"], guild.id, channel.id, msg.id, kind="spawn")
-        await store.mark_spawned(conf["id"])
         return int(conf["number"])
 
     async def spawn_now(self, guild: discord.Guild) -> str:

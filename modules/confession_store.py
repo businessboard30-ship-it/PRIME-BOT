@@ -352,19 +352,39 @@ async def due_spawns(clone_id: Optional[int] = None) -> List[Dict]:
 
 
 async def pick_spawn(guild_id: int, clone_id: Optional[int] = None, min_age_minutes: int = 60) -> Optional[Dict]:
-    """A confession from this server that hasn't spawned for the longest time (never-spawned first), chosen at random among
-    the ones tied for that, so the archive cycles through everything before repeating."""
+    """Claims the confession to re-post: the one that hasn't spawned for the longest time (never-spawned first), random among
+    ties, so the archive cycles through everything before repeating. The claim stamps spawned_at in the same statement
+    (row-locked, SKIP LOCKED), so two passes or processes can never pick the same confession, and the one that spawned
+    last is never picked again straight away, even when it is the only one. The row returned carries prev_spawned_at;
+    pass it to release_spawn if the post fails."""
     await ensure_tables()
     pool = await get_pool()
     async with pool.acquire() as conn:
         row = await conn.fetchrow(
             """
-            SELECT * FROM discord_confessions
-            WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'posted'
-              AND created_at <= NOW() - ($3 * INTERVAL '1 minute')
-            ORDER BY spawned_at ASC NULLS FIRST, RANDOM() LIMIT 1
+            WITH pick AS (
+                SELECT id, spawned_at AS prev_spawned_at FROM discord_confessions
+                WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND status = 'posted'
+                  AND created_at <= NOW() - ($3 * INTERVAL '1 minute')
+                  AND (spawned_at IS NULL
+                       OR spawned_at < (SELECT MAX(spawned_at) FROM discord_confessions
+                                        WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2))
+                ORDER BY spawned_at ASC NULLS FIRST, RANDOM() LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE discord_confessions c SET spawned_at = NOW()
+            FROM pick WHERE c.id = pick.id
+            RETURNING c.*, pick.prev_spawned_at
             """, guild_id, clone_id, int(min_age_minutes))
     return dict(row) if row else None
+
+
+async def release_spawn(confession_id: int, prev_spawned_at) -> None:
+    """Undoes a pick_spawn claim when the post couldn't be sent, so that confession isn't skipped for a whole cycle."""
+    await ensure_tables()
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute("UPDATE discord_confessions SET spawned_at = $2 WHERE id = $1", int(confession_id), prev_spawned_at)
 
 
 async def pick_pull(guild_id: int, clone_id: Optional[int] = None, scope: str = "server",
