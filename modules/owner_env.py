@@ -443,8 +443,12 @@ async def _test_gateway(name: str, value: str) -> Tuple[str, str]:
             async with sess.get(url, headers=headers) as r:
                 if r.status == 401:
                     return "bad", "token rejected (HTTP 401); the gateway service may not have this value yet"
+                data = await r.json(content_type=None) if r.status != 200 and "json" in (r.content_type or "") else None
                 if r.status != 200:
-                    return "bad", f"gateway answered HTTP {r.status}"
+                    why = ""
+                    if isinstance(data, dict):
+                        why = " " + str(data.get("detail") or data.get("error") or data.get("message") or "")[:80]
+                    return "bad", f"gateway answered HTTP {r.status}{why}".strip()
                 data = await r.json(content_type=None)
         if name == "GATEWAY_ADMIN_TOKEN":
             return "ok", "usage page accepted the token"
