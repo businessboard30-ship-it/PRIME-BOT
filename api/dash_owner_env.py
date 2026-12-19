@@ -52,7 +52,7 @@ async def prep_env_reset(sess, body):
 async def env_test(q):
     """Test a saved credential without returning or exposing its value."""
     oe = _env()
-    name = str(q.get("name") or "").strip()
+    name = str(q("name") or "").strip()
     if name not in oe.BY_NAME:
         return {"_error": (422, "Choose a valid environment variable.")}
     saved = await oe.load_all()
