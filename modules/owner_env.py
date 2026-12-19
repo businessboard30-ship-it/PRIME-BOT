@@ -821,6 +821,7 @@ def note_missing(name: str, feature: str) -> None:
 
 RESTART_KEY = "envrestart:at"
 _started = time.time()
+_restart_skip_logged: list = []
 
 
 async def request_restart() -> None:
@@ -839,6 +840,12 @@ async def restart_watcher(poll: int = 20) -> None:
             from database import db
             at = await db.get_global_setting(RESTART_KEY)
             if at and float(at) > _started + 1:
+                if os.environ.get("OWNER_ENV_AUTO_RESTART", "").strip().lower() not in ("1", "true", "yes", "on"):
+                    # off by default: a stored restart request no longer makes processes quit on their own
+                    if not _restart_skip_logged:
+                        _restart_skip_logged.append(1)
+                        logger.warning("[owner_env] restart request found but OWNER_ENV_AUTO_RESTART is off, staying up")
+                    continue
                 logger.warning("[owner_env] restart requested from the owner form, exiting")
                 os._exit(1)
         except Exception:
