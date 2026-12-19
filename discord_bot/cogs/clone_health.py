@@ -77,6 +77,7 @@ class CloneHealthCog(commands.Cog):
         """One look. Returns True when the board was written. Safe to call any time."""
         now = time.time()
         entries = ch.build_entries(await db.get_clone_health_rows(), now)
+        await self._ensure_clone_join_alert_channels()
         self._record_transitions(entries, now)
         self._prev = {e.clone_id: e.state for e in entries}
 
@@ -97,6 +98,60 @@ class CloneHealthCog(commands.Cog):
         self._fp, self._last_edit = fp, now
         return True
 
+    async def _ensure_clone_join_alert_channels(self) -> None:
+        """Provision one private support-server join-alert channel per active clone.
+
+        The main bot creates the channels because clone processes are not members
+        of the support server. Each clone receives only its own webhook destination.
+        """
+        guild = self.bot.get_guild(int(getattr(config, "DISCORD_SUPPORT_SERVER_ID", 0) or 0))
+        if guild is None or guild.me is None:
+            return
+        try:
+            from modules import admin_clones, clone_join_feed_store
+            clones = await admin_clones.list_clones(200)
+        except Exception:
+            logger.warning("[clone-join-feed] couldn't load clone registry", exc_info=True)
+            return
+
+        for row in clones:
+            if row.get("status") != "active":
+                continue
+            clone_id = int(row["clone_id"])
+            try:
+                channel_id, webhook_url = await clone_join_feed_store.get(clone_id)
+                channel = guild.get_channel(channel_id) if channel_id else None
+                channel_name = f"clone-{clone_id}-joins"
+                if channel is None:
+                    channel = discord.utils.get(guild.text_channels, name=channel_name)
+                if channel is None:
+                    overwrites = {
+                        guild.default_role: discord.PermissionOverwrite(view_channel=False),
+                        guild.me: discord.PermissionOverwrite(view_channel=True, send_messages=True, embed_links=True, read_message_history=True, manage_webhooks=True),
+                    }
+                    owner_id = row.get("owner_id")
+                    if owner_id:
+                        member = guild.get_member(int(owner_id))
+                        if member:
+                            overwrites[member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                    for uid in getattr(config, "DISCORD_CLONE_ADMIN_IDS", ()):
+                        member = guild.get_member(int(uid))
+                        if member:
+                            overwrites[member] = discord.PermissionOverwrite(view_channel=True, send_messages=True, read_message_history=True)
+                    channel = await guild.create_text_channel(channel_name, overwrites=overwrites, topic=f"Private join notifications for clone #{clone_id}.", reason=f"Private join-alert channel for clone #{clone_id}")
+                if not webhook_url:
+                    hooks = await channel.webhooks()
+                    hook = next((h for h in hooks if h.name == f"Clone {clone_id} join alerts"), None)
+                    if hook is None:
+                        hook = await channel.create_webhook(name=f"Clone {clone_id} join alerts", reason=f"Webhook for clone #{clone_id} join notifications")
+                    webhook_url = hook.url
+                await clone_join_feed_store.save(clone_id, channel.id, webhook_url)
+            except discord.Forbidden:
+                logger.warning("[clone-join-feed] missing Manage Channels/Manage Webhooks in support server for clone #%s", clone_id)
+            except discord.HTTPException as exc:
+                logger.warning("[clone-join-feed] Discord rejected channel setup for clone #%s (%s)", clone_id, type(exc).__name__)
+            except Exception:
+                logger.warning("[clone-join-feed] setup failed for clone #%s", clone_id, exc_info=True)
     # ---- logging: only what someone would act on ----
     def _record_transitions(self, entries, now: float) -> None:
         went_down, recovered = ch.diff_states(self._prev, entries)
