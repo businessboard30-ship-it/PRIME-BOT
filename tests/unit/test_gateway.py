@@ -308,3 +308,93 @@ def test_db_meter_can_be_disabled(monkeypatch):
     from modules import db_meter
     monkeypatch.setenv("DBMETER", "0")
     assert db_meter.pool_kwargs() == {}
+
+
+# ---- autoresponders (multi-row op) ----
+
+class _RowsPool:
+    def __init__(self, rows):
+        self.rows, self.calls, self.seen = rows, 0, []
+
+    def acquire(self):
+        pool = self
+
+        class Ctx:
+            async def __aenter__(s):
+                return s
+
+            async def __aexit__(s, *a):
+                return False
+
+            async def fetch(s, sql, guild, clone):
+                pool.calls += 1
+                pool.seen.append((guild, clone))
+                return pool.rows
+        return Ctx()
+
+
+def test_rows_op_cached_scoped_metered_and_invalidated():
+    pool = _RowsPool([{"id": 1, "guild_id": 111, "clone_id": 12, "trigger": "hi", "response": "yo", "created_by": 5}])
+    cache, meter = Cache(MemoryBackend()), Meter()
+
+    async def get_pool():
+        return pool
+    auth = Authenticator(load_clone_config(CFG), cache.backend)
+    svc = GatewayService(get_pool, cache, meter)
+    body = json.dumps({"op": "automation.autoresponders.get", "guild_id": 111}).encode()
+    ident = run(auth.authenticate(headers("12", "k1", "c12", body, nonce="r1"), "POST", "/api/gateway", body))
+    r1 = run(svc.call(ident, json.loads(body), len(body)))
+    r2 = run(svc.call(ident, json.loads(body), len(body)))
+    assert r1["data"] == r2["data"] and isinstance(r1["data"], list) and r2["cached"] is True
+    assert pool.calls == 1 and pool.seen == [(111, 12)]  # clone scope came from the key, not the body
+    row = [x for x in meter.summary()["rows"] if x["op"] == "automation.autoresponders.get"][0]
+    assert row["hits"] == 1 and row["misses"] == 1 and row["resp_bytes"] > 0
+    inv = json.dumps({"op": "cache.invalidate", "guild_id": 111, "namespace": "automation"}).encode()
+    ident2 = run(auth.authenticate(headers("12", "k1", "c12", inv, nonce="r2"), "POST", "/api/gateway", inv))
+    run(svc.call(ident2, json.loads(inv), len(inv)))
+    run(svc.call(ident, json.loads(body), len(body)))
+    assert pool.calls == 2
+
+
+def test_get_autoresponders_via_gateway_and_invalidates_on_write(monkeypatch):
+    monkeypatch.setenv("GATEWAY_URL", "https://gw.test")
+    fc = _FakeClient({"ok": True, "data": [{"id": 1, "trigger": "hi", "response": "yo", "created_by": 5}]})
+    monkeypatch.setattr(_hooks, "_client", fc)
+    d = _fresh_db()
+    d._autoresponders_cache = {}
+    d._AUTORESPONDERS_CACHE_TTL_SECONDS = 300
+    rows = run(d.get_autoresponders(7, None))
+    assert rows[0]["trigger"] == "hi" and fc.calls == [("automation.autoresponders.get", 7, {})]
+    run(d.get_autoresponders(7, None))
+    assert len(fc.calls) == 1  # in-process cache still sits in front
+
+    class _P:
+        def acquire(s):
+            class C:
+                async def __aenter__(c): return c
+                async def __aexit__(c, *a): return False
+                async def fetchrow(c, *a): return {"id": 2}
+                async def execute(c, *a): return "DELETE 1"
+            return C()
+
+    async def gp():
+        return _P()
+    monkeypatch.setattr(_database, "get_pool", gp)
+    run(d.add_autoresponder(7, "a", "b", 1, None))
+    run(d.remove_autoresponder(7, 2, None))
+    assert fc.calls.count(("cache.invalidate", 7, {"namespace": "automation"})) == 2
+
+
+def test_autoresponders_gateway_down_falls_back_to_database(monkeypatch):
+    monkeypatch.setenv("GATEWAY_URL", "https://gw.test")
+    monkeypatch.delenv("GATEWAY_STRICT", raising=False)
+    monkeypatch.setattr(_hooks, "_client", _FakeClient(exc=GatewayUnavailable("circuit_open")))
+    pool = _RowsPool([{"id": 3, "trigger": "x", "response": "y"}])
+
+    async def gp():
+        return pool
+    monkeypatch.setattr(_database, "get_pool", gp)
+    d = _fresh_db()
+    d._autoresponders_cache = {}
+    d._AUTORESPONDERS_CACHE_TTL_SECONDS = 300
+    assert run(d.get_autoresponders(9, None))[0]["id"] == 3 and pool.calls == 1

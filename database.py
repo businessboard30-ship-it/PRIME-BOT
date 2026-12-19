@@ -15541,6 +15541,8 @@ class Database:
                 guild_id, clone_id, trigger.lower(), response, created_by
             )
         self._autoresponders_cache.pop((guild_id, clone_id), None)
+        from gateway import hooks as _gw
+        await _gw.invalidate("automation", guild_id)
         return row["id"]
 
     async def remove_autoresponder(self, guild_id: int, autoresponder_id: int, clone_id: Optional[int] = None) -> bool:
@@ -15551,6 +15553,8 @@ class Database:
                 guild_id, clone_id, autoresponder_id
             )
         self._autoresponders_cache.pop((guild_id, clone_id), None)
+        from gateway import hooks as _gw
+        await _gw.invalidate("automation", guild_id)
         return result != "DELETE 0"
 
     async def get_autoresponders(self, guild_id: int, clone_id: Optional[int] = None) -> List[Dict]:
@@ -15562,6 +15566,15 @@ class Database:
         if cached is not None:
             responders, fetched_at = cached
             if time.monotonic() - fetched_at < self._AUTORESPONDERS_CACHE_TTL_SECONDS:
+                return responders
+
+        from gateway import hooks as _gw
+        if _gw.enabled():
+            # Shared across clones; the gateway scopes by the caller's own identity (never by the request body).
+            gw_rows = await _gw.fetch("automation.autoresponders.get", guild_id)
+            if gw_rows is not _gw.FALLBACK:
+                responders = list(gw_rows or [])
+                self._autoresponders_cache[cache_key] = (responders, time.monotonic())
                 return responders
 
         pool = await get_pool()
