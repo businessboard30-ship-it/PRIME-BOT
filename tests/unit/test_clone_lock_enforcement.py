@@ -314,3 +314,11 @@ async def test_tables_are_created_once_per_process_and_free_invite_read_once(mon
     monkeypatch.setattr(cr, "_free_invite", None)
     await cr._resolve_free_invite(); await cr._resolve_free_invite(); await cr._resolve_free_invite()
     assert reader.await_count == 1
+
+
+def test_dashboard_cards_carry_the_lock_state():
+    from modules import clone_takeover as tk
+    rows = [{"clone_id": 2, "status": "active", "locked": True}, {"clone_id": 3, "status": "active", "locked": False},
+            {"clone_id": 4, "status": "active"}]
+    cards = {c["clone_id"]: c for c in tk.build_cards(rows, [], None)}
+    assert cards[2]["locked"] is True and cards[3]["locked"] is False and cards[4]["locked"] is False
