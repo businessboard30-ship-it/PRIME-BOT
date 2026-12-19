@@ -91,9 +91,7 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
 # Servers that added a moved clone AFTER the move: they choose between the new bot and paying to keep this one.
 # Servers that were already using it are never listed here and keep the plain redirect message.
 _paid: set = set()
-_paying: Dict[tuple, float] = {}
 PAY_PREFIX = "keepclone:"
-PAY_WINDOW_SECONDS = 900
 
 
 async def _table(conn) -> None:
@@ -256,8 +254,6 @@ async def pay(interaction) -> None:
     import config
     from payments_manual import start_dual_mode_payment
     guild_id = int(str(interaction.data["custom_id"])[len(PAY_PREFIX):])   # works in DMs too
-    _paying[(interaction.user.id, interaction.guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
-    _paying[(interaction.user.id, guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
     await interaction.response.defer(ephemeral=True, thinking=True)
     price = config.KEEP_CLONE_FEE_USD
     await start_dual_mode_payment(
@@ -266,18 +262,39 @@ async def pay(interaction) -> None:
         guild_id=guild_id)
 
 
-def is_paying(user_id: int, guild_id) -> bool:
-    return _paying.get((user_id, guild_id), 0) > time.monotonic()
+def is_keep_clone_payment_interaction(interaction) -> bool:
+    """Allow only Keep this bot checkout controls through a clone lock.
+
+    A timed user-wide bypass would make every old server panel usable after
+    someone presses Pay. Match the clicked component label instead.
+    """
+    msg = getattr(interaction, "message", None)
+    data = getattr(interaction, "data", None) or {}
+    custom_id = data.get("custom_id")
+    if msg is None or not custom_id:
+        return False
+    for row in (getattr(msg, "components", None) or []):
+        for component in (getattr(row, "children", None) or []):
+            if getattr(component, "custom_id", None) != custom_id:
+                continue
+            label = (getattr(component, "label", None) or "").strip().casefold()
+            return (
+                ("verify" in label and "paid" in label)
+                or "paystack" in label
+                or "gumroad" in label
+            )
+    return False
 
 
 def _is_clone_owner(user_id: Optional[int]) -> bool:
-    """The project owner may use premium clones in every server without paying."""
+    """The configured project owner may use premium clones in every server."""
     if not user_id:
         return False
     try:
         import config
         return int(user_id) in config.DISCORD_CLONE_ADMIN_IDS
     except Exception:
+        logger.exception("[clone-redirect] could not check project-owner allowlist")
         return False
 
 
@@ -376,8 +393,11 @@ def install(bot) -> None:
                     asyncio.get_running_loop().create_task(pay(interaction))
                     return
 
-                paying = is_paying(user_id or 0, gid)
-                text = None if paying else current("interactions", gid, user_id)
+                # Keep the checkout's own ephemeral controls working,
+                # but never unlock unrelated panels after a buyer starts checkout.
+                if is_keep_clone_payment_interaction(interaction):
+                    return original(*args, **kwargs)
+                text = current("interactions", gid, user_id)
                 if text:
                     asyncio.get_running_loop().create_task(_reply(interaction, text))
                     return
