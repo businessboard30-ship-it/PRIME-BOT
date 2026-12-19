@@ -192,7 +192,9 @@ async def test_mark_paid_unlocks_only_that_server_and_survives_restart(monkeypat
     async def execute(sql, *a):
         if sql.startswith("INSERT INTO clone_moved_guilds"):
             disk.add((a[0], a[1]))
-    async def fetch(sql, clone_id):
+    async def fetch(sql, clone_id, *rest):
+        if "discord_guild_subscriptions" in sql:
+            return []
         return [{"guild_id": g} for g, c in disk if c == clone_id]
     conn.execute, conn.fetch = execute, fetch
     class Acq:
@@ -238,3 +240,28 @@ async def test_slash_commands_and_context_menus_blocked_via_tree_check(monkeypat
                         command=SimpleNamespace(qualified_name="anything"))
     with pytest.raises(ControlBlocked):
         await global_interaction_check(i)
+
+
+@pytest.mark.asyncio
+async def test_active_premium_server_bypasses_lock_but_others_do_not(monkeypatch):
+    calls = []
+    conn = MagicMock()
+    async def execute(*a): pass
+    async def fetch(sql, *a):
+        calls.append(sql)
+        if "clone_moved_guilds" in sql:
+            return []
+        assert "expires_at" in sql and "clone_id IS NULL" in sql      # active + grace, this clone or main
+        return [{"guild_id": GUILD}]
+    conn.execute, conn.fetch = execute, fetch
+    class Acq:
+        async def __aenter__(self): return conn
+        async def __aexit__(self, *a): return False
+    async def _pool(): return SimpleNamespace(acquire=lambda: Acq())
+    monkeypatch.setattr(cr.tk, "_pool", _pool)
+    monkeypatch.setattr(cr, "_state", dict(cr.OFF, locked=True)); monkeypatch.setattr(cr, "_at", 1e12)
+    monkeypatch.setattr(cr, "_paid", set())
+    await cr.load_paid(3)
+    assert cr.current("commands", GUILD, BUYER) is None
+    assert cr.current("commands", OTHER_GUILD, BUYER)
+    assert not cr.locked_for_guild(GUILD, BUYER) and cr.locked_for_guild(OTHER_GUILD, BUYER)

@@ -133,11 +133,19 @@ async def _table(conn) -> None:
 
 
 async def load_paid(my_clone_id: int) -> None:
+    """Servers that skip the lock: one-time Keep-this-bot unlocks, plus servers with an ACTIVE Premium subscription
+    (for this clone or the main bot, within the normal grace period). Any failure keeps the previous set."""
     global _paid
+    import config
     async with (await tk._pool()).acquire() as conn:
         await _table(conn)
-        _paid = {r["guild_id"] for r in await conn.fetch(
+        paid = {r["guild_id"] for r in await conn.fetch(
             "SELECT guild_id FROM clone_moved_guilds WHERE clone_id = $1 AND paid", my_clone_id)}
+        premium = {r["guild_id"] for r in await conn.fetch(
+            "SELECT guild_id FROM discord_guild_subscriptions WHERE (clone_id = $1 OR clone_id IS NULL) "
+            "AND expires_at + make_interval(days => $2) > NOW()",
+            my_clone_id, int(getattr(config, "PREMIUM_GRACE_DAYS", 0) or 0))}
+    _paid = paid | premium
 
 
 async def mark_paid(guild_id: int, clone_id: int) -> None:
