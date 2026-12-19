@@ -180,7 +180,7 @@ def test_lock_buttons_and_free_invite_independent_of_support(monkeypatch):
 async def test_free_invite_comes_from_clone_1_row(monkeypatch):
     from database import db
     monkeypatch.setattr(cr, "_free_invite", None)
-    monkeypatch.setattr(db, "get_discord_clone", AsyncMock(return_value={"application_id": 99887766}))
+    monkeypatch.setattr(db, "get_discord_clone_app_id", AsyncMock(return_value=99887766))
     await cr._resolve_free_invite()
     assert "client_id=99887766" in cr.free_bot_invite()
 
@@ -299,3 +299,18 @@ async def test_keep_clone_payment_grants_one_month_premium_once_and_stays_unlock
     monkeypatch.setattr(cr, "_paid", set())
     monkeypatch.setattr(cr, "_state", dict(cr.OFF, locked=True)); monkeypatch.setattr(cr, "_at", 1e12)
     assert ((GUILD, 3) in disk)
+
+
+@pytest.mark.asyncio
+async def test_tables_are_created_once_per_process_and_free_invite_read_once(monkeypatch):
+    monkeypatch.setattr(cr, "_ready", set())
+    conn = MagicMock(); conn.execute = AsyncMock()
+    for _ in range(3):
+        await cr._table(conn)
+    assert conn.execute.await_count == 1
+    from database import db
+    reader = AsyncMock(return_value=4242)
+    monkeypatch.setattr(db, "get_discord_clone_app_id", reader)
+    monkeypatch.setattr(cr, "_free_invite", None)
+    await cr._resolve_free_invite(); await cr._resolve_free_invite(); await cr._resolve_free_invite()
+    assert reader.await_count == 1
