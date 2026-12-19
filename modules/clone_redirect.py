@@ -91,9 +91,7 @@ async def refresh(my_clone_id: Optional[int]) -> Dict[str, Any]:
 # Servers that added a moved clone AFTER the move: they choose between the new bot and paying to keep this one.
 # Servers that were already using it are never listed here and keep the plain redirect message.
 _paid: set = set()
-_paying: Dict[tuple, float] = {}
 PAY_PREFIX = "keepclone:"
-PAY_WINDOW_SECONDS = 900
 
 
 async def _table(conn) -> None:
@@ -256,8 +254,6 @@ async def pay(interaction) -> None:
     import config
     from payments_manual import start_dual_mode_payment
     guild_id = int(str(interaction.data["custom_id"])[len(PAY_PREFIX):])   # works in DMs too
-    _paying[(interaction.user.id, interaction.guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
-    _paying[(interaction.user.id, guild_id)] = time.monotonic() + PAY_WINDOW_SECONDS
     await interaction.response.defer(ephemeral=True, thinking=True)
     price = config.KEEP_CLONE_FEE_USD
     await start_dual_mode_payment(
@@ -266,19 +262,21 @@ async def pay(interaction) -> None:
         guild_id=guild_id)
 
 
-def is_paying(user_id: int, guild_id) -> bool:
-    return _paying.get((user_id, guild_id), 0) > time.monotonic()
+def is_keep_clone_payment_interaction(interaction) -> bool:
+    """Allow only the actual ephemeral checkout controls through a clone lock.
 
-
-def _is_clone_owner(user_id: Optional[int]) -> bool:
-    """The project owner may use premium clones in every server without paying."""
-    if not user_id:
+    Never grant a timed, user-wide interaction bypass: that accidentally made
+    every old server panel usable for 15 minutes after someone pressed Pay.
+    """
+    msg = getattr(interaction, "message", None)
+    if msg is None:
         return False
-    try:
-        import config
-        return int(user_id) in config.DISCORD_CLONE_ADMIN_IDS
-    except Exception:
-        return False
+    if any((getattr(embed, "title", None) or "").strip().casefold() == "keep this bot"
+           for embed in (getattr(msg, "embeds", None) or [])):
+        return True
+    content = getattr(msg, "content", "") or ""
+    flags = getattr(msg, "flags", None)
+    return bool(getattr(flags, "ephemeral", False) and "Where are you paying from?" in content)
 
 
 def locked_for_guild(guild_id: Optional[int], user_id: Optional[int] = None) -> bool:
@@ -376,8 +374,11 @@ def install(bot) -> None:
                     asyncio.get_running_loop().create_task(pay(interaction))
                     return
 
-                paying = is_paying(user_id or 0, gid)
-                text = None if paying else current("interactions", gid, user_id)
+                # Keep the checkout's own ephemeral controls working,
+                # but never unlock unrelated panels after a buyer starts checkout.
+                if is_keep_clone_payment_interaction(interaction):
+                    return original(*args, **kwargs)
+                text = current("interactions", gid, user_id)
                 if text:
                     asyncio.get_running_loop().create_task(_reply(interaction, text))
                     return
