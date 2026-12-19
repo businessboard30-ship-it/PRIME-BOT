@@ -14,11 +14,10 @@ try:
 except Exception:  # pragma: no cover - must never stop a bot from starting
     pass
 
-# Public URL of the API/web service (api_server.py). Read from this file ONLY: the
-# PUBLIC_BASE_URL environment variable on Railway is deliberately ignored, so the main
-# bot, the clone service and the web service always get the same URL from code.
-# To move hosts, change the value here.
-PUBLIC_BASE_URL = "https://dashboard-api-production-03bd3204.up.railway.app"
+# Shared API service URL. modules.owner_env.bootstrap() above loads env:PUBLIC_BASE_URL
+# from bot_global_settings before this value is read. The fallback is only for a fresh DB
+# or a temporary database outage; all running services use the same saved URL after restart.
+PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", "https://dashboard-api-production-03bd3204.up.railway.app").strip().rstrip("/")
 _PUBLIC_BASE = PUBLIC_BASE_URL
 
 # Stable, host-independent address = the GitHub Pages redirector (redirector/).
