@@ -24,7 +24,8 @@ class FakeConn:
         if self.db.get("down"):
             raise ConnectionError("database unavailable")
         if "FROM clone_lock_state" in q:
-            return [{"clone_id": c} for c in self.db["locked"] if c in args[0]]
+            # the real query joins clone_park_setting: only clones whose Park switch is ON can be candidates
+            return [{"clone_id": c} for c in self.db["locked"] if c in self.db["park"] and c in args[0]]
         if "FROM discord_cloned_bots" in q:
             return [{"clone_id": c, "owner_id": o} for c, o in self.db["owners"].items() if c in args[0]]
         if "FROM discord_guilds" in q:
@@ -57,15 +58,20 @@ class FakePool:
 @pytest.fixture
 def db(monkeypatch):
     state = {"locked": {2}, "owners": {2: 111, 3: 111, 4: OWNER}, "guilds": {2: {10, 11}, 3: {20}, 4: {30}},
-             "moved_paid": {}, "subs": [], "down": False,
+             "moved_paid": {}, "subs": [], "down": False, "park": {2, 3, 4},
              "linked": {2: {10, 11}, 3: {20}, 4: {30}}}
     import database
 
     async def get_pool():
         return FakePool(state)
     monkeypatch.setattr(database, "get_pool", get_pool, raising=False)
-    monkeypatch.delenv("CLONE_MANAGER_ALWAYS_RUN_IDS", raising=False)
-    monkeypatch.setenv("KEEP_CLONE_LINK_SECRET", "test-secret")
+    from modules import keep_clone_link as kl
+
+    async def noop():
+        return None
+    monkeypatch.setattr(kl, "ensure_secret", noop)
+    monkeypatch.setattr(kl, "_cached", "test-secret")
+    monkeypatch.delenv("KEEP_CLONE_LINK_SECRET", raising=False)
     import gumroad_autocreate as auto
 
     async def no_reload(*a, **k):
@@ -108,11 +114,17 @@ def test_database_unavailable_never_parks(db, monkeypatch):
     assert stopped == []
 
 
-def test_owner_exemption_keeps_owner_clone_and_always_run(db, monkeypatch):
+def test_owner_owned_clone_is_not_parked(db):
     db["locked"] = {2, 3, 4}
     assert parkable(2, 3, 4) == {2, 3}           # clone 4 is owned by the project owner
-    monkeypatch.setenv("CLONE_MANAGER_ALWAYS_RUN_IDS", "3")
-    assert parkable(2, 3, 4) == {2}
+
+
+def test_park_switch_off_means_never_parked(db):
+    db["locked"] = {2, 3}
+    db["park"] = {3}                             # only clone 3 has Park turned on in the dashboard
+    assert parkable(2, 3) == {3}
+    db["park"] = set()
+    assert parkable(2, 3) == set()
 
 
 def test_locked_clone_with_no_servers_stays_up_and_unlocked_clone_untouched(db):
@@ -128,8 +140,8 @@ def test_not_parked_until_every_notice_has_the_web_link(db, monkeypatch):
     assert parkable(2) == set()
     db["linked"] = {2: {10, 11}}
     assert parkable(2) == {2}
-    monkeypatch.delenv("KEEP_CLONE_LINK_SECRET")
-    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
+    from modules import keep_clone_link as kl
+    monkeypatch.setattr(kl, "_cached", None)
     assert parkable(2) == set()                   # no link secret -> no web checkout -> never park
 
 
@@ -147,7 +159,6 @@ def test_pure_decision_ignores_paid_guild_of_other_clone():
 # ---- supervisor wiring -------------------------------------------------------------------------------------------
 
 def _run_reconcile(monkeypatch, active, parked_result, managed_running=(), managed=None, started=None):
-    monkeypatch.setenv("CLONE_MANAGER_STOP_LOCKED", "1")
     monkeypatch.setenv("CLONE_MANAGER_INCLUDE_IDS", "")
     monkeypatch.setenv("CLONE_MANAGER_EXCLUDE_IDS", "")
     stopped = []
@@ -219,11 +230,6 @@ def test_confirmed_unlock_restarts_stopped_clone(monkeypatch):
     assert started == [] and managed == {}        # parked, not spawned, no restart loop
     _run_reconcile(monkeypatch, active=[2], parked_result=set(), managed=managed, started=started)
     assert started == [2] and managed[2].running  # unlock confirmed -> next poll starts it, no Railway restart
-
-
-def test_feature_flag_off_keeps_old_behaviour(monkeypatch):
-    monkeypatch.delenv("CLONE_MANAGER_STOP_LOCKED", raising=False)
-    assert cls.auto_stop_enabled() is False
 
 
 # ---- processes ---------------------------------------------------------------------------------------------------

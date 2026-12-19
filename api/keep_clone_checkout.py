@@ -27,6 +27,7 @@ async def _handle(query: dict) -> tuple:
         await initialize_system()
         _initialized = True
     from modules import keep_clone_link
+    await keep_clone_link.ensure_secret()
     try:
         guild_id = int(query.get("g", [""])[0])
         clone_id = int(query.get("c", [""])[0])

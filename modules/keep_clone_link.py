@@ -2,17 +2,37 @@
 
 The link is served by the API service (api/keep_clone_checkout.py), never by the clone. The signature only proves
 the link was issued by this bot for that (server, clone) pair; it grants nothing by itself. A server is unlocked only
-by the verified Gumroad ping (gumroad_payments.process_gumroad_ping) -> clone_redirect.mark_paid, exactly as for the in-Discord button.
+by the verified Gumroad ping (gumroad_payments.process_gumroad_ping) -> clone_redirect.mark_paid.
+
+The signing secret is created automatically and stored in the database (bot_global_settings), so the API service and
+the clone service share it with no Railway variable. KEEP_CLONE_LINK_SECRET, if set, still wins.
 """
 import hashlib
 import hmac
 import os
+import secrets
 from typing import Optional
+
+SETTING_KEY = "keep_clone_link_secret"
+_cached: Optional[str] = None
+
+
+async def ensure_secret() -> None:
+    """Load (or create once) the shared secret. Safe to call often: it is cached after the first success."""
+    global _cached
+    if _cached or os.environ.get("KEEP_CLONE_LINK_SECRET"):
+        return
+    from database import get_pool
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO bot_global_settings (key, value, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (key) DO NOTHING",
+            SETTING_KEY, secrets.token_hex(32))      # two services racing: the first insert wins, both then read it back
+        _cached = await conn.fetchval("SELECT value FROM bot_global_settings WHERE key = $1", SETTING_KEY)
 
 
 def _secret() -> bytes:
-    raw = os.environ.get("KEEP_CLONE_LINK_SECRET") or os.environ.get("ENCRYPTION_KEY") or ""
-    return raw.encode()
+    return (os.environ.get("KEEP_CLONE_LINK_SECRET") or _cached or "").encode()
 
 
 def sign(guild_id: int, clone_id: int) -> str:
@@ -29,7 +49,7 @@ def verify(guild_id: int, clone_id: int, sig: Optional[str]) -> bool:
 
 
 def checkout_url(guild_id: int, clone_id: int) -> Optional[str]:
-    """None when it can't be built safely (no secret configured): callers then simply omit the button."""
+    """None until the secret is loaded: callers then simply omit the button."""
     if not _secret() or not guild_id or not clone_id:
         return None
     import config

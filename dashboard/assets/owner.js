@@ -1546,6 +1546,12 @@
               else acts.appendChild(h("button", { class: "btn sm unlock", title: "This bot is UNLOCKED. Tap to lock it.", text: "🔓 UNLOCKED — tap to lock", onclick: function () {
                 post("owner_clone_lock", { clone: String(c.clone_id) });
               } }));
+              if (c.park) acts.appendChild(h("button", { class: "btn sm", title: "Parking is ON: this bot is switched off automatically while every server it is in is locked and unpaid. Tap to turn parking off.", text: "⏸ PARK: ON — tap to turn off", onclick: function () {
+                post("owner_clone_unpark", { clone: String(c.clone_id) });
+              } }));
+              else acts.appendChild(h("button", { class: "btn sm ghost", title: "Parking is OFF. Tap to switch this bot off automatically while every server it is in is locked and unpaid (saves Railway cost).", text: "⏸ PARK: OFF — tap to turn on", onclick: function () {
+                post("owner_clone_park", { clone: String(c.clone_id) });
+              } }));
               if (r && r.status === "active") acts.appendChild(h("button", { class: "btn sm ghost", text: "Stop bot", onclick: function () {
                 typedTakeover("STOP", "Stop clone #" + c.clone_id + ". Its servers lose the bot until it is relinked.").then(function (confirm) {
                   if (confirm !== null) post("owner_clone_stop", { clone: String(c.clone_id), confirm: confirm });
