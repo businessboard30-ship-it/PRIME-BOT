@@ -56,3 +56,18 @@ def _restore_sys_modules_after_each_test():
                     setattr(pkg, child, orig)
                 except Exception:
                     pass
+
+
+@pytest.fixture(autouse=True)
+def _tests_never_post_to_clone_logs(monkeypatch):
+    """The clone-transfer code posts reports to the real #clone-logs channel (modules/clone_log_report.post -> webhook / bot token
+    / feed settings read from the database). Several tests drive that code with fixture data (server 1, clones 1 -> 2) and do not
+    stub the post; if the suite is ever run in a shell that has the production DATABASE_URL / DISCORD_BOT_TOKEN (Railway shell,
+    a copied .env) those fake "transfer not verified / ok / rolled back" reports land in the real channel. Never post from tests."""
+    async def _no_post(*args, **kwargs):
+        return None
+
+    try:
+        monkeypatch.setattr("modules.clone_log_report.post", _no_post)
+    except Exception:
+        pass
