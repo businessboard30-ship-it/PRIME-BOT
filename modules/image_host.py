@@ -353,7 +353,7 @@ async def recover_backgrounds_from_host(bot, *, limit: int = 5000) -> dict:
     # Oldest-first means a later re-upload naturally replaces an earlier
     # duplicate in the in-memory candidate map.
     candidates_by_guild = {}
-    pattern = re.compile(r"\\bguild\\s+[\\x60]?(\\d{17,20})[\\x60]?", re.IGNORECASE)
+    pattern = re.compile(r"\bguild\s+[\x60]?(\d{17,20})[\x60]?", re.IGNORECASE)
     async for message in channel.history(limit=limit, oldest_first=True):
         result["scanned"] += 1
         if not getattr(getattr(message, "author", None), "bot", False):
