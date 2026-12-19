@@ -23,16 +23,43 @@ def _db():
     return db
 
 
+async def _lock_table(conn) -> None:
+    await conn.execute(
+        "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
+        "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), "
+        "updated_by BIGINT)"
+    )
+
+
 async def list_clones(limit: int = 100) -> List[Dict[str, Any]]:
     """Every clone, newest first. Never selects bot_token_encrypted or custom_data."""
     from database import get_pool
     pool = await get_pool()
     async with pool.acquire() as conn:
+        await _lock_table(conn)
         rows = await conn.fetch(
-            "SELECT clone_id, owner_id, bot_user_id, bot_username, application_id, status, "
-            "last_heartbeat, created_at, parent_clone_id FROM discord_cloned_bots "
-            "ORDER BY clone_id DESC LIMIT $1", limit)
+            "SELECT c.clone_id, c.owner_id, c.bot_user_id, c.bot_username, c.application_id, c.status, "
+            "c.last_heartbeat, c.created_at, c.parent_clone_id, COALESCE(l.locked, FALSE) AS locked "
+            "FROM discord_cloned_bots c LEFT JOIN clone_lock_state l ON l.clone_id = c.clone_id "
+            "ORDER BY c.clone_id DESC LIMIT $1", limit)
     return [dict(r) for r in rows]
+
+
+async def set_locked(clone_id: int, locked: bool, actor_id: int) -> Optional[str]:
+    """Lock/unlock a clone's use in every server without stopping its process."""
+    from database import get_pool
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        exists = await conn.fetchval("SELECT 1 FROM discord_cloned_bots WHERE clone_id = $1", clone_id)
+        if not exists:
+            return "No clone with that id."
+        await _lock_table(conn)
+        await conn.execute(
+            "INSERT INTO clone_lock_state (clone_id, locked, updated_by) VALUES ($1, $2, $3) "
+            "ON CONFLICT (clone_id) DO UPDATE SET locked = EXCLUDED.locked, "
+            "updated_by = EXCLUDED.updated_by, updated_at = NOW()",
+            clone_id, bool(locked), actor_id)
+    return None
 
 
 async def register_for_owner(token: str, owner_id: int) -> Dict[str, Any]:
