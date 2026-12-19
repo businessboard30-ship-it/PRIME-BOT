@@ -795,6 +795,11 @@ class AnimeBotDiscord(commands.Bot):
         try:
             if getattr(self, "clone_id", None) is None:
                 return
+            from modules import clone_redirect
+            await clone_redirect.refresh(self.clone_id)
+            if clone_redirect.locked_for_guild(guild_id):
+                logger.info("[join] migration deferred: clone #%s is locked for guild %s", self.clone_id, guild_id)
+                return
             migrated_from = await clone_transfer.auto_migrate_on_join(guild_id, self.clone_id)
             if migrated_from:
                 logger.info(f"[join] migrated guild {guild_id} data from clone(s) {migrated_from} to #{self.clone_id}")
