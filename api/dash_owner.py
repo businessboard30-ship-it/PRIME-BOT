@@ -126,6 +126,9 @@ async def servers(q) -> dict:
     return {**res, "per_page": ai.SERVER_PAGE}
 
 
+MAX_PERM_BOTS = 6          # bots checked per server (each clone is a short wait on its own process)
+
+
 async def server(q) -> dict:
     gid = _snowflake(q("guild_id"))
     if gid is None:
@@ -135,13 +138,13 @@ async def server(q) -> dict:
     if not rows:
         return {"_error": (404, "The bot has never been in that server.")}
     extras = await ai.server_extras(gid)
-    # Permissions the main bot holds in this server (only while it is still in it).
-    main = next((r for r in rows if r.get("clone_id") is None), None)
-    if main and main.get("left_at") is None:
-        perms = await ai.bot_permissions(gid, None, main.get("owner_id"))
-    else:
-        perms = {"available": False, "reason": "The main bot is not in this server."}
-    return {"guild_id": gid, "bots": rows, "bot_permissions": perms, **extras}
+    # Permissions each bot still in this server holds there: the main bot over REST, clones through the job queue.
+    import asyncio
+    active = [r for r in rows if r.get("left_at") is None][:MAX_PERM_BOTS]
+    results = await asyncio.gather(*[ai.bot_permissions(gid, r.get("clone_id"), r.get("owner_id")) for r in active])
+    by_bot = {("main" if r.get("clone_id") is None else str(r["clone_id"])): res for r, res in zip(active, results)}
+    perms = by_bot.get("main") or {"available": False, "reason": "The main bot is not in this server."}
+    return {"guild_id": gid, "bots": rows, "bot_permissions": perms, "bots_permissions": by_bot, **extras}
 
 
 async def user(q) -> dict:
@@ -368,22 +371,23 @@ async def prep_xp_set(sess, body) -> dict:
 
 
 async def prep_server_leave(sess, body) -> dict:
-    """Make the main bot leave one server. Needs fresh sign-in and the typed word LEAVE."""
+    """Make one bot (the main bot, or the clone named in `clone`) leave one server. Needs fresh sign-in and the typed word LEAVE."""
     from modules import admin_inspect as ai
     gid = _snowflake(str(body.get("guild_id") or ""))
-    if gid is None:
-        return {"_error": (422, "Give a full server id.")}
+    ok, clone = ai.parse_clone(str(body.get("clone") or ""))
+    if gid is None or not ok:
+        return {"_error": (422, "Give a full server id (and a clone number, or leave it empty for the main bot).")}
     rows = await ai.server_rows(gid)
-    main = next((r for r in rows if r.get("clone_id") is None and r.get("left_at") is None), None)
-    if main is None:
-        return {"_error": (409, "The main bot is not in that server.")}
+    here = next((r for r in rows if r.get("clone_id") == clone and r.get("left_at") is None), None)
+    if here is None:
+        return {"_error": (409, "That bot is not in that server.")}
     async def fn():
-        ok, msg = await ai.leave_guild(gid, None)
-        if not ok:
+        done, msg = await ai.leave_guild(gid, clone)
+        if not done:
             from api import dash
             dash._fail(502, msg)
-        return {"guild_id": gid, "message": msg}
-    return {"target": f"guild:{gid}", "fn": fn, "fresh": True, "confirm": "LEAVE"}
+        return {"guild_id": gid, "clone": clone, "message": msg}
+    return {"target": f"guild:{gid}/{clone or 'main'}", "fn": fn, "fresh": True, "confirm": "LEAVE"}
 
 
 async def prep_server_warns_clear(sess, body) -> dict:

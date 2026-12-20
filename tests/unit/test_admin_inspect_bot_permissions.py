@@ -24,19 +24,51 @@ def test_administrator_and_owner_get_everything():
     assert ai.permission_names(ai.compute_base_permissions(GUILD, BOT, BOT, [], roles)) == every
 
 
-def test_clone_and_missing_token_are_reported_not_raised(monkeypatch):
+def test_clone_permissions_come_from_the_clone_job(monkeypatch):
+    from modules import owner_clone_jobs as ocj
+    seen = {}
+    async def ask(cid, kind, gid):
+        seen["args"] = (cid, kind, gid)
+        return {"ok": True, "administrator": False, "permissions": ["Send Messages"], "missing": ["Manage Roles"]}
+    monkeypatch.setattr(ocj, "ask", ask)
     out = asyncio.run(ai.bot_permissions(GUILD, 7))
-    assert out["available"] is False and "Clone" in out["reason"]
+    assert seen["args"] == (7, "permissions", GUILD)
+    assert out == {"available": True, "administrator": False, "permissions": ["Send Messages"], "missing": ["Manage Roles"]}
+
+
+def test_clone_that_does_not_answer_is_reported_not_raised(monkeypatch):
+    from modules import owner_clone_jobs as ocj
+    async def ask(*a): return None
+    monkeypatch.setattr(ocj, "ask", ask)
+    out = asyncio.run(ai.bot_permissions(GUILD, 7))
+    assert out["available"] is False and "didn't answer" in out["reason"]
+    ok, msg = asyncio.run(ai.leave_guild(GUILD, 7))
+    assert ok is False and "didn't answer" in msg
+
+
+def test_missing_token_is_reported_not_raised(monkeypatch):
     import config
     monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
     out = asyncio.run(ai.bot_permissions(GUILD, None))
     assert out["available"] is False
 
 
-def test_leave_refuses_clones_and_missing_token(monkeypatch):
+def test_clone_leave_goes_through_the_job_and_marks_the_row(monkeypatch):
+    from modules import owner_clone_jobs as ocj
+    import database
+    marked = []
+    async def ask(cid, kind, gid):
+        assert (cid, kind, gid) == (7, "leave", GUILD)
+        return {"ok": True, "message": "The clone left the server."}
+    async def mark(gid, cid): marked.append((gid, cid))
+    monkeypatch.setattr(ocj, "ask", ask)
+    monkeypatch.setattr(database.db, "mark_discord_guild_left", mark)
+    assert asyncio.run(ai.leave_guild(GUILD, 7)) == (True, "The clone left the server.")
+    assert marked == [(GUILD, 7)]
+
+
+def test_leave_missing_token(monkeypatch):
     import config
-    ok, msg = asyncio.run(ai.leave_guild(GUILD, 7))
-    assert ok is False and "Clone" in msg
     monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
     ok, _ = asyncio.run(ai.leave_guild(GUILD, None))
     assert ok is False
@@ -64,3 +96,13 @@ def test_new_owner_writes_are_registered_and_gated():
     for name in ("prep_server_leave", "prep_server_warns_clear"):
         plan = asyncio.run(getattr(dash_owner, name)({}, {"guild_id": "nope"}))
         assert plan["_error"][0] == 422
+
+
+def test_job_queue_rejects_unknown_kinds_and_migration_is_additive():
+    import pytest
+    from pathlib import Path
+    from modules import owner_clone_jobs as ocj
+    with pytest.raises(ValueError):
+        asyncio.run(ocj.enqueue(7, "ban_everyone", GUILD))
+    sql = Path("database/migrations/105_owner_clone_jobs.sql").read_text().upper()
+    assert "CREATE TABLE IF NOT EXISTS OWNER_CLONE_JOBS" in sql and "DROP" not in sql and "DELETE" not in sql
