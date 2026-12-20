@@ -283,7 +283,7 @@ DISCORD_CLONE_FREE_EVERY_NTH = 3
 # currency (from /currency set, or a Discord-locale guess) live at
 # checkout time via convert_from_usd/usd_to_minor_units, same pattern as
 # config.DISCOVER_CAP_TIERS. No more hardcoded GHS here.
-WELCOME_CARD_PACK_FEE_USD = 2
+WELCOME_CARD_PACK_FEE_USD = 3.99
 
 # Anime feed personal upgrade: a monthly SUBSCRIPTION (product "anime_plus" in modules/user_subs.py). Price in USD per month; Paystack
 # (Ghana) converts it to GHS at checkout, Gumroad (everyone else) is a membership. Price confirmed by the owner at $3/month (override with
@@ -299,9 +299,9 @@ ANIME_PLUS_PRODUCT_DESCRIPTION = "Follow up to 50 anime, DM alerts and quiet hou
 # separate flag/price so a guild can own one without the other. Priced
 # as a low-cost add-on for arbitrary custom branding, not a fixed
 # preset look.
-ULTRA_PACK_FEE_USD = 2.22
-# Old price. Sales at this amount are still accepted until the Gumroad product is changed to the new price, so nobody who pays
-# the listed price is left locked out. Delete this once the Gumroad product shows ULTRA_PACK_FEE_USD.
+ULTRA_PACK_FEE_USD = 4.99
+# Keep the previous minimum temporarily so checkouts started before the Gumroad repricing can still complete.
+# Remove this compatibility price after any pending old-price checkouts have expired.
 ULTRA_PACK_LEGACY_FEE_USD = 1.99
 
 # Fallback image-hosting channel ID for the ultra pack's upload option
@@ -588,8 +588,8 @@ DTHINGS_HIDE_COMMANDS = {
 # Gumroad product has one fixed price); the fixed 50c Gumroad fee is charged
 # once per sale, which is why bundles keep a bigger share than $1 singles.
 XP_BOOST_BUNDLES = {
-    "xp_boost_3": {"fee_usd": 2, "boosts": 3, "label": "3-Pack"},
-    "xp_boost_5": {"fee_usd": 3, "boosts": 5, "label": "5-Pack"},
+    "xp_boost_3": {"fee_usd": 2.99, "boosts": 3, "label": "3-Pack"},
+    "xp_boost_5": {"fee_usd": 3.99, "boosts": 5, "label": "5-Pack"},
 }
 
 # ─────────────────────────────────────────────────────────────────────────
