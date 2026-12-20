@@ -171,6 +171,7 @@ def test_register_allows_multiple_clones_and_rejects_bad_tokens(p5):
     # Multiple clones per owner are supported; an existing clone is not a reason
     # to block a new, separately validated bot registration.
     assert s == 200 and j["clone_id"] == "9" and p5.audit_rows[-1]["result"] == "ok"
+    creates_before_invalid = sum(1 for c in p5.calls if c[0] == "create")
     for bad in ("", "short", "has space " * 6, TOKEN + "!"):
         dash._owner_hits.clear()
         assert call("POST", token="owner", body={"action": "owner_clone_register", "token": bad, "confirm": "REGISTER"})[0] == 422
@@ -178,7 +179,7 @@ def test_register_allows_multiple_clones_and_rejects_bad_tokens(p5):
     other = "X" * 30 + "." + "Y" * 30                                     # right shape, Discord rejects it
     s, j, _ = call("POST", token="owner", body={"action": "owner_clone_register", "token": other, "confirm": "REGISTER"})
     assert s == 422 and other not in json.dumps(j) and other not in json.dumps(p5.audit_rows)
-    assert not [c for c in p5.calls if c[0] == "create"]
+    assert sum(1 for c in p5.calls if c[0] == "create") == creates_before_invalid
 
 
 def test_relink_only_your_own_clone(p5):
