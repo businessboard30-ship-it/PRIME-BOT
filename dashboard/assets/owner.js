@@ -296,6 +296,17 @@
           ["Premium", (j.premium || []).map(function (p) { return (p.clone_id ? "clone " + p.clone_id : "main") + " until " + fmt(p.expires_at); }).join("; ") || "none"],
           ["Reports", Object.keys(j.reports || {}).map(function (k) { return k + ": " + j.reports[k]; }).join(", ") || "none"]]));
         detail.appendChild(permsBlock(j.bot_permissions));
+        var gid = String(j.guild_id), mainHere = j.bots.some(function (b) { return !b.clone_id && !b.left_at; });
+        var acts = h("div", { class: "form-actions" });
+        acts.appendChild(h("button", { class: "btn sm ghost", text: "Clear all warns", onclick: function () {
+          if (!window.confirm("Delete every warn in server " + gid + " (all members)? This can't be undone.")) return;
+          api("owner_server_warns_clear", {}, { guild_id: gid, confirm: "CLEAR" }).then(function (r) { toast(r.message || "Done.", "ok"); }).catch(fail);
+        } }));
+        if (mainHere) acts.appendChild(h("button", { class: "btn sm danger", text: "Make the bot leave", onclick: function () {
+          if (!window.confirm("Make the main bot leave server " + gid + "? It stays gone until someone re-invites it.")) return;
+          api("owner_server_leave", {}, { guild_id: gid, confirm: "LEAVE" }).then(function (r) { toast(r.message || "Left.", "ok"); inspect(gid); }).catch(fail);
+        } }));
+        detail.appendChild(acts);
       });
     }
     shell("servers", h("div", null, growthChart(30), h("div", { class: "owner-bar" }, q, which, h("label", null, left, " include left"),

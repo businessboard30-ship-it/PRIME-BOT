@@ -367,6 +367,39 @@ async def prep_xp_set(sess, body) -> dict:
             "fresh": True, "confirm": "RESET" if mode == "reset" else "SET"}
 
 
+async def prep_server_leave(sess, body) -> dict:
+    """Make the main bot leave one server. Needs fresh sign-in and the typed word LEAVE."""
+    from modules import admin_inspect as ai
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    if gid is None:
+        return {"_error": (422, "Give a full server id.")}
+    rows = await ai.server_rows(gid)
+    main = next((r for r in rows if r.get("clone_id") is None and r.get("left_at") is None), None)
+    if main is None:
+        return {"_error": (409, "The main bot is not in that server.")}
+    async def fn():
+        ok, msg = await ai.leave_guild(gid, None)
+        if not ok:
+            from api import dash
+            dash._fail(502, msg)
+        return {"guild_id": gid, "message": msg}
+    return {"target": f"guild:{gid}", "fn": fn, "fresh": True, "confirm": "LEAVE"}
+
+
+async def prep_server_warns_clear(sess, body) -> dict:
+    """Delete every warn in one server (all members). Needs fresh sign-in and the typed word CLEAR."""
+    from modules import admin_inspect as ai
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    if gid is None:
+        return {"_error": (422, "Give a full server id.")}
+    if not await ai.server_rows(gid):
+        return {"_error": (404, "The bot has never been in that server.")}
+    async def fn():
+        n = await ai.clear_warns(gid)
+        return {"guild_id": gid, "removed": n, "message": f"Removed {n} warn(s)."}
+    return {"target": f"guild:{gid}", "fn": fn, "fresh": True, "confirm": "CLEAR"}
+
+
 # ───────────────────────── Phase 3: money (database-only actions) ─────────────────────────
 # Approve / reject of manual payments is NOT here: it runs unlock handlers and DMs the buyer through the
 # live bot, so it needs the owner_jobs queue (schema 62) and the real-payment test first.
@@ -510,6 +543,8 @@ WRITES = {
     "owner_premium_revoke": ("premium", 10, prep_premium_revoke),
     "owner_premium_grant": ("premium", 10, prep_premium_grant),
     "owner_xp_set": ("inspect", 10, prep_xp_set),
+    "owner_server_leave": ("servers", 3, prep_server_leave),
+    "owner_server_warns_clear": ("servers", 5, prep_server_warns_clear),
     "owner_payment_reverse": ("money", 5, prep_payment_reverse),
     "owner_coupon_create": ("money", 10, prep_coupon_create),
     "owner_coupon_toggle": ("money", 20, prep_coupon_toggle),
