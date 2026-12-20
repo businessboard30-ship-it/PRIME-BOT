@@ -146,7 +146,7 @@
   function exitSupport() {
     api("support_exit", {}, {}).catch(function () {}).then(function () { leaveSupport("Support mode ended."); });
   }
-  var SUPPORT_HIDDEN = /\/(moderation|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
+  var SUPPORT_HIDDEN = /\/(moderation|members|bans|timeouts|roles|channels|cleanup|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
 
   function signedOut(msg) {
     localStorage.removeItem(KEY); S.sid = S.user = S.servers = null; S.guild = null; S.unread = 0; S.msgUnread = 0; S.isOwner = false; S.ownerSections = []; S.inbox = null;
@@ -287,6 +287,12 @@
     nav.appendChild(link(gpath(gid), "home", "Overview", !modId));
     nav.appendChild(link(gpath(gid, "billing"), "star", "Premium & billing", modId === "billing"));
     nav.appendChild(link(gpath(gid, "moderation"), "gavel", "Moderation", modId === "moderation"));
+    nav.appendChild(link(gpath(gid, "members"), "users", "Member manager", modId === "members"));
+    nav.appendChild(link(gpath(gid, "bans"), "gavel", "Banned members", modId === "bans"));
+    nav.appendChild(link(gpath(gid, "timeouts"), "gavel", "Timeouts", modId === "timeouts"));
+    nav.appendChild(link(gpath(gid, "roles"), "shield-check", "Roles & permissions", modId === "roles"));
+    nav.appendChild(link(gpath(gid, "channels"), "scroll", "Channels", modId === "channels"));
+    nav.appendChild(link(gpath(gid, "cleanup"), "gavel", "Moderation tools", modId === "cleanup"));
     nav.appendChild(link(gpath(gid, "xp"), "star", "Members & XP", modId === "xp"));
     nav.appendChild(link(gpath(gid, "levelroles"), "shield-check", "Level rewards", modId === "levelroles"));
     nav.appendChild(link(gpath(gid, "reactionroles"), "users", "Reaction roles", modId === "reactionroles"));
@@ -2410,7 +2416,7 @@
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
+      var PAGES = { members: renderMemberManager, bans: renderBans, timeouts: renderTimeouts, roles: renderRoles, channels: renderChannels, cleanup: renderCleanup, xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }
@@ -2578,6 +2584,365 @@
     }
     add(main, [sHead("Security", "Warns & timeouts", "Warn, time out or clear warns for a member. You need Timeout Members, and you can only act on people below your top role. Everything is logged.", gid),
       h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, uid, sBtn("Look up", "primary", look))), box]);
+  }
+
+  /* ---------- server administration: members, bans, timeouts, roles, channels, message cleanup ---------- */
+  function gaColor(n) { return n ? "#" + ("000000" + Number(n).toString(16)).slice(-6) : ""; }
+  function gaLeft(iso) {
+    var s = Math.max(0, Math.round((new Date(iso) - Date.now()) / 1000));
+    if (s >= 86400) return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h left";
+    if (s >= 3600) return Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m left";
+    return Math.max(1, Math.ceil(s / 60)) + "m left";
+  }
+  function gaSel(options, value) {
+    var s = h("select", null);
+    options.forEach(function (o) { s.appendChild(h("option", { value: o[0], text: o[1] })); });
+    if (value != null) s.value = value;
+    return s;
+  }
+  // First press arms the button, a second press within 4 seconds does it. Used for kick, ban, unban and other hard-to-undo actions.
+  function gaArm(label, cls, fn, disabledWhy) {
+    var timer = null, b = h("button", { class: "btn sm " + (cls || ""), type: "button", text: label });
+    if (disabledWhy) { b.disabled = true; b.title = disabledWhy; return b; }
+    function reset() { b.textContent = label; b.dataset.armed = ""; }
+    b.addEventListener("click", function () {
+      if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Press again to confirm"; timer = setTimeout(reset, 4000); return; }
+      clearTimeout(timer); reset(); b.disabled = true;
+      Promise.resolve(fn()).then(function () { b.disabled = false; }, function () { b.disabled = false; });
+    });
+    return b;
+  }
+  function gaWhy(can, key, ok) {
+    var c = can && can[key];
+    if (!c) return null;
+    if (!c.you) return "You don't have this permission.";
+    if (!c.bot) return "I don't have this permission. Give it to my role in Server Settings > Roles.";
+    return ok === false ? "That person ranks at or above you or me." : null;
+  }
+  function gaRoleChip(r, onRemove) {
+    var chip = h("span", { class: "pill", title: r.name }, h("span", { text: r.name }));
+    if (r.color) chip.style.borderColor = gaColor(r.color);
+    if (onRemove) chip.appendChild(h("button", { class: "btn sm ghost", type: "button", text: "\u00d7", "aria-label": "Remove " + r.name, style: "padding:0 6px;margin-left:4px", onclick: onRemove }));
+    return chip;
+  }
+  function gaMore(label, fn) { var b = sBtn(label, "ghost", fn); b.hidden = true; return b; }
+
+  /* Members */
+  function renderMemberManager(gid, main) {
+    var q = sInp("Search by name or username"), list = h("div", { class: "audit" }), more = gaMore("Load more", function () { return load(false); });
+    var panel = h("div", { class: "card rv", hidden: true }), cursor = null, roles = [], rolesById = {}, can = null;
+    function rowFor(m) {
+      var chips = h("span", null);
+      m.roles.slice(0, 3).forEach(function (id) { if (rolesById[id]) chips.appendChild(gaRoleChip(rolesById[id])); });
+      if (m.roles.length > 3) chips.appendChild(h("span", { class: "help", text: " +" + (m.roles.length - 3) }));
+      return h("div", { class: "action", "data-id": m.id }, avatar(m.avatar, m.name),
+        h("div", { class: "grow" }, h("b", { text: m.name }), h("span", { class: "help", text: "  @" + (m.username || m.id) + (m.bot ? " \u00b7 bot" : "") }),
+          m.timeout_until ? h("span", { class: "pill warn", text: " timed out" }) : null, h("div", null, chips)),
+        sBtn("Manage", "ghost", function () { return openProfile(m.id); }));
+    }
+    function load(reset) {
+      if (reset) { cursor = null; list.textContent = ""; }
+      var params = { guild_id: gid };
+      if (q.value.trim()) params.q = q.value.trim();
+      if (cursor) params.after = cursor;
+      return api("members_list", params).then(function (r) {
+        roles = r.roles; rolesById = {}; roles.forEach(function (x) { rolesById[x.id] = x; }); can = r.can;
+        r.members.forEach(function (m) { list.appendChild(rowFor(m)); });
+        if (!list.children.length) list.appendChild(h("p", { class: "muted", text: q.value.trim() ? "Nobody matches that search." : "No members found." }));
+        cursor = r.next; more.hidden = !r.next;
+      }).catch(sFail);
+    }
+    function openProfile(id) {
+      panel.hidden = false; panel.textContent = ""; panel.appendChild(h("div", { class: "skel", style: "height:120px" }));
+      return api("member_profile", { guild_id: gid, user_id: id }).then(function (r) { drawProfile(r); panel.scrollIntoView({ behavior: "smooth", block: "start" }); })
+        .catch(function (e) { panel.hidden = true; sFail(e); });
+    }
+    function refresh(id) { return api("member_profile", { guild_id: gid, user_id: id }).then(drawProfile).catch(sFail); }
+    function dropRow(id) { var el = list.querySelector('[data-id="' + id + '"]'); if (el) el.remove(); panel.hidden = true; }
+    function drawProfile(r) {
+      var m = r.member, c = r.can, reason = sInp("Reason (optional)"), nick = sInp("Nickname (empty resets)"), amt = sInp("Duration"), unit = gaSel([["minutes", "minutes"], ["hours", "hours"], ["days", "days"]]);
+      var okRank = m.actionable, byId = {}; r.roles.forEach(function (x) { byId[x.id] = x; });
+      var days = gaSel([["0", "Keep messages"], ["1", "Delete 1 day"], ["7", "Delete 7 days"]]), rolePick = gaSel([["", "Add a role\u2026"]]);
+      nick.value = m.nick || ""; amt.value = "10";
+      r.roles.filter(function (x) { return !x.managed && m.roles.indexOf(x.id) < 0; }).forEach(function (x) { rolePick.appendChild(h("option", { value: x.id, text: x.name })); });
+      var roleBox = h("div", null);
+      m.roles.forEach(function (id) { if (byId[id]) roleBox.appendChild(gaRoleChip(byId[id], byId[id].managed ? null : function () {
+        api("member_role", {}, { guild_id: gid, user_id: m.id, role_id: id, op: "remove" }).then(function (x) { toast(x.message, "ok"); refresh(m.id); }).catch(sFail); })); });
+      if (!m.roles.length) roleBox.appendChild(h("span", { class: "help", text: "No roles." }));
+      panel.textContent = "";
+      panel.appendChild(h("div", { class: "action" }, avatar(m.avatar, m.name), h("div", { class: "grow" }, h("h2", { text: m.name }),
+        h("p", { class: "help", text: "@" + (m.username || "") + " \u00b7 ID " + m.id + (m.joined_at ? " \u00b7 joined " + fmtWhen(m.joined_at) : "") + " \u00b7 account created " + fmtWhen(m.created_at) }),
+        m.timeout_until ? h("p", { class: "help", text: "Timed out \u00b7 " + gaLeft(m.timeout_until) }) : null),
+        sBtn("Close", "ghost", function () { panel.hidden = true; return Promise.resolve(); })));
+      if (!okRank) panel.appendChild(h("p", { class: "notice", text: "This person ranks at or above you (or me), is the owner, or is you, so actions are locked." }));
+      panel.appendChild(h("h2", { text: "Nickname" }));
+      panel.appendChild(h("div", { class: "owner-bar" }, nick, sBtn("Save nickname", "", function () {
+        return api("member_nick", {}, { guild_id: gid, user_id: m.id, nick: nick.value.trim() }).then(function (x) { toast(x.message, "ok"); return refresh(m.id); }).catch(sFail); })));
+      if (!okRank || gaWhy(c, "nick")) panel.lastChild.querySelectorAll("button,input").forEach(function (e) { e.disabled = true; e.title = gaWhy(c, "nick") || "Locked."; });
+      panel.appendChild(h("h2", { text: "Roles" })); panel.appendChild(roleBox);
+      var addRole = sBtn("Add role", "", function () {
+        if (!rolePick.value) { toast("Pick a role first.", "bad"); return Promise.resolve(); }
+        return api("member_role", {}, { guild_id: gid, user_id: m.id, role_id: rolePick.value, op: "add" }).then(function (x) { toast(x.message, "ok"); return refresh(m.id); }).catch(sFail); });
+      panel.appendChild(h("div", { class: "owner-bar" }, rolePick, addRole));
+      if (gaWhy(c, "roles")) { rolePick.disabled = addRole.disabled = true; addRole.title = gaWhy(c, "roles"); }
+      panel.appendChild(h("h2", { text: "Moderation" }));
+      panel.appendChild(h("div", { class: "owner-bar" }, reason));
+      var tw = gaWhy(c, "timeout", okRank), kw = gaWhy(c, "kick", okRank), bw = gaWhy(c, "ban", okRank);
+      var bar = h("div", { class: "owner-bar" }, amt, unit, gaArm("Timeout", "", function () {
+        return api("member_timeout", {}, { guild_id: gid, user_id: m.id, amount: amt.value.trim(), unit: unit.value, reason: reason.value.trim() }).then(function (x) { toast(x.message, "ok"); return refresh(m.id); }).catch(sFail); }, tw));
+      if (m.timeout_until) bar.appendChild(sBtn("Remove timeout", "ghost", function () {
+        return api("member_untimeout", {}, { guild_id: gid, user_id: m.id }).then(function (x) { toast(x.message, "ok"); return refresh(m.id); }).catch(sFail); }));
+      panel.appendChild(bar);
+      panel.appendChild(h("div", { class: "owner-bar" }, sBtn("Warn", "", function () {
+        return api("warn_add", {}, { guild_id: gid, user_id: m.id, reason: reason.value.trim() }).then(function (x) { toast(x.message, "ok"); reason.value = ""; return refresh(m.id); }).catch(sFail); }),
+        gaArm("Kick", "danger", function () {
+          return api("member_kick", {}, { guild_id: gid, user_id: m.id, reason: reason.value.trim() }).then(function (x) { toast(x.message, "ok"); dropRow(m.id); }).catch(sFail); }, kw),
+        days, gaArm("Ban", "danger", function () {
+          return api("member_ban", {}, { guild_id: gid, user_id: m.id, reason: reason.value.trim(), delete_days: days.value }).then(function (x) { toast(x.message, "ok"); dropRow(m.id); }).catch(sFail); }, bw)));
+      panel.appendChild(h("h2", { text: r.member.warn_count + (r.member.warn_count === 1 ? " warn" : " warns") }));
+      r.member.warns.forEach(function (w) {
+        panel.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "Warn #" + w.id }), h("span", { class: "help", text: "  " + fmtWhen(w.at) }), h("p", { text: w.reason || "No reason given." })),
+          h("button", { class: "btn sm ghost", type: "button", text: "Remove", onclick: function () { api("warn_remove", null, { guild_id: gid, user_id: m.id, warn_id: w.id }).then(function (x) { toast(x.message); refresh(m.id); }).catch(sFail); } })));
+      });
+      if (r.member.cases.length) {
+        panel.appendChild(h("h2", { text: "Recent moderation" }));
+        r.member.cases.forEach(function (x) { panel.appendChild(h("p", { class: "help", text: x.kind + " \u00b7 " + fmtWhen(x.at) + (x.reason ? " \u00b7 " + x.reason : "") })); });
+      }
+    }
+    q.addEventListener("keydown", function (e) { if (e.key === "Enter") load(true); });
+    add(main, [sHead("Server", "Member manager", "Search members, open a profile, then change nicknames and roles, warn, time out, kick or ban. You can only act on people ranked below you, and so must I. Everything is logged.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, q, sBtn("Search", "primary", function () { return load(true); })), list, h("div", { class: "owner-bar" }, more)), panel]);
+    load(true);
+  }
+
+  /* Banned members */
+  function renderBans(gid, main) {
+    var q = sInp("Search name, ID or reason"), list = h("div", { class: "audit" }), more = gaMore("Load more", function () { return load(false); }), note = h("p", { class: "help", hidden: true });
+    var banId = sInp("User ID to ban"), banReason = sInp("Reason (optional)"), cursor = null;
+    function row(b) {
+      var el = h("div", { class: "action", "data-id": b.id }, avatar(b.avatar, b.name), h("div", { class: "grow" }, h("b", { text: b.name }), h("span", { class: "help", text: "  ID " + b.id }),
+        h("p", { text: b.reason || "No reason recorded." }), h("p", { class: "help", text: b.banned_at ? "Banned " + fmtWhen(b.banned_at) + (b.banned_by ? " by " + b.banned_by : "") : "Ban date unknown (banned outside this bot)" })),
+        gaArm("Unban", "", function () {
+          return api("member_unban", {}, { guild_id: gid, user_id: b.id }).then(function (x) { toast(x.message, "ok"); el.remove(); if (!list.children.length) list.appendChild(h("p", { class: "muted", text: "No banned members." })); }).catch(function (e) { if (e.status === 404) el.remove(); sFail(e); }); }));
+      return el;
+    }
+    function load(reset) {
+      if (reset) { cursor = null; list.textContent = ""; }
+      var p = { guild_id: gid }; if (q.value.trim()) p.q = q.value.trim(); if (cursor) p.after = cursor;
+      return api("bans_list", p).then(function (r) {
+        r.bans.forEach(function (b) { list.appendChild(row(b)); });
+        if (!list.children.length) list.appendChild(h("p", { class: "muted", text: q.value.trim() ? "No bans match that." : "No banned members." }));
+        cursor = r.next; more.hidden = !r.next; note.hidden = !r.partial;
+        note.textContent = r.partial ? "This server has more than 5,000 bans; only the first 5,000 can be searched here." : "";
+      }).catch(sFail);
+    }
+    q.addEventListener("keydown", function (e) { if (e.key === "Enter") load(true); });
+    add(main, [sHead("Server", "Banned members", "Everyone banned from this server, with the reason Discord has on file. Unban puts the ban down immediately.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, q, sBtn("Search", "primary", function () { return load(true); })), list, note, h("div", { class: "owner-bar" }, more)),
+      h("div", { class: "card rv" }, h("h2", { text: "Ban by ID" }), h("p", { class: "help", text: "Works for people who aren't in the server too." }),
+        h("div", { class: "owner-bar" }, banId, banReason, gaArm("Ban", "danger", function () {
+          return api("member_ban", {}, { guild_id: gid, user_id: banId.value.trim(), reason: banReason.value.trim(), delete_days: 0 }).then(function (x) { toast(x.message, "ok"); banId.value = ""; banReason.value = ""; return load(true); }).catch(sFail); })))]);
+    load(true);
+  }
+
+  /* Timeouts */
+  function renderTimeouts(gid, main) {
+    var list = h("div", { class: "audit" }), pager = h("div", { class: "owner-bar" }), note = h("p", { class: "help", hidden: true }), offset = 0;
+    var uid = sInp("Member ID"), amt = sInp("Duration"), unit = gaSel([["minutes", "minutes"], ["hours", "hours"], ["days", "days"]]), why = sInp("Reason (optional)");
+    amt.value = "10";
+    function load() {
+      return api("timeouts_list", { guild_id: gid, offset: offset }).then(function (r) {
+        list.textContent = "";
+        r.members.forEach(function (m) {
+          var el = h("div", { class: "action" }, avatar(m.avatar, m.name), h("div", { class: "grow" }, h("b", { text: m.name }), h("span", { class: "help", text: "  ID " + m.id }), h("p", { class: "help", text: "Until " + fmtWhen(m.timeout_until) + " \u00b7 " + gaLeft(m.timeout_until) })),
+            sBtn("Remove early", "ghost", function () { return api("member_untimeout", {}, { guild_id: gid, user_id: m.id }).then(function (x) { toast(x.message, "ok"); return load(); }).catch(sFail); }));
+          list.appendChild(el);
+        });
+        if (!r.members.length) list.appendChild(h("p", { class: "muted", text: offset ? "No more timeouts." : "Nobody is timed out right now." }));
+        note.hidden = !r.partial; note.textContent = r.partial ? "Only the first 5,000 members were checked." : "";
+        pager.textContent = "";
+        pager.appendChild(sBtn("Previous", "ghost", function () { if (offset > 0) { offset = Math.max(0, offset - 25); return load(); } return Promise.resolve(); }));
+        pager.appendChild(h("span", { class: "help", text: r.total + " timed out" }));
+        pager.appendChild(sBtn("Next", "ghost", function () { if (offset + 25 < r.total) { offset += 25; return load(); } return Promise.resolve(); }));
+      }).catch(sFail);
+    }
+    add(main, [sHead("Server", "Timeouts", "Time a member out for any length up to 28 days, and lift one early. The list is read live from Discord.", gid),
+      h("div", { class: "card rv" }, h("h2", { text: "Apply a timeout" }), h("div", { class: "owner-bar" }, uid, amt, unit, why, gaArm("Timeout", "", function () {
+        return api("member_timeout", {}, { guild_id: gid, user_id: uid.value.trim(), amount: amt.value.trim(), unit: unit.value, reason: why.value.trim() }).then(function (x) { toast(x.message, "ok"); uid.value = ""; return load(); }).catch(sFail); }))),
+      h("div", { class: "card rv" }, h("h2", { text: "Active timeouts" }), list, note, pager)]);
+    load();
+  }
+
+  /* Roles & permissions */
+  function renderRoles(gid, main) {
+    var list = h("div", { class: "audit" }), editor = h("div", { class: "card rv", hidden: true }), data = null;
+    function permBox(role, r) {
+      var box = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px" }), checks = {};
+      r.catalog.forEach(function (p) {
+        var cb = h("input", { type: "checkbox" }), mine = r.your_permissions.indexOf(p.name) > -1;
+        cb.checked = !!role && role.permissions.indexOf(p.name) > -1;
+        if (!mine) { cb.disabled = true; cb.title = "You don't have this permission, so you can't change it."; }
+        checks[p.name] = cb;
+        box.appendChild(h("label", { class: p.danger ? "pill warn" : "", style: "justify-content:flex-start" }, cb, h("span", { text: " " + p.label })));
+      });
+      return { el: box, value: function () { return Object.keys(checks).filter(function (k) { return checks[k].checked; }); } };
+    }
+    function openEditor(role) {
+      var r = data, name = sInp("Role name"), color = h("input", { type: "color", "aria-label": "Colour", value: role && role.color ? gaColor(role.color) : "#99aab5" });
+      var hoist = h("input", { type: "checkbox" }), ment = h("input", { type: "checkbox" }), perms = permBox(role, r), conf = sInp("Type DELETE");
+      name.value = role ? role.name : ""; hoist.checked = !!(role && role.hoist); ment.checked = !!(role && role.mentionable);
+      editor.hidden = false; editor.textContent = "";
+      editor.appendChild(h("h2", { text: role ? "Edit " + role.name : "New role" }));
+      if (role && role.everyone) editor.appendChild(h("p", { class: "help", text: "@everyone's permissions apply to every member. Only its permissions can be changed." }));
+      editor.appendChild(h("div", { class: "owner-bar" }, name, color, h("label", null, hoist, " Show separately"), h("label", null, ment, " Anyone can mention")));
+      if (role && role.everyone) { name.disabled = color.disabled = hoist.disabled = ment.disabled = true; }
+      editor.appendChild(h("p", { class: "help", text: "Permissions (highlighted ones are powerful). You can only switch on or off permissions you have yourself." }));
+      editor.appendChild(perms.el);
+      var body = function () { return { guild_id: gid, name: name.value.trim(), color: color.value, hoist: hoist.checked, mentionable: ment.checked, permissions: perms.value() }; };
+      var bar = h("div", { class: "owner-bar", style: "margin-top:16px" }, sBtn(role ? "Save changes" : "Create role", "primary", function () {
+        var b = body(); if (role) b.role_id = role.id;
+        if (role && role.everyone) { b = { guild_id: gid, role_id: role.id, permissions: perms.value() }; }
+        return api(role ? "role_edit" : "role_create", {}, b).then(function (x) { toast(x.message, "ok"); editor.hidden = true; return load(); }).catch(sFail); }),
+        sBtn("Cancel", "ghost", function () { editor.hidden = true; return Promise.resolve(); }));
+      if (role && role.editable) bar.appendChild(h("span", { class: "owner-bar", style: "margin:0" }, conf, sBtn("Delete role", "danger", function () {
+        return api("role_delete", {}, { guild_id: gid, role_id: role.id, confirm: conf.value.trim() }).then(function (x) { toast(x.message, "ok"); editor.hidden = true; conf.value = ""; return load(); }).catch(sFail); })));
+      editor.appendChild(bar);
+      if (role && !role.editable && !role.everyone) editor.appendChild(h("p", { class: "notice", text: role.managed ? "This role belongs to an integration and can't be edited." : "This role is at or above your top role (or mine), so it's read-only." }));
+      editor.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    function load() {
+      return api("roles_list", { guild_id: gid }).then(function (r) {
+        data = r; list.textContent = "";
+        r.roles.forEach(function (x) {
+          list.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, gaRoleChip({ name: x.name, color: x.color }), h("span", { class: "help", text: "  " + x.permissions.length + " permission" + (x.permissions.length === 1 ? "" : "s") + (x.managed ? " \u00b7 integration" : "") + (x.hoist ? " \u00b7 shown separately" : "") })),
+            sBtn(x.editable || x.everyone ? "Edit" : "View", "ghost", function () { openEditor(x); return Promise.resolve(); })));
+        });
+        if (!r.can.roles.you) editor.hidden = true;
+      }).catch(sFail);
+    }
+    add(main, [sHead("Server", "Roles & permissions", "Create, edit and delete roles and choose their Discord permissions. I can only manage roles below my own role, and you only roles below yours. To give or take a role from a member, use the Member manager.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, sBtn("New role", "primary", function () { if (data) openEditor(null); return Promise.resolve(); })), list), editor]);
+    load();
+  }
+
+  /* Channels */
+  function renderChannels(gid, main) {
+    var tree = h("div", { class: "audit" }), panel = h("div", { class: "card rv", hidden: true }), chans = [];
+    var nm = sInp("New channel name"), kind = gaSel([["text", "Text"], ["voice", "Voice"], ["category", "Category"]]), parent = gaSel([["", "No category"]]);
+    function cats() { return chans.filter(function (c) { return c.kind === "category"; }); }
+    function glyph(c) { return c.kind === "category" ? "\u25be " : c.kind === "voice" || c.kind === "stage" ? "\ud83d\udd0a " : "# "; }
+    function rowFor(c) {
+      var el = h("div", { class: "action", "data-id": c.id, style: c.kind === "category" ? "" : "margin-left:18px" }, h("div", { class: "grow" }, h("b", { text: glyph(c) + c.name }),
+        c.locked ? h("span", { class: "pill warn", text: " locked" }) : null, c.slowmode ? h("span", { class: "pill", text: " slowmode " + c.slowmode + "s" }) : null, c.nsfw ? h("span", { class: "pill", text: " 18+" }) : null),
+        sBtn("Edit", "ghost", function () { editChannel(c); return Promise.resolve(); }),
+        c.kind === "category" || ["forum", "media", "other"].indexOf(c.kind) > -1 ? null : sBtn(c.locked ? "Unlock" : "Lock", "ghost", function () {
+          return api(c.locked ? "channel_unlock" : "channel_lock", {}, { guild_id: gid, channel_id: c.id }).then(function (x) { toast(x.message, "ok"); c.locked = !c.locked; el.replaceWith(rowFor(c)); }).catch(sFail); }),
+        sBtn("Permissions", "ghost", function () { return permsFor(c); }));
+      return el;
+    }
+    function draw() {
+      tree.textContent = "";
+      var byParent = {};
+      chans.forEach(function (c) { if (c.kind !== "category") (byParent[c.parent_id || ""] = byParent[c.parent_id || ""] || []).push(c); });
+      (byParent[""] || []).forEach(function (c) { tree.appendChild(rowFor(c)); });
+      cats().forEach(function (cat) { tree.appendChild(rowFor(cat)); (byParent[cat.id] || []).forEach(function (c) { tree.appendChild(rowFor(c)); }); });
+      parent.textContent = ""; parent.appendChild(h("option", { value: "", text: "No category" }));
+      cats().forEach(function (c) { parent.appendChild(h("option", { value: c.id, text: c.name })); });
+      if (!chans.length) tree.appendChild(h("p", { class: "muted", text: "No channels." }));
+    }
+    function load() { return api("channels_list", { guild_id: gid }).then(function (r) { chans = r.channels; draw(); }).catch(sFail); }
+    function editChannel(c) {
+      var name = sInp("Name"), topic = sInp("Topic"), slow = sInp("Slowmode seconds (0-21600)"), nsfw = h("input", { type: "checkbox" }), cat = gaSel([["", "No category"]].concat(cats().map(function (x) { return [x.id, x.name]; })), c.parent_id || "");
+      var conf = sInp("Type DELETE");
+      name.value = c.name; topic.value = c.topic || ""; slow.value = String(c.slowmode); nsfw.checked = c.nsfw;
+      panel.hidden = false; panel.textContent = "";
+      panel.appendChild(h("h2", { text: "Edit " + c.name }));
+      var fields = [name]; if (c.kind === "text" || c.kind === "announcement") fields.push(topic);
+      if (c.kind !== "category") fields.push(slow, cat, h("label", null, nsfw, " Age-restricted"));
+      panel.appendChild(h("div", { class: "owner-bar" }, fields));
+      panel.appendChild(h("div", { class: "owner-bar" }, sBtn("Save", "primary", function () {
+        var b = { guild_id: gid, channel_id: c.id, name: name.value.trim() };
+        if (c.kind === "text" || c.kind === "announcement") b.topic = topic.value.trim();
+        if (c.kind !== "category") { b.slowmode = slow.value.trim(); b.nsfw = nsfw.checked; b.parent_id = cat.value || null; }
+        return api("channel_edit", {}, b).then(function (x) { toast(x.message, "ok"); panel.hidden = true; return load(); }).catch(sFail); }),
+        sBtn("Cancel", "ghost", function () { panel.hidden = true; return Promise.resolve(); }), conf,
+        sBtn("Delete channel", "danger", function () {
+          return api("channel_delete", {}, { guild_id: gid, channel_id: c.id, confirm: conf.value.trim() }).then(function (x) { toast(x.message, "ok"); panel.hidden = true; return load(); }).catch(sFail); })));
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    function permsFor(c) {
+      return api("channel_overwrites", { guild_id: gid, channel_id: c.id }).then(function (r) {
+        var target = gaSel([["", "Pick a role\u2026"], [gid, "@everyone"]].concat(r.roles.filter(function (x) { return !x.managed; }).map(function (x) { return [x.id, x.name]; })));
+        var memberId = sInp("or a member ID"), grid = h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px" }), sels = {};
+        var existing = h("div", null);
+        panel.hidden = false; panel.textContent = "";
+        panel.appendChild(h("h2", { text: "Permissions for " + glyph(c) + c.name }));
+        panel.appendChild(h("p", { class: "help", text: "Each permission can inherit, be allowed or be denied for one role or member in this channel. Clear all to remove the override." }));
+        r.overwrites.forEach(function (o) {
+          existing.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: o.name || o.id }), h("span", { class: "help", text: "  " + o.type }),
+            h("p", { class: "help", text: (o.allow.length ? "Allow: " + o.allow.join(", ") + ". " : "") + (o.deny.length ? "Deny: " + o.deny.join(", ") + "." : "") })),
+            sBtn("Edit", "ghost", function () { fill(o); return Promise.resolve(); })));
+        });
+        if (!r.overwrites.length) existing.appendChild(h("p", { class: "muted", text: "No custom permissions in this channel." }));
+        panel.appendChild(existing);
+        r.catalog.forEach(function (p) {
+          var s = gaSel([["", "Inherit"], ["allow", "Allow"], ["deny", "Deny"]]); sels[p.name] = s;
+          grid.appendChild(h("label", { class: p.danger ? "pill warn" : "", style: "justify-content:space-between;gap:8px" }, h("span", { text: p.label }), s));
+        });
+        function fill(o) { target.value = o.type === "role" ? o.id : ""; memberId.value = o.type === "member" ? o.id : ""; Object.keys(sels).forEach(function (k) { sels[k].value = o.allow.indexOf(k) > -1 ? "allow" : o.deny.indexOf(k) > -1 ? "deny" : ""; }); }
+        panel.appendChild(h("h2", { text: "Change a role or member" }));
+        panel.appendChild(h("div", { class: "owner-bar" }, target, memberId)); panel.appendChild(grid);
+        panel.appendChild(h("div", { class: "owner-bar", style: "margin-top:16px" }, sBtn("Save permissions", "primary", function () {
+          var id = memberId.value.trim() || target.value, isMember = !!memberId.value.trim();
+          if (!id) { toast("Pick a role or enter a member ID.", "bad"); return Promise.resolve(); }
+          var allow = [], deny = [];
+          Object.keys(sels).forEach(function (k) { if (sels[k].value === "allow") allow.push(k); else if (sels[k].value === "deny") deny.push(k); });
+          return api("channel_overwrite_set", {}, { guild_id: gid, channel_id: c.id, target_id: id, type: isMember ? "member" : "role", allow: allow, deny: deny }).then(function (x) { toast(x.message, "ok"); return load().then(function () { return permsFor(c); }); }).catch(sFail); }),
+          sBtn("Close", "ghost", function () { panel.hidden = true; return Promise.resolve(); })));
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      }).catch(sFail);
+    }
+    add(main, [sHead("Server", "Channels", "Create, edit, delete and lock channels, set slowmode and fine-tune who can see or speak in each one.", gid),
+      h("div", { class: "card rv" }, h("h2", { text: "New channel" }), h("div", { class: "owner-bar" }, nm, kind, parent, sBtn("Create", "primary", function () {
+        return api("channel_create", {}, { guild_id: gid, name: nm.value.trim(), kind: kind.value, parent_id: kind.value === "category" ? "" : parent.value }).then(function (x) { toast(x.message, "ok"); nm.value = ""; return load(); }).catch(sFail); }))),
+      h("div", { class: "card rv" }, tree), panel]);
+    load();
+  }
+
+  /* Moderation tools: server-wide warnings, message cleanup */
+  function renderCleanup(gid, main) {
+    var warnBox = h("div", { class: "audit" }), msgBox = h("div", { class: "audit" }), chan = gaSel([["", "Pick a channel\u2026"]]), user = sInp("Only this member's ID (optional)"), bar = h("div", { class: "owner-bar", hidden: true }), picked = {};
+    api("channels_list", { guild_id: gid }).then(function (r) {
+      r.channels.filter(function (c) { return ["text", "announcement", "voice", "stage"].indexOf(c.kind) > -1; }).forEach(function (c) { chan.appendChild(h("option", { value: c.id, text: (c.kind === "text" || c.kind === "announcement" ? "# " : "\ud83d\udd0a ") + c.name })); });
+    }).catch(sFail);
+    api("mod_warns", { guild_id: gid }).then(function (r) {
+      r.warns.forEach(function (w) { warnBox.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: "Warn #" + w.id }), h("span", { class: "help", text: "  member " + w.user_id + " \u00b7 " + (w.at ? fmtWhen(w.at) : "") + (w.by ? " \u00b7 by " + w.by : "") }), h("p", { text: w.reason || "No reason given." })))); });
+      if (!r.warns.length) warnBox.appendChild(h("p", { class: "muted", text: "Nobody has been warned yet." }));
+    }).catch(function (e) { warnBox.appendChild(h("p", { class: "muted", text: (e && e.message) || "Couldn't load warnings." })); });
+    function drawMsgs(r) {
+      msgBox.textContent = ""; picked = {};
+      r.messages.forEach(function (m) {
+        var cb = h("input", { type: "checkbox", "aria-label": "Select message" });
+        cb.addEventListener("change", function () { if (cb.checked) picked[m.id] = row; else delete picked[m.id]; });
+        var row = h("div", { class: "action" }, cb, h("div", { class: "grow" }, h("b", { text: m.author }), h("span", { class: "help", text: "  " + (m.at ? fmtWhen(m.at) : "") + (m.pinned ? " \u00b7 pinned" : "") }), h("p", { text: m.content || "(empty)" })));
+        row.cb = cb; msgBox.appendChild(row);
+      });
+      if (!r.messages.length) msgBox.appendChild(h("p", { class: "muted", text: "No recent messages found." }));
+      bar.hidden = !r.messages.length;
+    }
+    function ids() { return Object.keys(picked); }
+    bar.appendChild(sBtn("Select all", "ghost", function () { Array.prototype.forEach.call(msgBox.querySelectorAll(".action"), function (row) { if (row.cb && !row.cb.checked) { row.cb.checked = true; row.cb.dispatchEvent(new Event("change")); } }); return Promise.resolve(); }));
+    bar.appendChild(gaArm("Delete selected", "danger", function () {
+      var sel = ids(); if (!sel.length) { toast("Select some messages first.", "bad"); return Promise.resolve(); }
+      return api("mod_delete_messages", {}, { guild_id: gid, channel_id: chan.value, message_ids: sel }).then(function (x) { toast(x.message, "ok"); sel.forEach(function (id) { picked[id].remove(); delete picked[id]; }); if (!msgBox.querySelector(".action")) bar.hidden = true; }).catch(sFail); }));
+    add(main, [sHead("Security", "Moderation tools", "Review recent warnings and delete messages in bulk. Full moderation history is on the Moderation page, and automatic rules are under Auto-moderation.", gid),
+      h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, h("a", { class: "btn sm ghost", href: gpath(gid, "moderation"), text: "Moderation log" }), h("a", { class: "btn sm ghost", href: gpath(gid, "automod"), text: "Auto-moderation settings" }), h("a", { class: "btn sm ghost", href: gpath(gid, "warns"), text: "Warns & timeouts" }))),
+      h("div", { class: "card rv" }, h("h2", { text: "Delete messages" }), h("p", { class: "help", text: "Loads the 50 most recent messages in a channel. Messages older than 14 days are removed one at a time (up to 20)." }),
+        h("div", { class: "owner-bar" }, chan, user, sBtn("Load messages", "primary", function () {
+          if (!chan.value) { toast("Pick a channel first.", "bad"); return Promise.resolve(); }
+          var p = { guild_id: gid, channel_id: chan.value }; if (user.value.trim()) p.user_id = user.value.trim();
+          return api("mod_messages", p).then(drawMsgs).catch(sFail); })), msgBox, bar),
+      h("div", { class: "card rv" }, h("h2", { text: "Recent warnings" }), warnBox)]);
   }
 
   function addHealthBanner(gid, main) {
