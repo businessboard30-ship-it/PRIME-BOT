@@ -160,8 +160,9 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "162"
+SCHEMA_VERSION = "163"
 # "161" -> "162" reorders the giveaway-draft columns and 035_cat_wallet.sql so an empty database can be built. No new objects.
+# "162" -> "163" adds 105_owner_clone_jobs.sql (owner_clone_jobs: owner dashboard asks a clone to leave a server / report its permissions). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -5883,6 +5884,11 @@ class Database:
         premium_winback_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "104_premium_winback.sql"
         if premium_winback_migration.exists():
             await conn.execute(premium_winback_migration.read_text())
+
+        # Owner dashboard -> clone job queue (leave a server / report permissions with the clone's own token). See modules/owner_clone_jobs.py. Additive/idempotent.
+        owner_clone_jobs_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "105_owner_clone_jobs.sql"
+        if owner_clone_jobs_migration.exists():
+            await conn.execute(owner_clone_jobs_migration.read_text())
 
         # Top.gg vote XP boost — topgg_votes (global, one row per voter). See
         # api/topgg_webhook.py. Additive/idempotent like 001-025.

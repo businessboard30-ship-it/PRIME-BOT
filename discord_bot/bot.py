@@ -327,6 +327,7 @@ class AnimeBotDiscord(commands.Bot):
         if getattr(self, "_db_keepalive_task", None) is None:
             self._db_keepalive_task = asyncio.create_task(db_module.pool_keepalive())
         await self.load_extension("discord_bot.cogs.guild_activity")
+        await self.load_extension("discord_bot.cogs.owner_clone_jobs")
         await self.load_extension("discord_bot.cogs.catch")
         await self.load_extension("discord_bot.cogs.anime_feed")
         await self.load_extension("discord_bot.cogs.bot_builder_nudge")

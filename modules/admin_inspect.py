@@ -273,11 +273,18 @@ def compute_base_permissions(guild_id: int, owner_id: Optional[int], member_id: 
 
 async def bot_permissions(guild_id: int, clone_id: Optional[int], owner_id: Optional[int] = None) -> dict:
     """The main bot's server-level permissions in one server, read over Discord REST (works from the web
-    process). Clones are not covered: their tokens aren't available here. Never raises."""
+    process); a clone is asked through the owner_clone_jobs queue so its token never reaches the web process. Never raises."""
     import aiohttp
     from config import DISCORD_BOT_TOKEN
     if clone_id is not None:
-        return {"available": False, "reason": "Clone bots can't be checked from the dashboard."}
+        from modules import owner_clone_jobs as ocj
+        res = await ocj.ask(int(clone_id), "permissions", guild_id)
+        if res is None:
+            return {"available": False, "reason": "The clone didn't answer (it may be stopped)."}
+        if not res.get("ok"):
+            return {"available": False, "reason": res.get("message") or "Not available."}
+        return {"available": True, "administrator": bool(res.get("administrator")),
+                "permissions": res.get("permissions") or [], "missing": res.get("missing") or []}
     if not DISCORD_BOT_TOKEN:
         return {"available": False, "reason": "No bot token on the web process."}
     base = "https://discord.com/api/v10"
@@ -308,12 +315,22 @@ async def bot_permissions(guild_id: int, clone_id: Optional[int], owner_id: Opti
 
 
 async def leave_guild(guild_id: int, clone_id: Optional[int] = None) -> Tuple[bool, str]:
-    """Makes the MAIN bot leave one server over Discord REST. Returns (ok, message); never raises.
-    Clones are not covered (their tokens aren't on the web process). A bot that owns the server can't leave it."""
+    """Makes a bot leave one server (main bot over Discord REST, a clone through the owner_clone_jobs queue). Returns (ok, message); never raises.
+    A bot that owns the server can't leave it."""
     import aiohttp
     from config import DISCORD_BOT_TOKEN
     if clone_id is not None:
-        return False, "Clone bots can't be made to leave from the dashboard."
+        from modules import owner_clone_jobs as ocj
+        res = await ocj.ask(int(clone_id), "leave", guild_id)
+        if res is None:
+            return False, "The clone didn't answer (it may be stopped)."
+        if res.get("ok"):
+            try:
+                from database import db
+                await db.mark_discord_guild_left(guild_id, int(clone_id))
+            except Exception:
+                logger.exception("clone leave: marking the row left failed")
+        return bool(res.get("ok")), res.get("message") or ""
     if not DISCORD_BOT_TOKEN:
         return False, "No bot token on the web process."
     try:
