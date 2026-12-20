@@ -33,7 +33,11 @@ def test_member_owner_and_dev_routes_are_never_allowed_in_support_mode():
     allowed = ds.SUPPORT_GET | ds.SUPPORT_POST
     every = set(dash._member_routes()) | set(dash._member_writes()) | set(dash._owner_routes()) | set(dash._owner_writes())
     assert not (allowed & every), sorted(allowed & every)
-    assert not any(a.startswith(("owner_", "member_", "dev_", "friend_", "message_", "support_status", "support_request", "support_consent", "support_revoke")) for a in allowed)
+    from api import dash_guild_admin
+    # member_* names also exist in the guild-admin module (member_kick, member_ban...): those are server administration, allowed
+    # only through the explicit GUILD_ADMIN_* sets. Every OTHER member_* / owner_* / dev_* route stays forbidden.
+    assert not any(a.startswith(("owner_", "member_", "dev_", "friend_", "message_", "support_status", "support_request", "support_consent", "support_revoke"))
+                   for a in allowed - set(dash_guild_admin.HANDLERS))
 
 
 def test_allowlist_excludes_member_data_money_and_punishments():
@@ -45,7 +49,8 @@ def test_allowlist_excludes_member_data_money_and_punishments():
 
 
 def test_support_actions_all_exist_in_the_router():
-    lit = _literal_actions() | {"level_roles", "server_health", "level_role_add", "level_role_remove", "rr_panels", "rr_create", "rr_delete"}
+    from api import dash_guild_admin
+    lit = _literal_actions() | {"level_roles", "server_health", "level_role_add", "level_role_remove", "rr_panels", "rr_create", "rr_delete"} | set(dash_guild_admin.HANDLERS)
     assert (ds.SUPPORT_GET | ds.SUPPORT_POST) - {"support_exit"} <= lit
 
 
@@ -110,3 +115,61 @@ def test_settings_are_bounded():
 
 def test_owner_test_server_route_is_owner_only_and_stepup_protected():
     assert "owner_support_test_start" in ds.OWNER_POST
+
+
+def test_guild_admin_routes_are_allowed_in_support_mode_exactly_and_with_the_right_method():
+    from api import dash_guild_admin
+    got = {a for a, (m, _n, _f) in dash_guild_admin.HANDLERS.items() if m == "GET"}
+    post = {a for a, (m, _n, _f) in dash_guild_admin.HANDLERS.items() if m == "POST"}
+    assert got == set(ds.GUILD_ADMIN_GET) and post == set(ds.GUILD_ADMIN_POST)        # a new admin route must be decided here
+    assert ds.GUILD_ADMIN_GET <= ds.SUPPORT_GET and ds.GUILD_ADMIN_POST <= ds.SUPPORT_POST
+    assert not (ds.GUILD_ADMIN_GET & ds.SUPPORT_POST) and not (ds.GUILD_ADMIN_POST & ds.SUPPORT_GET)
+
+
+def test_support_actor_acts_with_the_bots_authority_and_cannot_touch_the_customer():
+    import asyncio
+    from api import dash_guild_admin as ga
+
+    class D:
+        class DiscordError(Exception):
+            pass
+        calls = []
+
+        @staticmethod
+        def _fail(status, msg, *a):
+            raise AssertionError((status, msg))
+
+        @staticmethod
+        def _cached(*a):
+            return None
+
+        @staticmethod
+        def _store(key, ttl, v):
+            return v
+
+        @staticmethod
+        async def _bot_get(path):
+            D.calls.append(path)
+            if path == "/users/@me":
+                return {"id": "900"}
+            if path.endswith("/members/900"):
+                return {"roles": ["20"]}
+            raise D.DiscordError("owner is not a member")          # any lookup of the owner would blow up
+
+        @staticmethod
+        async def _guild_info(gid):
+            return {"owner_id": "5", "roles": [{"id": str(gid), "permissions": "0", "position": 0},
+                                               {"id": "20", "permissions": str(ga.KICK_MEMBERS), "position": 10}]}
+
+        @staticmethod
+        async def _actor_perms(*a):
+            raise AssertionError("support mode must not look the owner up as a member")
+
+    sess = {"user": {"id": "77", "username": "boss (owner support)"}, "support": {"customer_id": "42", "guild_id": "1"}}
+    c = asyncio.run(ga._ctx(D, sess, 1))
+    assert c.can(ga.KICK_MEMBERS) and not c.can(ga.BAN_MEMBERS)                 # exactly the bot's permissions, nothing more
+    assert c.my_top == c.bot_top
+    assert ga._target_problem(c, 42, [], "act on")[0] == 403                  # the customer who asked for help is protected
+    assert ga._target_problem(c, 5, [], "act on")[0] == 403                   # so is the server owner
+    assert ga._target_problem(c, 1234, [], "act on") is None                  # an ordinary member is fine
+    assert ga._target_problem(c, 1234, [20], "act on")[0] in (403, 422)       # not someone ranked at or above the bot

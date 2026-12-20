@@ -34,6 +34,11 @@ async function run(name, sessionSup, localSid, handler, check) {
     ok(/Guild111 \(111\)/.test(t) && /Cloney \(clone #7\)/.test(t) && /alice \(6\)/.test(t), "banner shows server, bot/clone and customer identity");
     ok(/Exit Support Mode/.test(t) && /left/.test(t), "banner has Exit button and countdown");
     ok(w.document.body.classList.contains("in-support"), "body marked in-support");
+    await new Promise(r => setTimeout(r, 300));
+    const navHrefs = [...w.document.querySelectorAll(".nav a")].map(a => a.getAttribute("href") || "");
+    ok(["members", "bans", "timeouts", "roles", "channels", "cleanup"].every(m => navHrefs.some(h => h.endsWith("/" + m))), "support mode: server administration pages are in the nav");
+    ok(!navHrefs.some(h => /\/(billing|xp|warns|tickethistory|audit)$/.test(h)), "support mode: billing/xp/warns/tickets/audit stay hidden");
+    ok(/Server management/.test(w.document.body.textContent) && /Member manager/.test(w.document.body.textContent), "support mode: overview shows the Server management buttons");
     ok(calls.filter(c => c.action !== "schema").every(c => c.auth === "Bearer SUPSID"), "every API call used the support session, never the owner's");
     ok(!/Owner|My account|Developer/.test(w.document.getElementById("hdrRight").textContent.replace("Owner support mode", "")), "owner/account links hidden in support mode");
   });

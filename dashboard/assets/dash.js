@@ -146,7 +146,7 @@
   function exitSupport() {
     api("support_exit", {}, {}).catch(function () {}).then(function () { leaveSupport("Support mode ended."); });
   }
-  var SUPPORT_HIDDEN = /\/(moderation|members|bans|timeouts|roles|channels|cleanup|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
+  var SUPPORT_HIDDEN = /\/(moderation|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
 
   function signedOut(msg) {
     localStorage.removeItem(KEY); S.sid = S.user = S.servers = null; S.guild = null; S.unread = 0; S.msgUnread = 0; S.isOwner = false; S.ownerSections = []; S.inbox = null;
@@ -376,8 +376,8 @@
       h("div", { class: "stats" }, stat(g.members == null ? "–" : g.members.toLocaleString(), "Members"), stat(g.online == null ? "–" : g.online.toLocaleString(), "Online now"),
         stat(on + " / " + total, "Features on"), stat(g.premium ? "Active" : "Free", "Plan")),
       !g.premium ? h("div", { class: "notice rv" }, "Premium unlocks anti-raid filters, honeypot extras and more. ", h("a", { href: CFG.SITE_URL + "/pricing/", target: "_blank", rel: "noopener", text: "See plans" })) : null,
-      S.support ? null : h("h2", { text: "Server management" }),
-      S.support ? null : manage,
+      h("h2", { text: "Server management" }),
+      manage,
       h("h2", { text: "Quick controls" }), quick]);
   }
 
@@ -3001,8 +3001,8 @@
           var btn = act("Allow access", "", function () { return api("support_consent", {}, { guild_id: gid, request_id: q.id, hours: Number(hrs.value), confirm: ok.checked }).then(function () { toast("Access allowed.", "ok"); }); });
           body.appendChild(h("div", { class: "card rv" }, h("h3", { text: "Allow the owner to help?" }),
             state === "revoked" || state === "expired" ? h("p", { class: "muted", text: "Your earlier permission " + (state === "revoked" ? "was revoked." : "ran out.") }) : null,
-            h("p", { class: "muted", text: "The owner can change this server's bot settings (welcome, roles, verification, anti-raid, logging, leveling and more). They cannot see your password, payment details or Discord login, cannot read members' private data, and cannot do anything in your other servers." }),
-            h("label", { class: "check" }, ok, " I allow the bot owner to change this server's bot settings while support access is on."),
+            h("p", { class: "muted", text: "The owner can change this server's bot settings (welcome, roles, verification, anti-raid, logging, leveling and more) AND manage the server through the dashboard: view the member list and member profiles, change nicknames and roles, warn, time out, kick or ban members (except you), manage bans, create, edit and delete roles and channels, and delete messages. They act with the bot's permissions only, every action is recorded in your audit log, and you can revoke access at any time. They cannot see your password, payment details or Discord login, cannot read tickets, applications or private messages, and cannot do anything in your other servers." }),
+            h("label", { class: "check" }, ok, " I allow the bot owner to change this server's bot settings and manage its members, roles and channels (including kick, ban and delete actions) while support access is on."),
             h("label", null, "Allow for ", hrs), h("div", { class: "row-actions" }, btn)));
         }
         body.appendChild(h("div", { class: "row-actions rv" }, act("Withdraw request", "ghost", function () { return api("support_revoke", {}, { guild_id: gid, request_id: q.id, close: true }).then(function () { toast("Request withdrawn."); }); })));
