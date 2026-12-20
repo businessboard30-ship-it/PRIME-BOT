@@ -151,6 +151,12 @@ def make(monkeypatch, rows, channel=None, create_ok=True):
     bot = SimpleNamespace(guilds=[SimpleNamespace(member_count=50)], user=SimpleNamespace(id=1), clone_id=None,
                           get_guild=lambda gid: guild if gid == 42 else None)
     cog = cog_mod.CloneHealthCog(bot)
+
+    async def no_clone_join_setup():
+        return None
+    # Join-feed channel provisioning is a separate integration concern; keep
+    # these board/transition tests independent of the live clone registry.
+    monkeypatch.setattr(cog, "_ensure_clone_join_alert_channels", no_clone_join_setup)
     clock = {"t": NOW}
     monkeypatch.setattr(cog_mod.time, "time", lambda: clock["t"])
     return cog, state, guild, created, clock
