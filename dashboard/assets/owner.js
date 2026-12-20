@@ -1860,8 +1860,8 @@
     var testStart = h("button", { class: "btn sm", type: "button", text: "Start 30-minute test session" });
     testStart.addEventListener("click", function () {
       var gid = testGuild.value.trim(), cid = testClone.value.trim();
-      if (!/^\\d{17,20}$/.test(gid)) { toast("Enter a valid Discord server ID.", "bad"); return; }
-      if (cid && !/^\\d{1,10}$/.test(cid)) { toast("Clone ID must be numeric, or leave it blank for the main bot.", "bad"); return; }
+      if (!/^\d{17,20}$/.test(gid)) { toast("Enter a valid Discord server ID.", "bad"); return; }
+      if (cid && !/^\d{1,10}$/.test(cid)) { toast("Clone ID must be numeric, or leave it blank for the main bot.", "bad"); return; }
       testStart.disabled = true;
       api("owner_support_test_start", {}, { guild_id: gid, clone_id: cid }).then(function (j) {
         toast("Test support session started. It expires in 30 minutes.", "ok");
