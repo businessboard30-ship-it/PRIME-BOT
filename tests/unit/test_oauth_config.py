@@ -85,8 +85,11 @@ def test_the_dashboard_sends_discord_exactly_the_configured_values():
     assert q["response_type"] == ["code"] and q["scope"] == ["identify guilds"]
 
 
-def test_the_dashboard_page_talks_to_the_same_backend_as_config():
+def test_the_dashboard_page_talks_to_the_canonical_backend():
     js = (ROOT / "dashboard" / "assets" / "config.js").read_text(encoding="utf-8")
     api_base = re.search(r'API_BASE:\s*"([^"]+)"', js).group(1)
-    assert api_base == config.PUBLIC_BASE_URL
+    # config.js is a static Cloudflare Pages asset; it must use the production
+    # backend default, not a per-run PUBLIC_BASE_URL injected by CI or a preview.
+    default_base = re.search(r'PUBLIC_BASE_URL\s*=\s*os\.getenv\("PUBLIC_BASE_URL",\s*"([^"]+)"\)', (ROOT / "config.py").read_text(encoding="utf-8")).group(1)
+    assert api_base == default_base
     assert f"client_id={config.DISCORD_OAUTH_CLIENT_ID}" in js
