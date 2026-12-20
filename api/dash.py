@@ -105,6 +105,11 @@ Routes (all on /api/dash):
   POST {action: owner_helper_set|owner_helper_remove|owner_clone_register|owner_clone_relink|owner_clone_stop|owner_db_cleanup_stale, ...} -> OWNER (Phase 5): step-up + typed confirm on all but helper_set
   POST {action: owner_switch|owner_blacklist_add|owner_blacklist_remove|owner_premium_revoke|owner_premium_grant|owner_xp_set|owner_payment_reverse|owner_coupon_create|owner_coupon_toggle|owner_failure_dismiss|owner_pending_clear|owner_announce|owner_announce_delete, ...}
                                         -> OWNER writes (api/dash_owner.WRITES): section + rate limit, step-up and typed confirm where destructive, fail-closed audit
+Owner Support Access (api/dash_support.py; one system for the main bot and every clone):
+  GET  ?action=support_status&guild_id / POST {action: support_request|support_consent|support_revoke, guild_id, ...} -> the server admin asks for help, EXPLICITLY consents for a limited time, and can revoke at any time (Manage Server, normal session only)
+  GET  ?action=owner_support_requests|owner_support_request|owner_support_audit -> OWNER (DISCORD_CLONE_ADMIN_IDS only, section "access")
+  POST {action: owner_support_start, request_id} -> OWNER + step-up: a support session for ONE server on ONE bot ({support_sid, support, path}); owner_support_end|owner_support_status end it / close the request
+  POST {action: support_exit|logout} (with the support session) -> ends it. While a support session is the bearer: deny-by-default (api/dash_support.SUPPORT_GET/POST), clone_id and guild come from the database row, every request re-checks consent + expiry, every action is audited (support_audit).
 Clone bots: every guild route also accepts `clone_id` (query or JSON body). The dashboard then
 acts as that clone: its own bot token for every Discord call, its own settings rows (clone_id),
 its own Premium state. Authorisation is unchanged and still checked against Discord with the
@@ -117,6 +122,7 @@ import contextvars
 import json
 import logging
 import secrets as _secrets
+import sys
 import time
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, urlencode, quote
@@ -124,6 +130,7 @@ from urllib.parse import urlparse, parse_qs, urlencode, quote
 import aiohttp
 
 import config
+from api import dash_support
 from database import db
 from utils import dash_schema as S
 
@@ -134,6 +141,7 @@ AUTHORIZE_URL = "https://discord.com/api/oauth2/authorize"
 TOKEN_URL = "https://discord.com/api/oauth2/token"
 MAX_BODY = 64 * 1024
 MAX_UPLOAD_BODY = 3 * 1024 * 1024      # only member_card_asset, and only with an Authorization header
+_SUPCTX = contextvars.ContextVar("dash_support_ctx", default=None)   # per-request support-mode audit state (api/dash_support.py)
 CLONE_ID = None            # main bot. Per-request clone context lives in _BOT below.
 MAX_CLONE_SCAN = 200       # clones scanned for OTHER people; the signed-in user's own clones are always scanned first and never capped
 
@@ -322,6 +330,9 @@ async def _write_values(sess: dict, gid: int, module: dict, clean: dict, before_
     after = S.export_values(module, await _get_cfg(module, gid))
     try:
         changes = S.diff_values(module, S.export_values(module, before_cfg), after)
+        _sctx = _SUPCTX.get()
+        if _sctx is not None and _sctx.get("active"):
+            _sctx["changes"], _sctx["module"] = changes, module["id"]       # previous/new values go on the support audit row
         if changes:
             await db.dash_audit_add(gid, str(sess["user"]["id"]), sess["user"].get("username") or "Unknown",
                                     module["id"], changes, S.AUDIT_RETENTION_DAYS)
@@ -388,6 +399,8 @@ async def _session(headers) -> dict:
 
 
 def _is_owner(sess: dict) -> bool:
+    if sess.get("support"):                 # a support session carries the owner's id only for attribution; it grants no owner powers
+        return False
     try:
         return int(sess["user"]["id"]) in set(config.DISCORD_OWNER_BROADCAST_IDS)
     except (KeyError, TypeError, ValueError):
@@ -400,6 +413,8 @@ def _is_owner(sess: dict) -> bool:
 # web yet), so the helper map is empty here.
 
 def _owner_sections(sess: dict) -> set:
+    if sess.get("support"):
+        return set()
     from modules.admin_access import compute_sections
     try:
         uid = int(sess["user"]["id"])
@@ -1053,6 +1068,19 @@ async def _authorised_guild(sess: dict, raw_gid) -> int:
     except (TypeError, ValueError):
         _fail(400, "Pick a server first.")
     uid = int(sess["user"]["id"])
+    sup = sess.get("support")
+    if sup:
+        # Owner support: exactly the server and bot this session was issued for (read from the database by dash_support.guard),
+        # nothing else. The administrator's consent replaces the Manage Server check, and only for this session.
+        if gid != int(sup["guild_id"]) or int(_cid() or 0) != int(sup["clone_id"] or 0):
+            _fail(403, "This support session is for a different server.")
+        try:
+            present = str(gid) in await _bot_guild_ids()
+        except DiscordError:
+            _fail(502, "Couldn't reach Discord. Try again in a moment.")
+        if not present:
+            _fail(404, "The bot isn't in that server yet.")
+        return gid
     if str(gid) not in {g["id"] for g in sess.get("guilds", [])}:
         _fail(403, "You can't manage that server.")
     try:
@@ -1296,7 +1324,7 @@ def _icon(g):
     return f"https://cdn.discordapp.com/icons/{g['id']}/{g['icon']}.png?size=128" if g.get("icon") else None
 
 
-async def _route(method: str, query: dict, headers, body: dict):
+async def _route_core(method: str, query: dict, headers, body: dict):
     global _initialized
     if not _initialized:
         from init_system import initialize_system
@@ -1315,11 +1343,29 @@ async def _route(method: str, query: dict, headers, body: dict):
 
     sess = await _session(headers)
 
+    if sess.get("support"):
+        # Owner support session: validate it against the database, refuse anything off the allowlist, audit, then pin the bot.
+        _sctx = _SUPCTX.get()
+        sess = await dash_support.enter(sys.modules[__name__], sess, method, action, query, body, {} if _sctx is None else _sctx)
+        if action in ("logout", "support_exit") and method == "POST":
+            await dash_support.exit_session(sys.modules[__name__], sess)
+            raise _Reply(200, {"ok": True})
+        await _enter_clone(sess["support"]["clone_id"])         # from the database row, never from the browser
+        if method == "GET" and action == "me":
+            sup = sess["support"]
+            try:
+                info = await _guild_info(int(sup["guild_id"]))
+            except DiscordError:
+                _fail(502, "Couldn't reach Discord. Try again in a moment.")
+            server = {"id": sup["guild_id"], "name": info.get("name") or sup["guild_name"], "icon": info.get("icon"), "owner": False}
+            raise _Reply(200, {"ok": True, "user": sess["user"], "servers": [{**server, "icon_url": _icon(server), "bot_present": True, "clones": []}],
+                               "is_owner": False, "unread": 0, "member": True, "msg_unread": 0, "owner_sections": [], "support": sup})
+
     if method == "POST" and action == "logout":
         await db.delete_login_session(_bearer(headers))
         raise _Reply(200, {"ok": True})
 
-    if action != "me":
+    if action != "me" and not sess.get("support"):
         await _enter_clone(body.get("clone_id") if method == "POST" else q("clone_id"))
 
     if method == "GET" and action == "me":
@@ -1443,6 +1489,37 @@ async def _route(method: str, query: dict, headers, body: dict):
             _fail(422, "Bad cursor.")
         rows = await db.owner_audit_list(int(before) if before else None, section if section else None, 50)
         raise _Reply(200, {"ok": True, "entries": rows})
+
+    if method == "GET" and action in dash_support.OWNER_GET:
+        dash_support.require_owner(sys.modules[__name__], sess)
+        _owner_rate(sess, "read:" + action, 60, 60)
+        D_ = sys.modules[__name__]
+        fn_ = {"owner_support_requests": dash_support.owner_requests, "owner_support_request": dash_support.owner_request,
+               "owner_support_audit": dash_support.owner_audit}[action]
+        raise _Reply(200, await fn_(D_, q))
+
+    if method == "POST" and action in dash_support.OWNER_POST:
+        D_ = sys.modules[__name__]
+        dash_support.require_owner(D_, sess)
+        _owner_rate(sess, "write:" + action, 10, 60)
+        plan = await {"owner_support_start": dash_support.prep_start, "owner_support_end": dash_support.prep_end,
+                      "owner_support_status": dash_support.prep_status}[action](D_, sess, body)
+        if "_error" in plan:
+            _fail(*plan["_error"])
+        if plan.get("fresh"):
+            _require_fresh(sess)                                # starting a session needs a recent Discord re-sign-in
+        result = await _owner_write(sess, "support", action, plan["target"], plan["fn"], detail=plan.get("detail"))
+        raise _Reply(200, {"ok": True, **(result or {})})
+
+    if action in dash_support.CUSTOMER_ACTIONS and method == ("GET" if action == "support_status" else "POST"):
+        D_ = sys.modules[__name__]
+        gid = await _authorised_guild(sess, q("guild_id") if method == "GET" else body.get("guild_id"))
+        if method == "GET":
+            _owner_rate(sess, action, 30, 60)
+            raise _Reply(200, await dash_support.customer_status(D_, sess, gid, q))
+        fn_ = {"support_request": dash_support.customer_request, "support_consent": dash_support.customer_consent,
+               "support_revoke": dash_support.customer_revoke}[action]
+        raise _Reply(200, await fn_(D_, sess, gid, body))
 
     if method == "GET" and action in _owner_routes():
         section, handler = _owner_routes()[action]
@@ -1939,6 +2016,22 @@ async def _route(method: str, query: dict, headers, body: dict):
         raise _Reply(200, {"ok": True, "id": str(mid), "recipients": queued})
 
     _fail(404, "Unknown action.")
+
+
+async def _route(method: str, query: dict, headers, body: dict):
+    """Every request goes through here so a support-mode request always gets its audit row finished, whatever way it ends."""
+    ctx: dict = {}
+    token = _SUPCTX.set(ctx)
+    try:
+        await _route_core(method, query, headers, body)
+    except _Reply as r:
+        await dash_support.finish(ctx, r.status)
+        raise
+    except Exception:
+        await dash_support.finish(ctx, 500)
+        raise
+    finally:
+        _SUPCTX.reset(token)
 
 
 class handler(BaseHTTPRequestHandler):

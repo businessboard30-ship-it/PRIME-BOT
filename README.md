@@ -67,6 +67,7 @@ Set these in Railway (or your host)'s environment settings — there's no
 - `TOPGG_TOKEN` — Top.gg *project token* (Dashboard → API); makes the main bot post server/shard count every `TOPGG_POST_INTERVAL_MINUTES` (default 30) and push its slash-command list once per start, minus `TOPGG_HIDE_COMMANDS` (default `admin`). Optional: if it isn't set, the *listed* bot (the process whose application id equals `TOPGG_BOT_ID`, main bot or clone) DMs its owner a button + modal to paste the token once; it's then stored encrypted in the database. `DTHINGS_API_KEY` works the same way for DiscordThings
 
 **Optional:**
+- `SUPPORT_SESSION_MINUTES` / `SUPPORT_CONSENT_DEFAULT_HOURS` / `SUPPORT_CONSENT_MAX_HOURS` / `SUPPORT_REQUEST_COOLDOWN_MINUTES` — Owner Support Access limits (defaults 60 / 24 / 72 / 10); see [docs/OWNER_SUPPORT_ACCESS.md](docs/OWNER_SUPPORT_ACCESS.md)
 - `DISCORD_DEV_GUILD_ID` — set during development for near-instant slash-command sync to one guild; leave unset for global sync (~1hr propagation)
 - `DISCORD_OAUTH_CLIENT_ID` / `DISCORD_OAUTH_CLIENT_SECRET` — only needed for the Discord-login/dashboard OAuth flow (`api/discord_login_oauth.py`), separate from bot-invite OAuth
 - `OWNER_GUILD_ID` / `OWNER_BROADCAST_CHANNEL_ID` — main bot's own support server broadcast target

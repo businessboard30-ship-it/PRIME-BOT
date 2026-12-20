@@ -955,6 +955,17 @@ def _id_set_from_env(name: str) -> set:
 # value cannot lock the real owner out). Applies to the web owner area.
 DASH_OWNER_IDS = set(DISCORD_CLONE_ADMIN_IDS) | _id_set_from_env("DASH_OWNER_IDS")
 
+# Owner Support Access (api/dash_support.py): a server admin asks for setup help, consents for a limited time, and the
+# owner configures that one server from the owner dashboard. Only DISCORD_CLONE_ADMIN_IDS (the real owner) may enter a
+# server, NOT the extra DASH_OWNER_IDS above: entering someone's server is more powerful than reading the owner area.
+# SUPPORT_SESSION_MINUTES: how long one support session lasts (a hard cap; it never extends, the owner starts a new one).
+# SUPPORT_CONSENT_DEFAULT_HOURS / SUPPORT_CONSENT_MAX_HOURS: what the admin is offered and the most they can grant.
+# SUPPORT_REQUEST_COOLDOWN_MINUTES: how soon the same person may open another request after one ends.
+SUPPORT_SESSION_MINUTES = max(5, min(int(os.getenv("SUPPORT_SESSION_MINUTES", "60")), 240))
+SUPPORT_CONSENT_DEFAULT_HOURS = max(1, min(int(os.getenv("SUPPORT_CONSENT_DEFAULT_HOURS", "24")), 72))
+SUPPORT_CONSENT_MAX_HOURS = max(1, min(int(os.getenv("SUPPORT_CONSENT_MAX_HOURS", "72")), 168))
+SUPPORT_REQUEST_COOLDOWN_MINUTES = max(0, int(os.getenv("SUPPORT_REQUEST_COOLDOWN_MINUTES", "10")))
+
 
 # Keys the owner can change from /admin envsetup without a restart (modules/owner_env.py LIVE). They are not module
 # constants: every `config.NAME` read goes through here, so it sees the newest value. Use `config.NAME`, never

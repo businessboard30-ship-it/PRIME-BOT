@@ -26,6 +26,7 @@
     { id: "status", label: "Bot status", icon: "wave", group: "Safety", need: "status", desc: "What the bot shows as its status." },
     { id: "ads", label: "Ads & Marketplace", icon: "trophy", group: "Growth", need: "ads", desc: "Approve ads and manage marketplace listings." },
     { id: "bump", label: "Bump network", icon: "link", group: "Growth", need: "bump", desc: "The bump network and its cooldown." },
+    { id: "support", label: "Customer Support", icon: "users", group: "Owner only", need: "access", desc: "Setup help requests: open a customer's dashboard with their consent and configure their bot." },
     { id: "visitors", label: "Visitors", icon: "users", group: "Owner only", need: "access", desc: "Who opened the dashboard today, and how traffic is trending." },
     { id: "helpers", label: "Helpers", icon: "users", group: "Owner only", need: "access", desc: "Who can use parts of the panel in Discord." },
     { id: "builds", label: "Built bots", icon: "server", group: "Owner only", need: "servers", desc: "Build-your-own-bot orders: status, retry, database switch." },
@@ -1844,6 +1845,68 @@
     draw();
   }
 
+  /* ---------- Customer Support: requests, consent, enter a customer's dashboard ---------- */
+  var SUP_STATUS = { open: "Waiting", in_progress: "In progress", resolved: "Resolved", closed: "Closed" };
+  var SUP_CONSENT = { none: "Not authorised", active: "Authorised", expired: "Expired", revoked: "Revoked", closed: "Closed" };
+  var SUP_END = { exit: "left", expired: "expired", consent_ended: "consent ended", revoked_by_customer: "revoked by customer", revoked_by_owner: "ended by you", superseded: "replaced by a newer session", owner_lost_access: "owner access lost" };
+
+  function supportPage() {
+    var box = h("div", null), detail = h("div", null);
+    var status = h("select", { "aria-label": "Filter by status" }, [["live", "Open requests"], ["all", "Everything"], ["open", "Waiting"], ["in_progress", "In progress"], ["resolved", "Resolved"], ["closed", "Closed"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+    var search = h("input", { type: "text", class: "search", placeholder: "Search customer, server, bot or text", "aria-label": "Search support requests", autocomplete: "off" });
+    var timer = null;
+    shell("support", h("div", null, h("div", { class: "owner-bar" }, status, search, rowBtn("Refresh", function () { load(); })), box, detail));
+
+    function pill(text, cls) { return h("span", { class: "pill " + (cls || ""), text: text }); }
+    function access(r) {
+      var ok = r.consent === "active";
+      var b = h("button", { class: "btn sm", type: "button", text: "Access Dashboard", disabled: !ok, title: ok ? "Open this customer's dashboard in support mode" : "The administrator has not authorised access (or it ended)." });
+      b.addEventListener("click", function () {
+        b.disabled = true;
+        api("owner_support_start", {}, { request_id: r.id }).then(function (j) { return window.DashOwnerHost.enterSupport(j); })
+          .catch(function (e) { b.disabled = !ok; if (e.payload && e.payload.code === "stepup_required") toast("Confirm it's you first: Security page, then try again.", "bad"); else fail(e); });
+      });
+      return b;
+    }
+    function load() {
+      loadInto(box, "owner_support_requests", { status: status.value, q: search.value.trim() }, function (j) {
+        if (!j.requests.length) { box.appendChild(h("div", { class: "card empty" }, h("h3", { text: "No requests" }), h("p", { class: "muted", text: "When a server administrator asks for setup help it appears here." }))); return; }
+        box.appendChild(table(["Customer", "Server", "Bot", "Requested", "Request", "Status", "Consent", "Last activity", ""], j.requests.map(function (r) {
+          return [r.customer_name + " (" + r.customer_id + ")", r.guild_name + " (" + r.guild_id + ")", r.bot_name + (r.clone_id ? " (clone #" + r.clone_id + ")" : ""), fmt(r.created_at),
+            r.description.length > 90 ? r.description.slice(0, 90) + "\u2026" : r.description,
+            pill(SUP_STATUS[r.status] || r.status, r.status === "in_progress" ? "ok" : r.status === "open" ? "warn" : ""),
+            pill(SUP_CONSENT[r.consent] || r.consent, r.consent === "active" ? "ok" : r.consent === "none" ? "warn" : "bad"), fmt(r.last_activity_at),
+            h("div", { class: "owner-bar" }, access(r), rowBtn("Details", function () { show(r.id); }))];
+        })));
+        if (j.next) box.appendChild(h("p", { class: "muted", text: "Showing the newest 50. Narrow the search to see older ones." }));
+      });
+    }
+    function show(id) {
+      loadInto(detail, "owner_support_request", { id: id }, function (j) {
+        var r = j.request;
+        detail.appendChild(h("div", { class: "card" }, h("h3", { text: "Request #" + r.id }),
+          kv([["Customer", r.customer_name + " (" + r.customer_id + ")"], ["Server", r.guild_name + " (" + r.guild_id + ")"], ["Bot", r.bot_name + (r.clone_id ? " (clone #" + r.clone_id + ")" : "")],
+            ["Status", SUP_STATUS[r.status] || r.status], ["Consent", SUP_CONSENT[r.consent] + (r.consent_expires_at ? " until " + fmt(r.consent_expires_at) : "")], ["Requested", fmt(r.created_at)]]),
+          h("p", { text: r.description }),
+          h("div", { class: "owner-bar" },
+            rowBtn("End live sessions", function () { api("owner_support_end", {}, { request_id: r.id }).then(function (x) { toast("Ended " + x.ended + " session(s)."); show(id); load(); }).catch(fail); }),
+            rowBtn("Mark resolved", function () { api("owner_support_status", {}, { request_id: r.id, status: "resolved" }).then(function () { toast("Marked resolved."); show(id); load(); }).catch(fail); }),
+            rowBtn("Close", function () { api("owner_support_status", {}, { request_id: r.id, status: "closed" }).then(function () { toast("Closed."); show(id); load(); }).catch(fail); }))));
+        if (j.sessions.length) detail.appendChild(h("div", { class: "card" }, h("h3", { text: "Sessions" }), table(["Started", "Expires", "Ended", "Why"], j.sessions.map(function (x) {
+          return [fmt(x.started_at), fmt(x.expires_at), x.ended_at ? fmt(x.ended_at) : "still active", x.end_reason ? (SUP_END[x.end_reason] || x.end_reason) : ""];
+        }))));
+        detail.appendChild(h("div", { class: "card" }, h("h3", { text: "Audit trail" }), j.audit.length ? table(["When", "Event", "What", "Result", "Changes (before \u2192 after)"], j.audit.map(function (a) {
+          var ch = Object.keys(a.changes || {}).map(function (k) { return k + ": " + JSON.stringify(a.changes[k].from) + " \u2192 " + JSON.stringify(a.changes[k].to); }).join("; ");
+          return [fmt(a.created_at), a.event.replace(/_/g, " "), (a.action || (a.detail && a.detail.reason) || "") + (a.module ? " (" + a.module + ")" : ""), a.result, ch];
+        })) : h("p", { class: "muted", text: "Nothing recorded yet." })));
+        detail.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+    }
+    status.addEventListener("change", load);
+    search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(load, 300); });
+    load();
+  }
+
   window.DashOwner = {
     render: function (sub) {
       var page = PAGES.filter(function (p) { return p.id === (sub || "") && allowed(p); })[0];
@@ -1851,7 +1914,7 @@
       ({ "": overview, health: health, servers: servers, users: users, payments: payments, audit: audit, security: security,
         controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config, env: envPage,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
-        helpers: helpersPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();
+        helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();
     }
   };
 })();

@@ -6,7 +6,8 @@
   var KEY = "primebot.dash.session";
   var NS = "http://www.w3.org/2000/svg";
   var app = document.getElementById("app"), hdrRight = document.getElementById("hdrRight"), menuBtn = document.getElementById("menuBtn");
-  var S = { clone: null, sid: null, user: null, servers: null, schema: null, guild: null, meta: null, orig: {}, draft: {}, mod: null, premium: false, errors: {}, unread: 0, isOwner: false, inbox: null };
+  var KEY_SUP = "primebot.dash.support";   // sessionStorage (this tab only): the support session id; the owner's own session stays in localStorage untouched
+  var S = { support: null, clone: null, sid: null, user: null, servers: null, schema: null, guild: null, meta: null, orig: {}, draft: {}, mod: null, premium: false, errors: {}, unread: 0, isOwner: false, inbox: null };
 
   /* ---------- tiny DOM helpers ---------- */
   function h(tag, attrs) {
@@ -84,17 +85,69 @@
     var url = API + "?action=" + encodeURIComponent(action), k;
     for (k in (params || {})) url += "&" + k + "=" + encodeURIComponent(params[k]);
     if (S.clone && action !== "me") url += "&clone_id=" + encodeURIComponent(S.clone);
-    var opts = { headers: {}, cache: "no-store" };
+    var opts = { headers: {}, cache: "no-store" }, sidUsed = S.sid;
     if (S.sid) opts.headers.Authorization = "Bearer " + S.sid;
     if (body) { opts.method = "POST"; opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(Object.assign({ action: action }, S.clone && action !== "me" ? { clone_id: S.clone } : {}, body)); }
     return fetch(url, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401 && sidUsed !== S.sid) throw new Error("401");      // a late answer for a session we already left (e.g. support mode just ended): never sign the owner out for it
+        if (r.status === 401 && S.support) { leaveSupport(j.message || "Support mode ended."); throw new Error("401"); }
         if (r.status === 401) { signedOut("Your session expired. Sign in again."); throw new Error("401"); }
         if (!r.ok || j.ok === false) { var e = new Error(j.message || "Something went wrong."); e.status = r.status; e.payload = j; throw e; }
         return j;
       });
     }, function () { throw new Error("Can't reach the server. Check your connection."); });
   }
+  /* ---------- owner support mode ---------- */
+  var supTimer = null;
+  function supportHome() { return "#/" + (S.support && S.support.clone_id ? "c/" + S.support.clone_id + "/" : "") + "g/" + (S.support ? S.support.guild_id : ""); }
+  function renderSupportBanner() {
+    var old = document.getElementById("support-banner");
+    if (old) old.remove();
+    clearInterval(supTimer);
+    document.body.classList.toggle("in-support", !!(S.support && S.support.id));
+    if (!S.support || !S.support.id) return;
+    var t0 = Date.now(), total = (S.support.seconds_left || 0) * 1000, left = h("b", { class: "sb-left" });
+    function tick() {
+      var ms = Math.max(0, total - (Date.now() - t0)), m = Math.floor(ms / 60000), s2 = Math.floor(ms / 1000) % 60;
+      left.textContent = m + ":" + (s2 < 10 ? "0" : "") + s2 + " left";
+      if (ms <= 0) { clearInterval(supTimer); api("me").catch(function () {}); }     // the server decides; this just makes it notice at once
+    }
+    var exit = h("button", { class: "btn sm sb-exit", type: "button", text: "Exit Support Mode" });
+    exit.addEventListener("click", function () { exit.disabled = true; exitSupport(); });
+    var bar = h("div", { id: "support-banner", class: "support-banner", role: "status" },
+      h("strong", { class: "sb-title", text: "OWNER SUPPORT MODE ACTIVE" }),
+      h("span", { class: "sb-item", text: "Server: " + S.support.guild_name + " (" + S.support.guild_id + ")" }),
+      h("span", { class: "sb-item", text: "Bot: " + S.support.bot_name + (S.support.clone_id ? " (clone #" + S.support.clone_id + ")" : "") }),
+      h("span", { class: "sb-item", text: "Customer: " + (S.support.customer_name || "unknown") + " (" + S.support.customer_id + ")" }),
+      left, exit);
+    document.body.insertBefore(bar, document.body.firstChild);
+    function size() { document.documentElement.style.setProperty("--sbh", bar.offsetHeight + "px"); }
+    size(); window.addEventListener("resize", size);
+    tick(); supTimer = setInterval(tick, 1000);
+  }
+  function loadMe(me) { S.user = me.user; S.servers = me.servers; S.unread = me.unread || 0; S.msgUnread = me.msg_unread || 0; S.isOwner = !!me.is_owner; S.ownerSections = me.owner_sections || []; }
+  function enterSupport(r) {            // called by the owner page with the owner_support_start reply
+    sessionStorage.setItem(KEY_SUP, r.support_sid);
+    S.sid = r.support_sid; S.support = r.support; S.guild = null; S.meta = null; S.clone = null;
+    return api("me").then(function (me) {
+      loadMe(me); S.support = me.support; renderSupportBanner(); renderHeader();
+      if (location.hash === r.path) route(); else location.hash = r.path;
+    });
+  }
+  function leaveSupport(msg) {          // back to the owner's OWN session (still in localStorage), or to sign-in if it is gone
+    if (!S.support) return;
+    sessionStorage.removeItem(KEY_SUP); S.support = null; S.guild = null; S.meta = null; S.clone = null;
+    S.sid = localStorage.getItem(KEY); renderSupportBanner();
+    if (msg) toast(msg);
+    if (!S.sid) { renderHeader(); return renderLogin(); }
+    api("me").then(function (me) { loadMe(me); renderHeader(); if (location.hash === "#/owner/support") route(); else location.hash = "#/owner/support"; }).catch(function () {});
+  }
+  function exitSupport() {
+    api("support_exit", {}, {}).catch(function () {}).then(function () { leaveSupport("Support mode ended."); });
+  }
+  var SUPPORT_HIDDEN = /\/(moderation|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
+
   function signedOut(msg) {
     localStorage.removeItem(KEY); S.sid = S.user = S.servers = null; S.guild = null; S.unread = 0; S.msgUnread = 0; S.isOwner = false; S.ownerSections = []; S.inbox = null;
     renderHeader(); renderLogin(msg);
@@ -106,6 +159,7 @@
     var inGuild = /^#\/g\//.test(location.hash);
     menuBtn.hidden = !(S.user && (inGuild || /^#\/(owner|me|dev|bots)/.test(location.hash)));
     if (!S.user) return;
+    if (S.support) { hdrRight.appendChild(h("span", { class: "muted", text: "Owner support mode" })); return; }
     if (S.ownerSections && S.ownerSections.length) hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/owner", text: "Owner" }));
     hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/me", text: "My account" }));
     hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/dev", text: "Developer" }));
@@ -217,14 +271,16 @@
     app.textContent = ""; renderHeader();
     var nav = h("nav", { class: "nav", "aria-label": "Settings" });
     var search = h("input", { type: "text", class: "search", placeholder: "Search settings", "aria-label": "Search settings", autocomplete: "off" });
-    var signOut = h("button", { class: "btn sm ghost side-signout", text: "Sign out", onclick: function () {
+    var signOut = h("button", { class: "btn sm ghost side-signout", text: S.support ? "Exit support mode" : "Sign out", onclick: function () {
       signOut.disabled = true;
+      if (S.support) return exitSupport();
       api("logout", {}, {}).catch(function () {}).then(function () { signedOut(); });
     } });
     var side = h("aside", { class: "side", id: "side" },
-      h("div", { class: "srvhead" }, avatar(S.guild.icon_url, S.guild.name), h("div", null, h("b", { text: S.guild.name }), S.clone && S.guild.bot_name ? h("small", { class: "muted", text: "via " + S.guild.bot_name }) : null, h("a", { href: "#/", text: "Switch server" }))),
+      h("div", { class: "srvhead" }, avatar(S.guild.icon_url, S.guild.name), h("div", null, h("b", { text: S.guild.name }), S.clone && S.guild.bot_name ? h("small", { class: "muted", text: "via " + S.guild.bot_name }) : null, S.support ? null : h("a", { href: "#/", text: "Switch server" }))),
       search, nav, h("div", { class: "side-footer" }, h("div", { class: "side-account" }, avatar(S.user.avatar_url, S.user.username), h("span", { text: S.user.username })), signOut));
     function link(href, name, label, current, mod) {
+      if (S.support && SUPPORT_HIDDEN.test(href)) return document.createDocumentFragment();
       return h("a", { href: href, "aria-current": current ? "page" : null, "data-q": (label + " " + ((mod && mod.desc) || "")).toLowerCase() },
         icon(name), h("span", { text: label }), mod && statusOf(mod.id) ? h("i", { class: "dot " + statusOf(mod.id), title: statusOf(mod.id) === "on" ? "Enabled" : "Disabled" }) : null);
     }
@@ -244,6 +300,7 @@
     nav.appendChild(link(gpath(gid, "quarantine"), "shield-check", "Quarantine role", modId === "quarantine"));
     nav.appendChild(link(gpath(gid, "applications"), "scroll", "Applications", modId === "applications"));
     nav.appendChild(link(gpath(gid, "tickethistory"), "ticket", "Ticket history", modId === "tickethistory"));
+    nav.appendChild(link(gpath(gid, "support"), "bulb", "Setup help", modId === "support"));
     nav.appendChild(h("div", { class: "grp", text: "Music" }));
     nav.appendChild(link(gpath(gid, "music"), "star", "Music library", modId === "music"));
     S.schema.categories.forEach(function (cat) {
@@ -1162,9 +1219,9 @@
   function loadOwner() {
     if (window.DashOwner) return Promise.resolve();
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
-      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon };
+      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon, enterSupport: enterSupport };
       var el = document.createElement("script");
-      el.src = "assets/owner.js?v=20261219c"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
+      el.src = "assets/owner.js?v=20261220a"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
     });
     return ownerLoading;
@@ -2333,6 +2390,10 @@
     document.body.classList.remove("menu"); S.mod = null;
     var hash = location.hash || "#/", m = hash.match(/^#\/(?:c\/(\d+)\/)?g\/(\d+)(?:\/([a-z_]+))?$/);
     if (!S.sid) return renderLogin();
+    if (S.support) {                      // support mode lives in exactly one server: anything else bounces back to it
+      var sm = hash.match(/^#\/(?:c\/(\d+)\/)?g\/(\d+)(?:\/([a-z_]+))?$/);
+      if (!sm || sm[2] !== String(S.support.guild_id) || (S.support.clone_id ? sm[1] !== String(S.support.clone_id) : !!sm[1]) || (SUPPORT_HIDDEN.test("/" + (sm[3] || "")) && sm[3])) { if (location.hash !== supportHome()) { location.hash = supportHome(); return; } }
+    }
     showAnnouncements();
     if (/^#\/owner(\/|$)/.test(hash)) return renderOwner(hash);
     if (hash === "#/inbox") { S.guild = null; S.clone = null; return renderInbox(); }
@@ -2349,7 +2410,7 @@
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
+      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }
@@ -2527,6 +2588,61 @@
     }).catch(function () {});
   }
 
+  /* ---------- setup help: ask the owner to configure this server, consent, revoke ---------- */
+  function renderSupport(gid, main) {
+    var body = h("div", null, h("div", { class: "skel", style: "height:120px" }));
+    add(main, [h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: "Server" }), h("h1", { text: "Setup help" }),
+      h("p", { class: "muted", text: "Stuck? Ask the bot owner to set things up for you. Nothing happens unless you say yes below, and you can take access back at any moment." }))), body]);
+    function pill(text, cls) { return h("span", { class: "pill " + (cls || ""), text: text }); }
+    function act(label, cls, fn) { return sBtn(label, cls, function () { return fn().then(load, function (e) { sFail(e); }); }); }
+    function load() {
+      return api("support_status", { guild_id: gid }).then(function (r) { body.textContent = ""; draw(r); }).catch(function (e) { if (e.message !== "401") { body.textContent = ""; fail(body, e); } });
+    }
+    function draw(r) {
+      var q = r.request, live = q && (q.status === "open" || q.status === "in_progress");
+      if (!live) {
+        var ta = h("textarea", { rows: 5, maxlength: String(r.limits.description_max), placeholder: "What do you need help with? For example: my welcome message does not show up.", "aria-label": "What do you need help with?" });
+        body.appendChild(h("div", { class: "card rv" }, h("h3", { text: q ? "Need more help?" : "Ask for help" }),
+          q ? h("p", { class: "muted", text: "Your last request is " + q.status + "." }) : null,
+          h("p", { class: "muted", text: "Describe what you want. The owner only gets in after you explicitly allow it in the next step." }), ta,
+          h("div", { class: "row-actions" }, act("Send request", "", function () {
+            return api("support_request", {}, { guild_id: gid, description: ta.value }).then(function () { toast("Request sent. Now choose whether to allow access.", "ok"); });
+          }))));
+      } else {
+        var state = q.consent;
+        body.appendChild(h("div", { class: "card rv" }, h("div", { class: "entry-top" }, h("h3", { text: "Your request" }), pill(q.status === "in_progress" ? "Being worked on" : "Waiting", q.status === "in_progress" ? "ok" : "warn")),
+          h("p", { text: q.description }), h("small", { class: "muted", text: "Sent " + when(q.created_at) })));
+        if (state === "active") {
+          body.appendChild(h("div", { class: "card rv" }, h("div", { class: "entry-top" }, h("h3", { text: "Access allowed" }), pill("Until " + when(q.consent_expires_at), "ok")),
+            h("p", { class: "muted", text: "The bot owner can change this server's bot settings until then. A session lasts at most " + r.limits.session_minutes + " minutes." }),
+            h("div", { class: "row-actions" }, act("Revoke access now", "danger", function () { return api("support_revoke", {}, { guild_id: gid, request_id: q.id }).then(function () { toast("Access revoked."); }); }))));
+        } else {
+          var hrs = h("select", { "aria-label": "How long to allow access" }, [1, 6, 24, 72].filter(function (n) { return n <= r.limits.consent_max_hours; }).map(function (n) { return h("option", { value: String(n), text: n === 1 ? "1 hour" : n + " hours", selected: n === r.limits.consent_default_hours }); }));
+          var ok = h("input", { type: "checkbox", id: "sup-ok" });
+          var btn = act("Allow access", "", function () { return api("support_consent", {}, { guild_id: gid, request_id: q.id, hours: Number(hrs.value), confirm: ok.checked }).then(function () { toast("Access allowed.", "ok"); }); });
+          body.appendChild(h("div", { class: "card rv" }, h("h3", { text: "Allow the owner to help?" }),
+            state === "revoked" || state === "expired" ? h("p", { class: "muted", text: "Your earlier permission " + (state === "revoked" ? "was revoked." : "ran out.") }) : null,
+            h("p", { class: "muted", text: "The owner can change this server's bot settings (welcome, roles, verification, anti-raid, logging, leveling and more). They cannot see your password, payment details or Discord login, cannot read members' private data, and cannot do anything in your other servers." }),
+            h("label", { class: "check" }, ok, " I allow the bot owner to change this server's bot settings while support access is on."),
+            h("label", null, "Allow for ", hrs), h("div", { class: "row-actions" }, btn)));
+        }
+        body.appendChild(h("div", { class: "row-actions rv" }, act("Withdraw request", "ghost", function () { return api("support_revoke", {}, { guild_id: gid, request_id: q.id, close: true }).then(function () { toast("Request withdrawn."); }); })));
+      }
+      if (r.sessions && r.sessions.length) {
+        body.appendChild(h("div", { class: "card rv" }, h("h3", { text: "Support sessions" }), h("ul", { class: "plain" }, r.sessions.map(function (s) {
+          return h("li", null, h("b", { text: s.owner_name || "Owner" }), " " + when(s.started_at) + (s.ended_at ? " → ended (" + String(s.end_reason || "").replace(/_/g, " ") + ")" : " → in progress"));
+        }))));
+      }
+      if (r.activity && r.activity.length) {
+        body.appendChild(h("div", { class: "card rv" }, h("h3", { text: "What happened" }), h("ul", { class: "plain" }, r.activity.map(function (a) {
+          var label = { session_start: "Support session started", session_end: "Support session ended", consent_granted: "You allowed access", consent_revoked: "Access revoked" }[a.event] || ("Changed " + (a.module || a.action));
+          return h("li", null, h("b", { text: label }), " " + when(a.at));
+        })), h("p", { class: "muted", text: "Exact before/after values are in the Audit log." })));
+      }
+    }
+    load();
+  }
+
   /* ---------- boot ---------- */
   function boot() {
     var frag = new URLSearchParams(location.hash.replace(/^#/, "")), err = null;
@@ -2535,13 +2651,14 @@
     else if (frag.get("gh_error")) { S.ghError = true; history.replaceState(null, "", location.pathname + "#/dev"); }
     else if (frag.get("dev") === "stepup_ok") { history.replaceState(null, "", location.pathname + "#/dev"); }
     else if (frag.get("owner") === "stepup_ok") { S.stepupDone = true; history.replaceState(null, "", location.pathname + "#/owner/security"); }
-    else if (frag.get("session")) { localStorage.setItem(KEY, frag.get("session")); history.replaceState(null, "", location.pathname + "#/"); }
+    else if (frag.get("session")) { sessionStorage.removeItem(KEY_SUP); localStorage.setItem(KEY, frag.get("session")); history.replaceState(null, "", location.pathname + "#/"); }
     else if (frag.get("error")) { err = frag.get("error"); history.replaceState(null, "", location.pathname); }
-    S.sid = localStorage.getItem(KEY);
+    S.sid = sessionStorage.getItem(KEY_SUP) || localStorage.getItem(KEY);
+    if (sessionStorage.getItem(KEY_SUP)) S.support = { pending: true };      // a 401 now ends support mode instead of signing the owner out
     fetch(API + "?action=schema", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       S.schema = j;
       if (!S.sid) return renderLogin(err);
-      return api("me").then(function (me) { S.user = me.user; S.servers = me.servers; S.unread = me.unread || 0; S.msgUnread = me.msg_unread || 0; S.isOwner = !!me.is_owner; S.ownerSections = me.owner_sections || []; renderHeader(); route(); });
+      return api("me").then(function (me) { loadMe(me); if (S.support) { S.support = me.support || null; renderSupportBanner(); } renderHeader(); route(); });
     }).catch(function (e) { if (e.message !== "401") renderLogin(err || "Can't reach the server right now. Try again in a moment."); });
   }
   window.addEventListener("hashchange", function () { if (S.sid && S.schema && S.user) route(); });
