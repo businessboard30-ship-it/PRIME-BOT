@@ -20,6 +20,7 @@ Webhook messages are checked too (raid bots love them); there is no "trusted" sh
 from __future__ import annotations
 
 import asyncio
+import gc
 import io
 import logging
 import time
@@ -220,9 +221,12 @@ class ScamShieldCog(commands.Cog):
                 return                                # new rules not stored yet: try next start
             cutoff = discord.utils.utcnow() - timedelta(days=ss.BACKFILL_DAYS)
             scanned = caught = channels = guilds = 0
+            already = set() if force else await ss.swept_guilds(clone_id)   # servers finished before a restart cut the sweep short
             for guild in list(self.bot.guilds):
                 if self.bot.is_closed():
                     return                            # shutting down: no marker, so it resumes next start
+                if guild.id in already:
+                    continue
                 gs = await ss.guild_settings(guild.id, clone_id)
                 me = guild.me
                 if not gs["enabled"] or me is None:
@@ -241,6 +245,9 @@ class ScamShieldCog(commands.Cog):
                     except discord.HTTPException as e:
                         logger.debug("[scam-shield] sweep couldn't read #%s in %s (%s)", ch.id, guild.id, e)
                     await asyncio.sleep(ss.BACKFILL_CHANNEL_PAUSE)
+                if not force:
+                    await ss.mark_guild_swept(clone_id, guild.id)
+                gc.collect()                          # hand the finished server's messages back before starting the next
             if not force:
                 await ss.mark_backfill_done(clone_id)
             logger.info("[scam-shield] %s sweep done: %s messages in %s channels across %s servers, %s caught",
