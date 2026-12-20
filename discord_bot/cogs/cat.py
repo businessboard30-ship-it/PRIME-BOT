@@ -325,8 +325,11 @@ def cat_embed(url: str, next_at: Optional[datetime] = None, title: Optional[str]
 
 
 async def send_cat(interaction: discord.Interaction) -> None:
-    """Shared by /cat and the join DM Cat button: opens the private cat menu with a fresh cat picture on it.
-    The caller has NOT responded yet. If the person asked for a picture a moment ago, the menu still opens, just without one."""
+    """Shared by /cat and the join DM Cat button. The owner kill switch blocks manual pictures too."""
+    if await CatCog._cats_switched_off():
+        await interaction.response.send_message(
+            "🐾 The Cat game is temporarily disabled by the bot owner.", ephemeral=True)
+        return
     wait = cooldown_left(interaction.user.id)
     await interaction.response.defer(ephemeral=not vis.is_public(interaction), thinking=True)   # public in a server
     url, note = None, None
@@ -347,7 +350,9 @@ async def send_cat(interaction: discord.Interaction) -> None:
 
 
 async def post_cat(bot, guild: discord.Guild, channel_id: int, next_at: Optional[datetime] = None) -> bool:
-    """Posts one cat in a server channel. False if the channel is gone / not allowed / no cat was available."""
+    """Posts one cat in a server channel. The owner kill switch blocks every automatic or manual spawn."""
+    if await CatCog._cats_switched_off():
+        return False
     ch = guild.get_channel(channel_id)
     if not isinstance(ch, discord.TextChannel):
         return False
@@ -465,8 +470,9 @@ class CatCog(commands.Cog):
             from modules import admin_controls
             return "cats" in await admin_controls.current_switches()
         except Exception:
-            logger.debug("[cat] kill-switch check failed; treating cats as on", exc_info=True)
-            return False
+            # Fail CLOSED: if the kill-switch state cannot be verified, never publish cat pictures.
+            logger.error("[cat] kill-switch check failed; blocking cat activity until it can be verified", exc_info=True)
+            return True
 
     @tasks.loop(seconds=cat_care.HUNGER_TICK_SECONDS)
     async def _care(self):
