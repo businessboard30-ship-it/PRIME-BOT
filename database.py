@@ -1,8 +1,4 @@
-# FULL PATH: PRIME-BOT-main/database.py
 
-# path: database.py
-
-# path: database.py
 
 import asyncio
 import json
@@ -630,6 +626,10 @@ class Database:
     def __init__(self):
         # asyncpg wants postgres:// or postgresql://, both work
         self.dsn = DATABASE_URL
+        # Refresh batching primitives belong to this Database instance and event loop.
+        self._automod_refresh_gate = None
+        self._automod_refresh_pending = {}
+        self._automod_refresh_drain = None
 
     async def init(self):
         """Create tables if they don't exist yet (safe to run on every cold start).
@@ -9125,10 +9125,10 @@ class Database:
 
     def _automod_refresh_semaphore(self) -> "asyncio.Semaphore":
         loop = asyncio.get_running_loop()
-        gate = Database._automod_refresh_gate
+        gate = self._automod_refresh_gate
         if gate is None or gate[0] is not loop:
             gate = (loop, asyncio.Semaphore(self._AUTOMOD_REFRESH_CONCURRENCY))
-            Database._automod_refresh_gate = gate
+            self._automod_refresh_gate = gate
         return gate[1]
 
     _AUTOMOD_REFRESH_BATCH_DELAY_SECONDS = 0.3
@@ -9141,9 +9141,9 @@ class Database:
         if fut is None or fut.done() or fut.get_loop() is not loop:
             fut = loop.create_future()
             self._automod_refresh_pending[key] = fut
-        drain = Database._automod_refresh_drain
+        drain = self._automod_refresh_drain
         if drain is None or drain.done() or drain.get_loop() is not loop:
-            Database._automod_refresh_drain = loop.create_task(self._automod_drain_refreshes())
+            self._automod_refresh_drain = loop.create_task(self._automod_drain_refreshes())
         return await asyncio.shield(fut)
 
     async def _automod_drain_refreshes(self) -> None:
