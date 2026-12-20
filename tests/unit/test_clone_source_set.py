@@ -21,4 +21,4 @@ def test_choosing_the_old_bot_saves_it(monkeypatch):
     for raw, cid in (("5", 5), ("", None)):
         plan = asyncio.run(ops.prep_clone_source({"user": {"id": "7"}}, {"clone": raw}))
         assert plan["target"] and asyncio.run(plan["fn"]())["message"]
-        assert saved[-1] == (cid, 7)
+        assert saved[-1] == ([cid] if cid is not None else None, 7)
