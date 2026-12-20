@@ -265,17 +265,28 @@
     var out = h("div", null), detail = h("div", { class: "card" });
     function go() {
       loadInto(out, "owner_servers", { q: q.value, clone: which.value, active: left.checked ? "0" : "1", page: page }, function (j) {
-        out.appendChild(table(["Server", "Id", "Members", "Bot", "Joined", "Left"], j.rows.map(function (r) {
-          return [r.guild_name, r.guild_id, r.member_count, r.clone_id ? "clone " + r.clone_id + (r.bot_username ? " (" + r.bot_username + ")" : "") : "main", fmt(r.joined_at), r.left_at ? fmt(r.left_at) : ""];
+        out.appendChild(table(["Server", "Id", "Members", "Bot", "Joined", "Left", ""], j.rows.map(function (r) {
+          return [r.guild_name, r.guild_id, r.member_count, r.clone_id ? "clone " + r.clone_id + (r.bot_username ? " (" + r.bot_username + ")" : "") : "main", fmt(r.joined_at), r.left_at ? fmt(r.left_at) : "",
+            rowBtn("Permissions", function () { inspect(String(r.guild_id)); detail.scrollIntoView({ behavior: "smooth" }); })];
         })));
+        if (j.rows.length === 1 && q.value.trim()) inspect(String(j.rows[0].guild_id));
         var last = Math.max(0, Math.ceil(j.total / j.per_page) - 1);
         out.appendChild(h("p", { class: "muted", text: j.total + " servers. Page " + (page + 1) + " of " + (last + 1) + "." }));
         out.appendChild(h("button", { class: "btn sm ghost", text: "Previous", disabled: page <= 0, onclick: function () { page--; go(); } }));
         out.appendChild(h("button", { class: "btn sm ghost", text: "Next", disabled: page >= last, onclick: function () { page++; go(); } }));
       });
     }
-    function inspect() {
-      var id = q.value.trim();
+    function permsBlock(p) {
+      var box = h("div", { class: "perm-box" }, h("h4", { text: "Bot permissions in this server" }));
+      if (!p || !p.available) { box.appendChild(h("p", { class: "muted", text: (p && p.reason) || "Not available." })); return box; }
+      if (p.administrator) box.appendChild(h("p", { class: "muted", text: "Administrator: the bot can do everything here." }));
+      else if (p.missing && p.missing.length) box.appendChild(h("p", { class: "muted", text: "Missing (it normally needs these): " + p.missing.join(", ") + "." }));
+      else box.appendChild(h("p", { class: "muted", text: "Has everything it normally needs." }));
+      box.appendChild(h("p", { text: p.permissions.length ? p.permissions.join(", ") : "No permissions at all." }));
+      return box;
+    }
+    function inspect(given) {
+      var id = (typeof given === "string" ? given : q.value).trim();
       if (!/^\d{10,20}$/.test(id)) { toast("Type a full server id to inspect it.", "bad"); return; }
       loadInto(detail, "owner_server", { guild_id: id }, function (j) {
         detail.appendChild(h("h3", { text: "Server " + j.guild_id }));
@@ -284,11 +295,12 @@
         detail.appendChild(kv([["Blocked", j.blocked ? "yes: " + (j.blocked.reason || "no reason") : "no"],
           ["Premium", (j.premium || []).map(function (p) { return (p.clone_id ? "clone " + p.clone_id : "main") + " until " + fmt(p.expires_at); }).join("; ") || "none"],
           ["Reports", Object.keys(j.reports || {}).map(function (k) { return k + ": " + j.reports[k]; }).join(", ") || "none"]]));
+        detail.appendChild(permsBlock(j.bot_permissions));
       });
     }
     shell("servers", h("div", null, growthChart(30), h("div", { class: "owner-bar" }, q, which, h("label", null, left, " include left"),
       h("button", { class: "btn sm", text: "Search", onclick: function () { page = 0; go(); } }),
-      h("button", { class: "btn sm ghost", text: "Inspect id", onclick: inspect })), out, detail));
+      h("button", { class: "btn sm ghost", text: "Inspect id", onclick: function () { inspect(); } })), out, detail));
     var pre = takePrefill("servers");
     if (pre) { q.value = pre; left.checked = true; go(); inspect(); } else go();
   }
