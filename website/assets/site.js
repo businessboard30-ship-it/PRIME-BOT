@@ -145,23 +145,18 @@ if(gameFilters.length&&gameCards.length){
   }).catch(function(){status.textContent="Temporarily unavailable";list.textContent="";var msg=document.createElement("span");msg.className="clone-loading";msg.textContent="The live clone directory is temporarily unavailable. Please check back soon.";list.appendChild(msg)});
 })();
 
-/* ---- random hover colour: text, links, buttons and cards take a new random colour while the mouse is over them ---- */
+/* ---- random hover colour: whatever the pointer is over (or a finger taps) takes a new random colour ---- */
 (function(){
-  if(!matchMedia("(hover: hover) and (pointer: fine)").matches)return;
-  var SEL="h1,h2,h3,h4,p,li,a,.btn,.card,.eyebrow,.ico,.brand,.lead,.price,.step,.n,.ecosystem-card,.games-teaser-card,.clone-mini";
-  var cur=null;
-  function randColor(){var h=Math.floor(Math.random()*360);return "hsl("+h+" 78% 42%)"}
+  var SEL="h1,h2,h3,h4,h5,p,li,a,span,strong,em,label,button,summary,.btn,.card,.eyebrow,.ico,.brand,.lead,.price,.step,.n,.ecosystem-card,.games-teaser-card,.clone-mini";
+  var cur=null,lastTouch=0;
+  function randColor(){return "hsl("+Math.floor(Math.random()*360)+" 80% 42%)"}
   function on(el){el.style.setProperty("--rc",randColor());el.classList.add("rc-on")}
   function off(el){el.classList.remove("rc-on");el.style.removeProperty("--rc")}
-  document.addEventListener("pointerover",function(e){
-    if(e.pointerType!=="mouse")return;
-    var t=e.target.closest&&e.target.closest(SEL);
-    if(t===cur)return;
-    if(cur)off(cur);
-    cur=t;
-    if(t)on(t);
-  },{passive:true});
-  document.addEventListener("pointerleave",function(){if(cur){off(cur);cur=null}},{passive:true});
+  function pick(e){var t=e.target;if(t&&t.nodeType===3)t=t.parentNode;return t&&t.closest?t.closest(SEL):null}
+  function enter(e){var t=pick(e);if(t===cur)return;if(cur)off(cur);cur=t;if(t)on(t)}
+  document.addEventListener("mouseover",function(e){if(Date.now()-lastTouch<800)return;enter(e)});
+  document.addEventListener("mouseout",function(e){if(!e.relatedTarget&&cur){off(cur);cur=null}});
+  document.addEventListener("touchstart",function(e){lastTouch=Date.now();enter(e)},{passive:true});
 })();
 
 })();

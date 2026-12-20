@@ -615,9 +615,10 @@ section { padding: clamp(42px, 5.2vw, 68px) 0; }
 @media(max-width:520px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand .brand-primary{font-size:12px}.brand .brand-secondary{font-size:8px;letter-spacing:.16em}}
 
 /* random hover colour (set from site.js; --rc is a random colour chosen on each hover) */
-.rc-on{color:var(--rc)!important;transition:color .15s ease,border-color .15s ease,box-shadow .15s ease}
+.rc-on{color:var(--rc)!important;transition:color .15s ease,border-color .15s ease,box-shadow .15s ease,background-color .15s ease}
+.rc-on *{color:inherit}
 .rc-on.card,.rc-on.ecosystem-card,.rc-on.games-teaser-card,.rc-on.clone-mini,.rc-on.btn{border-color:var(--rc)!important}
-.rc-on.card,.rc-on.ecosystem-card,.rc-on.games-teaser-card{box-shadow:0 8px 30px color-mix(in srgb,var(--rc) 28%,transparent)}
+.rc-on.card,.rc-on.ecosystem-card,.rc-on.games-teaser-card{box-shadow:0 8px 30px color-mix(in srgb,var(--rc) 30%,transparent)}
 .rc-on.btn.primary{background:var(--rc)!important;color:#fff!important}
-.rc-on svg{color:var(--rc)}
+.rc-on svg{color:var(--rc);stroke:currentColor}
 @media (prefers-reduced-motion:reduce){.rc-on{transition:none}}
