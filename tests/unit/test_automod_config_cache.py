@@ -194,7 +194,7 @@ def test_db_failure_serves_last_known_config_then_recovers(env):
         pool.fail = False
         d._automod_config_cache[(1, None)] = (d._automod_config_cache[(1, None)][0], time.monotonic() - 10_000)
         await d.get_automod_config(1)
-        # Refreshes are intentionally delayed to batch stale guilds.
+        # A refresh is intentionally delayed to batch concurrent stale guilds.
         await asyncio.sleep(d._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS + 0.1)
         assert pool.calls == calls + 1
     asyncio.run(go())

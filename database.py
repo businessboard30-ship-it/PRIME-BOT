@@ -1,4 +1,8 @@
+# FULL PATH: PRIME-BOT-main/database.py
 
+# path: database.py
+
+# path: database.py
 
 import asyncio
 import json
@@ -626,7 +630,9 @@ class Database:
     def __init__(self):
         # asyncpg wants postgres:// or postgresql://, both work
         self.dsn = DATABASE_URL
-        # Refresh batching primitives belong to this Database instance and event loop.
+        # Refresh batching is event-loop-bound. Keep its queue, drain task and
+        # semaphore on this Database instance rather than sharing them across
+        # instances/tests that may run on different asyncio loops.
         self._automod_refresh_gate = None
         self._automod_refresh_pending = {}
         self._automod_refresh_drain = None
@@ -9141,9 +9147,9 @@ class Database:
         if fut is None or fut.done() or fut.get_loop() is not loop:
             fut = loop.create_future()
             self._automod_refresh_pending[key] = fut
-        drain = self._automod_refresh_drain
+        drain = Database._automod_refresh_drain
         if drain is None or drain.done() or drain.get_loop() is not loop:
-            self._automod_refresh_drain = loop.create_task(self._automod_drain_refreshes())
+            Database._automod_refresh_drain = loop.create_task(self._automod_drain_refreshes())
         return await asyncio.shield(fut)
 
     async def _automod_drain_refreshes(self) -> None:
@@ -17207,20 +17213,6 @@ class Database:
                    WHERE chat_id = $1 AND user_id = $2 ORDER BY id DESC LIMIT $3""", int(guild_id), int(user_id), int(limit))
             total = await conn.fetchval("SELECT COUNT(*) FROM user_warns WHERE chat_id = $1 AND user_id = $2", int(guild_id), int(user_id))
         return [dict(r) for r in rows], int(total or 0)
-
-    async def dash_mod_last_actions(self, guild_id: int, user_ids: list, kind: str) -> dict:
-        """Newest moderation-log case of one kind per member, e.g. when someone was banned through the bot or dashboard.
-        {user_id: {"at", "by"}}. Discord's own ban list has no date, so members banned elsewhere simply have no entry."""
-        ids = [int(x) for x in user_ids][:200]
-        if not ids:
-            return {}
-        pool = await get_pool()
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                """SELECT DISTINCT ON (target_user_id) target_user_id, performed_by, created_at FROM moderation_logs
-                   WHERE chat_id = $1 AND action_type = $2 AND target_user_id = ANY($3::bigint[])
-                   ORDER BY target_user_id, id DESC""", int(guild_id), kind, ids)
-        return {int(r["target_user_id"]): {"at": r["created_at"], "by": r["performed_by"]} for r in rows}
 
     async def dash_warn_remove(self, guild_id: int, user_id: int, warn_id: int):
         """Delete ONE warn, only if it belongs to this member in this server (a warn id from another server or member

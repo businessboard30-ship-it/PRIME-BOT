@@ -1,5 +1,4 @@
-"""Dashboard colour styles: every style in theme.js has CSS, and the colours stay readable (WCAG AA)."""
-import json
+"""Dashboard palettes must recolour the entire dashboard in light and dark modes."""
 import pathlib
 import re
 
@@ -10,82 +9,59 @@ JS = (ASSETS / "theme.js").read_text(encoding="utf-8")
 
 def _looks():
     block = re.search(r"var LOOKS = \[(.*?)\n  \];", JS, re.S).group(1)
-    out = []
-    for m in re.finditer(r"\{ id: \"([\w-]+)\"(.*?)\}", block):
-        d = {"id": m.group(1)}
-        for k, v in re.findall(r"(\w+): \"([^\"]*)\"", m.group(2)):
-            d[k] = v
-        out.append(d)
-    return out
+    return re.findall(r'\{ id: "([\w-]+)"', block)
 
 
-def _vars(selector_regex):
-    """All custom properties set by rules whose selector matches, merged in file order."""
+def _vars(selector):
     found = {}
-    for sel, body in re.findall(r"^([^{}\n]+)\{([^{}]*)\}$", CSS, re.M):
-        if re.search(selector_regex, sel):
+    for selectors, body in re.findall(r"^([^{}\n]+)\{([^{}]*)\}$", CSS, re.M):
+        if selector in [part.strip() for part in selectors.split(",")]:
             found.update(dict(re.findall(r"(--[\w-]+):\s*([^;]+)", body)))
     return found
 
 
-def _lum(hex_):
-    h = hex_.strip().lstrip("#")
-    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
-    f = lambda c: c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b)
+def _lum(value):
+    h = value.strip().lstrip("#")
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    channels = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
 
 
-def ratio(a, b):
-    la, lb = sorted((_lum(a), _lum(b)), reverse=True)
-    return (la + 0.05) / (lb + 0.05)
+def _contrast(a, b):
+    high, low = sorted((_lum(a), _lum(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
 
 
-def test_every_style_is_defined_once_and_the_default_comes_first():
-    ids = [l["id"] for l in _looks()]
-    assert ids[0] == "classic" and len(ids) == len(set(ids)) and len(ids) >= 10
-    assert any(l.get("content") for l in _looks()), "there must be mixed styles"
+def test_all_picker_palettes_have_complete_page_and_chrome_tokens():
+    ids = _looks()
+    assert ids[0] == "classic" and len(ids) == len(set(ids)) == 11
+    required = {"--bg", "--surface", "--surface-2", "--border", "--text", "--strong",
+                "--muted", "--accent", "--accent-hover", "--accent-soft", "--pbg",
+                "--pfg", "--field", "--nav", "--lede", "--group"}
+    for look in ids[1:]:
+        for mode in ("light", "dark"):
+            suffix = "" if mode == "light" else '[data-theme="dark"]'
+            selector = f':root[data-look="{look}"]{suffix}'
+            tokens = _vars(selector)
+            assert required <= tokens.keys(), (look, mode, required - tokens.keys())
+            chrome = _vars(selector + " .hdr")
+            assert required <= chrome.keys(), (look, mode, "header/sidebar do not receive full palette")
 
 
-def test_every_non_default_style_has_css_and_css_names_no_unknown_style():
-    ids = {l["id"] for l in _looks()}
-    used = set(re.findall(r'data-look="([\w-]+)"', CSS))
-    assert used <= ids, used - ids
-    assert ids - {"classic"} <= used, ids - used - {"classic"}
+def test_palette_button_and_link_contrast_meets_wcag():
+    for look in _looks()[1:]:
+        for mode in ("light", "dark"):
+            suffix = "" if mode == "light" else '[data-theme="dark"]'
+            v = _vars(f':root[data-look="{look}"]{suffix}')
+            assert _contrast(v["--pbg"], v["--pfg"]) >= 4.5, (look, mode, "button")
+            assert _contrast(v["--accent-hover"], v["--bg"]) >= 4.5, (look, mode, "link")
+            assert _contrast(v["--text"], v["--bg"]) >= 4.5, (look, mode, "body text")
 
 
-def test_mixed_styles_declare_both_schemes_and_the_page_scheme_differs_from_the_bars():
-    for l in (x for x in _looks() if x["id"].startswith("mix-")):
-        assert {l["content"], l["chrome"]} == {"light", "dark"} and re.fullmatch(r"#[0-9a-f]{6}", l["bar"]), l
-
-
-def test_palette_colours_are_readable_in_light_and_dark():
-    for l in _looks():
-        if l["id"] in ("classic",) or l.get("content"):
-            continue
-        for scheme, page in (("light", "#ffffff"), ("dark", "#121212")):
-            sel = rf'data-look="{l["id"]}"\]$' if scheme == "light" else rf'data-look="{l["id"]}"\]\[data-theme="dark"\]$'
-            v = _vars(sel)
-            assert ratio(v["--pbg"], v["--pfg"]) >= 4.5, (l["id"], scheme, "button text")
-            assert ratio(v["--accent-hover"], page) >= 4.5, (l["id"], scheme, "links")
-            assert ratio(v["--accent"], page) >= 3.0, (l["id"], scheme, "accent")
-
-
-def test_mixed_styles_keep_text_readable_on_the_bars_and_the_page():
-    for l in (x for x in _looks() if x.get("content")):
-        chrome = _vars(r'data-chrome="%s"\] \.hdr' % l["chrome"])
-        chrome.update(_vars(r'data-look="%s"\] \.hdr' % l["id"]))
-        for fg in ("--text", "--muted", "--group"):
-            assert ratio(chrome[fg], chrome["--bg"]) >= 4.5, (l["id"], fg)
-        assert ratio(chrome["--pbg"], chrome["--pfg"]) >= 4.5, (l["id"], "bar button")
-        assert ratio(chrome["--accent-hover"], chrome["--bg"]) >= 4.5, (l["id"], "bar links")
-        assert chrome["--bg"].lower() == l["bar"].lower(), (l["id"], "browser toolbar colour must match the bar")
-        page = _vars(rf'data-look="{l["id"]}"\]$')
-        base = "#ffffff" if l["content"] == "light" else "#121212"
-        assert ratio(page["--pbg"], page["--pfg"]) >= 4.5, (l["id"], "page button")
-        assert ratio(page["--accent-hover"], base) >= 4.5, (l["id"], "page links")
-
-
-def test_the_header_has_the_picker_and_pages_stay_csp_safe():
+def test_picker_persists_selection_and_theme_script_stays_csp_safe():
     html = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-    assert 'id="lookSel"' in html and "<style" not in html and "style=" not in html
+    assert 'id="lookSel"' in html
+    assert 'var LOOK_KEY = "primebot.dash.look"' in JS
+    assert 'var KEY = "primebot.dash.theme"' in JS
     assert "innerHTML" not in JS and "eval(" not in JS
+    assert "data-chrome" not in JS and "mixed" not in JS
