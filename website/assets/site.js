@@ -145,4 +145,23 @@ if(gameFilters.length&&gameCards.length){
   }).catch(function(){status.textContent="Temporarily unavailable";list.textContent="";var msg=document.createElement("span");msg.className="clone-loading";msg.textContent="The live clone directory is temporarily unavailable. Please check back soon.";list.appendChild(msg)});
 })();
 
+/* ---- random hover colour: text, links, buttons and cards take a new random colour while the mouse is over them ---- */
+(function(){
+  if(!matchMedia("(hover: hover) and (pointer: fine)").matches)return;
+  var SEL="h1,h2,h3,h4,p,li,a,.btn,.card,.eyebrow,.ico,.brand,.lead,.price,.step,.n,.ecosystem-card,.games-teaser-card,.clone-mini";
+  var cur=null;
+  function randColor(){var h=Math.floor(Math.random()*360);return "hsl("+h+" 78% 42%)"}
+  function on(el){el.style.setProperty("--rc",randColor());el.classList.add("rc-on")}
+  function off(el){el.classList.remove("rc-on");el.style.removeProperty("--rc")}
+  document.addEventListener("pointerover",function(e){
+    if(e.pointerType!=="mouse")return;
+    var t=e.target.closest&&e.target.closest(SEL);
+    if(t===cur)return;
+    if(cur)off(cur);
+    cur=t;
+    if(t)on(t);
+  },{passive:true});
+  document.addEventListener("pointerleave",function(){if(cur){off(cur);cur=null}},{passive:true});
+})();
+
 })();

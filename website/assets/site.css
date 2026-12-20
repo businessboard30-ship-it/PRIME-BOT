@@ -613,3 +613,11 @@ section { padding: clamp(42px, 5.2vw, 68px) 0; }
 .brand .brand-secondary{display:flex;align-items:center;gap:4px;font-size:9px;font-weight:750;letter-spacing:.19em;color:#656565}
 .brand .brand-secondary i{font-family:Georgia,serif;font-size:13px;font-weight:400;line-height:.8;letter-spacing:0;color:#e87524}
 @media(max-width:520px){.brand{gap:8px}.brand img{width:32px;height:32px}.brand .brand-primary{font-size:12px}.brand .brand-secondary{font-size:8px;letter-spacing:.16em}}
+
+/* random hover colour (set from site.js; --rc is a random colour chosen on each hover) */
+.rc-on{color:var(--rc)!important;transition:color .15s ease,border-color .15s ease,box-shadow .15s ease}
+.rc-on.card,.rc-on.ecosystem-card,.rc-on.games-teaser-card,.rc-on.clone-mini,.rc-on.btn{border-color:var(--rc)!important}
+.rc-on.card,.rc-on.ecosystem-card,.rc-on.games-teaser-card{box-shadow:0 8px 30px color-mix(in srgb,var(--rc) 28%,transparent)}
+.rc-on.btn.primary{background:var(--rc)!important;color:#fff!important}
+.rc-on svg{color:var(--rc)}
+@media (prefers-reduced-motion:reduce){.rc-on{transition:none}}
