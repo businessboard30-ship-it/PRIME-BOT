@@ -160,7 +160,7 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "163"
+SCHEMA_VERSION = "164"
 # "161" -> "162" reorders the giveaway-draft columns and 035_cat_wallet.sql so an empty database can be built. No new objects.
 # "162" -> "163" adds 105_owner_clone_jobs.sql (owner_clone_jobs: owner dashboard asks a clone to leave a server / report its permissions). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -182,6 +182,7 @@ SCHEMA_VERSION = "163"
 # "136" -> "137" adds 088-092 card economy rework (card_catalog columns, card_offers, card_copies, card_purchases, card_stock_events, card_coin_ledger, user_boost_items, card_boost_log, card_trades, card_trade_items, card_coin_transfers, card_game_state, card_game_log, card_profiles, card_achievements). ADD COLUMN / CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "135" -> "136" adds 087_honeypot_safety.sql (discord_honeypot_config.dm_offender BOOLEAN DEFAULT TRUE + hide_from_members BOOLEAN DEFAULT FALSE). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "134" -> "135" adds 086_verification_dm.sql (discord_verification_config.dm_verify BOOLEAN DEFAULT FALSE: verify by DM). ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
+# "163" -> "164" adds 109_owner_support_access.sql (support_requests, support_sessions, support_audit: the owner helps a server admin who consented, from the owner dashboard; see api/dash_support.py). CREATE TABLE / INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "160" -> "161" adds 108_bot_instances.sql (bot_instances + bot_instance_alerts: spot a bot running twice and DM the owner). CREATE TABLE IF NOT EXISTS only.
 # "159" -> "160" adds 107_leaderboard_terms.sql (leaderboard_terms_acceptances: which Terms version each signed-in user accepted before viewing the website leaderboard). CREATE TABLE IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "158" -> "159" adds 106_owner_payments.sql (bot_payment_accounts, bot_function_prices, bot_sales: built-bot owners collect from their own buyers). CREATE TABLE / INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -6144,6 +6145,11 @@ class Database:
         anime_nudge_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "085_anime_feed_nudge.sql"
         if anime_nudge_migration.exists():
             await conn.execute(anime_nudge_migration.read_text())
+
+        # Owner support access: requests, consented sessions and their audit trail. Additive/idempotent.
+        support_access_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "109_owner_support_access.sql"
+        if support_access_migration.exists():
+            await conn.execute(support_access_migration.read_text())
 
         # Website leaderboard Terms acceptance (user + Terms version). Additive/idempotent.
         bot_instances_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "108_bot_instances.sql"

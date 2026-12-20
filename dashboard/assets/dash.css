@@ -532,3 +532,17 @@ body.paying{overflow:hidden}
 .owner-env-editor label{display:block;margin:12px 0 6px;font-weight:600}
 .owner-env-editor .field,.owner-env-editor input{width:100%;box-sizing:border-box}
 @media(max-width:600px){.owner-env-item{padding:12px}.owner-env-item-status{font-size:11px}}
+
+/* ---- owner support mode: a banner that cannot be missed or dismissed ---- */
+.support-banner{position:sticky;top:0;z-index:2000;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;padding:10px 16px;background:color-mix(in srgb,var(--bad) 65%,#000);color:#fff;border-bottom:2px solid var(--bad);font-size:13px;line-height:1.4}
+.support-banner .sb-title{letter-spacing:.08em;font-size:13px}
+.support-banner .sb-item{opacity:.95}
+.support-banner .sb-left{margin-left:auto;font-variant-numeric:tabular-nums}
+.support-banner .sb-exit{background:#fff;color:#000;border-color:#fff;font-weight:700}
+.support-banner .sb-exit:hover{background:color-mix(in srgb,#fff 82%,var(--bad))}
+body.in-support .hdr{top:var(--sbh,44px)}
+body.in-support .side{top:calc(var(--hdr) + var(--sbh,44px))}
+@media (max-width:640px){.support-banner .sb-left{margin-left:0}.support-banner .sb-exit{width:100%}}
+.row-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px}
+ul.plain{list-style:none;margin:8px 0 0;padding:0}ul.plain li{padding:6px 0;border-top:1px solid var(--border)}ul.plain li:first-child{border-top:0}
+label.check{display:flex;gap:8px;align-items:flex-start;margin:12px 0}
