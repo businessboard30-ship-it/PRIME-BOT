@@ -1503,7 +1503,7 @@ async def _route_core(method: str, query: dict, headers, body: dict):
         dash_support.require_owner(D_, sess)
         _owner_rate(sess, "write:" + action, 10, 60)
         plan = await {"owner_support_start": dash_support.prep_start, "owner_support_end": dash_support.prep_end,
-                      "owner_support_status": dash_support.prep_status}[action](D_, sess, body)
+                      "owner_support_status": dash_support.prep_status, "owner_support_test_start": dash_support.prep_test_start}[action](D_, sess, body)
         if "_error" in plan:
             _fail(*plan["_error"])
         if plan.get("fresh"):
