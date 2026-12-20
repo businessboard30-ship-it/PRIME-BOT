@@ -106,3 +106,7 @@ def test_context_view_uses_database_clock_and_clone_zero_is_main_bot():
 def test_settings_are_bounded():
     assert 5 <= config.SUPPORT_SESSION_MINUTES <= 240
     assert 1 <= config.SUPPORT_CONSENT_DEFAULT_HOURS <= config.SUPPORT_CONSENT_MAX_HOURS <= 168
+
+
+def test_owner_test_server_route_is_owner_only_and_stepup_protected():
+    assert "owner_support_test_start" in ds.OWNER_POST

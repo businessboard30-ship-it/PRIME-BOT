@@ -20,6 +20,16 @@ class _Conn:
             raise ConnectionError("db down")
         return None if snapshot is None else dict(snapshot)
 
+    async def fetch(self, sql, guild_ids, clone_id):
+        # Match the batched stale-refresh query used by Database._automod_drain_refreshes.
+        self.pool.calls += 1
+        snapshots = [dict(row) for (gid, cid), row in self.pool.rows.items()
+                     if gid in guild_ids and cid == clone_id]
+        await self.pool.gate.wait()
+        if self.pool.fail:
+            raise ConnectionError("db down")
+        return snapshots
+
 
 class _Acq:
     def __init__(self, pool):
@@ -112,7 +122,7 @@ def test_expired_entry_is_served_stale_and_refreshed_in_background(env):
         for _ in range(20):                                       # many messages during the refresh -> still one query
             await d.get_automod_config(1)
         pool.gate.set()
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(d._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS + 0.1)
         assert pool.calls == 2
         assert (await d.get_automod_config(1))["anti_invite_enabled"] is True
     asyncio.run(go())
@@ -175,7 +185,7 @@ def test_db_failure_serves_last_known_config_then_recovers(env):
         d._automod_config_cache[(1, None)] = (d._automod_config_cache[(1, None)][0], time.monotonic() - 10_000)
         pool.fail = True
         got = await d.get_automod_config(1)                       # stale served, refresh fails in background
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(d._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS + 0.1)
         assert got["anti_invite_enabled"] is True
         calls = pool.calls
         for _ in range(10):
@@ -237,30 +247,27 @@ def test_fresh_bypasses_cache(env):
 
 
 # ── refresh stampede (every guild expiring together used to flood the clone's 3-connection pool) ────────────────────
-def test_background_refreshes_are_capped_so_they_cannot_flood_the_pool(env, monkeypatch):
+def test_expired_guilds_refresh_in_one_batched_query(env):
     d, pool = env
-    state = {"active": 0, "peak": 0, "done": 0}
-
-    async def fake_fetch(key, reason):
-        state["active"] += 1
-        state["peak"] = max(state["peak"], state["active"])
-        await asyncio.sleep(0.01)
-        state["active"] -= 1
-        state["done"] += 1
-        return _row(key[0])
-    monkeypatch.setattr(d, "_automod_fetch_row", fake_fetch)
 
     async def go():
         old = time.monotonic() - d._AUTOMOD_CACHE_TTL_SECONDS - 5
         for g in range(1, 41):
+            pool.rows[(g, None)] = _row(g, anti_invite_enabled=True)
             d._automod_config_cache[(g, None)] = (_row(g), old)          # all expired at the same moment
+
         results = await asyncio.gather(*[d.get_automod_config(g) for g in range(1, 41)])
-        assert all(r["guild_id"] == g for g, r in zip(range(1, 41), results))      # every message got its (stale) copy at once
+        assert all(r["guild_id"] == g and not r["anti_invite_enabled"]
+                   for g, r in zip(range(1, 41), results))                # every message gets stale data immediately
+
         for _ in range(200):
-            if state["done"] >= 40:
+            if all(d._automod_config_cache.get((g, None), (None, 0))[1] > old for g in range(1, 41)):
                 break
             await asyncio.sleep(0.01)
-        assert state["done"] == 40 and state["peak"] <= d._AUTOMOD_REFRESH_CONCURRENCY
+
+        assert pool.calls == 1                                            # one batch query, not 40 pool acquisitions
+        refreshed = [await d.get_automod_config(g) for g in range(1, 41)]
+        assert all(row["anti_invite_enabled"] for row in refreshed)
     asyncio.run(go())
 
 

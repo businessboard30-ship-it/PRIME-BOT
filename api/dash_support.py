@@ -13,7 +13,7 @@ Routes (all on /api/dash, wired in api/dash.py):
     GET  ?action=owner_support_requests[&status=live|open|in_progress|resolved|closed&q&before]
     GET  ?action=owner_support_request&id        -> request + sessions + audit
     GET  ?action=owner_support_audit[&request_id|session_id&before&changes=1]
-    POST {action: owner_support_start, request_id}   -> step-up required; returns the support session
+    POST {action: owner_support_start, request_id}   -> step-up required; returns the support session\n    POST {action: owner_support_test_start, guild_id, clone_id?} -> owner-only, 30-minute test session
     POST {action: owner_support_end, request_id|session_id}
     POST {action: owner_support_status, request_id, status: resolved|closed}
   Support session (the bearer is a SUPPORT session, scoped to one server on one bot):
@@ -59,7 +59,7 @@ SUPPORT_REVIEWED_DENIED = frozenset({
     "xp_change", "xp_reset_server", "audit", "billing"})
 CUSTOMER_ACTIONS = frozenset({"support_status", "support_request", "support_consent", "support_revoke"})
 OWNER_GET = frozenset({"owner_support_requests", "owner_support_request", "owner_support_audit"})
-OWNER_POST = frozenset({"owner_support_start", "owner_support_end", "owner_support_status"})
+OWNER_POST = frozenset({"owner_support_start", "owner_support_end", "owner_support_status", "owner_support_test_start"})
 NO_PRE_AUDIT = frozenset({"support_exit", "logout"})       # these write their own session_end row
 
 END_MESSAGES = {
@@ -472,6 +472,75 @@ async def prep_start(D, sess, body) -> dict:
         info = await store.check_session(row["id"])
         return {"support_sid": support_sid, "support": context_view(info), "path": _path(req)}
     return {"target": f"request:{rid}", "fn": fn, "fresh": True, "detail": {"request_id": rid}}
+
+
+
+async def prep_test_start(D, sess, body) -> dict:
+    """Owner-only, explicitly labelled test access for a server the selected bot is already in.
+    This creates a normal, audited support request with a short synthetic consent window; it does
+    not weaken or alter the customer consent flow."""
+    require_owner(D, sess)
+    raw_gid = str(body.get("guild_id") or "").strip()
+    raw_cid = str(body.get("clone_id") or "").strip()
+    if not raw_gid.isdigit() or len(raw_gid) < 17 or len(raw_gid) > 20:
+        return {"_error": (422, "Enter a valid Discord server ID.")}
+    if raw_cid and (not raw_cid.isdigit() or len(raw_cid) > 10):
+        return {"_error": (422, "Clone ID must be a number, or leave it blank for the main bot.")}
+    gid = int(raw_gid)
+    cid = int(raw_cid) if raw_cid else None
+    owner = sess["user"]
+
+    async def fn():
+        await sweep()
+        await D._enter_clone(cid)
+        try:
+            present = str(gid) in await D._bot_guild_ids()
+        except D.DiscordError:
+            D._fail(502, "Couldn't reach Discord. Try again in a moment.")
+        if not present:
+            D._fail(409, "That bot is not in the server. Invite it first, then try again.")
+        info = await D._guild_info(gid)
+        existing = await store.latest_for_guild(gid, cid)
+        test_description = "Owner-created test session. No customer consent requested."
+        if existing and existing["status"] in store.LIVE:
+            if str(existing.get("customer_id")) != str(owner["id"]) or existing.get("description") != test_description:
+                D._fail(409, "This server already has a customer support request. Do not use the test shortcut on a customer request.")
+            req = existing
+        else:
+            req = await store.create_request(cid, gid, info.get("name") or "Test server",
+                        str(owner["id"]), owner.get("username") or "Owner",
+                        await _bot_name(D), test_description)
+        if not req:
+            D._fail(409, "Couldn't create a test support request for this server.")
+        # Synthetic consent is short-lived and only created by this owner-only test route.
+        req = await store.grant_consent(req["id"], 0.5)
+        if not req:
+            D._fail(409, "Couldn't authorise the test session.")
+        row = await store.create_session(req["id"], owner["id"], owner.get("username") or "", 30)
+        if not row:
+            D._fail(409, "Couldn't start the test session. Close any existing request and retry.")
+        try:
+            await store.audit_add(row["id"], "session_start", request_id=req["id"], owner_id=str(owner["id"]),
+                owner_name=owner.get("username") or "", customer_id=str(owner["id"]), guild_id=gid,
+                clone_id=cid, result="ok", detail={"test_mode": True, "expires_at": _iso(row["expires_at"])})
+        except Exception:
+            logger.exception("support: test session audit failed; ending session")
+            await store.end_session(row["id"], "exit")
+            D._fail(503, "Couldn't record the test session in the audit log, so it was not started.")
+        payload = {"kind": "dash", "iat": time.time(), "guilds": [],
+                   "user": {**{k: owner.get(k) for k in ("id", "avatar_url")},
+                            "username": f"{owner.get('username') or 'Owner'} (TEST SUPPORT)"},
+                   "support": {"id": row["id"]}}
+        try:
+            support_sid = await D.db.create_login_session(payload)
+        except Exception:
+            await store.end_session(row["id"], "exit")
+            raise
+        info = await store.check_session(row["id"])
+        return {"support_sid": support_sid, "support": context_view(info), "path": _path(req), "test_mode": True}
+    return {"target": f"test-server:{gid}:{cid or 0}", "fn": fn, "fresh": True,
+            "detail": {"test_mode": True, "guild_id": gid, "clone_id": cid}}
+
 
 
 def _path(req: dict) -> str:

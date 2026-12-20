@@ -148,6 +148,9 @@ def test_paid_products_dashboard_view_is_paginated_filtered_and_owner_only(data,
                           "chat_id": BIG, "created_date": NOW}], "total": 11}
     async def gateways():
         return [{"gateway": "gumroad", "currency": "USD", "orders": 2, "buyers": 2, "gross": 30, "average_order": 15}]
+    async def gumroad_history(user_id=None, limit=100):
+        return []
+    monkeypatch.setattr(am, "list_gumroad_history", gumroad_history)
     monkeypatch.setattr(am, "paid_summary", summary)
     monkeypatch.setattr(am, "paid_gateway_summary", gateways)
     monkeypatch.setattr(am, "list_paid", paid)
