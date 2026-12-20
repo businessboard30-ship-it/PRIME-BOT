@@ -390,6 +390,67 @@ async def prep_server_leave(sess, body) -> dict:
     return {"target": f"guild:{gid}/{clone or 'main'}", "fn": fn, "fresh": True, "confirm": "LEAVE"}
 
 
+async def _kick_candidates(sess, body):
+    """Shared by preview and kick: validates the request and the owner guard, then finds who matches.
+    Returns (gid, mode, value, found) or an {"_error": ...} dict."""
+    from modules import admin_inspect as ai, owner_member_cleanup as mc
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    if gid is None:
+        return {"_error": (422, "Give a full server id.")}
+    err, value = mc.validate(str(body.get("mode") or ""), body.get("value"))
+    if err:
+        return {"_error": (422, err)}
+    rows = await ai.server_rows(gid)
+    main = next((r for r in rows if r.get("clone_id") is None and r.get("left_at") is None), None)
+    if main is None:
+        return {"_error": (409, "Only the main bot can do this, and it isn't in that server.")}
+    # Never other people's communities: you can only do this in a server you own yourself.
+    if main.get("owner_id") is None or int(main["owner_id"]) != _actor(sess):
+        return {"_error": (403, "You can only remove members in a server you own.")}
+    found = await mc.find(gid, main.get("owner_id"), str(body.get("mode")), value)
+    if not found["ok"]:
+        return {"_error": (409, found["message"])}
+    return gid, str(body.get("mode")), value, found
+
+
+async def prep_server_kick_preview(sess, body) -> dict:
+    """Who WOULD be removed. Changes nothing; still audited."""
+    got = await _kick_candidates(sess, body)
+    if isinstance(got, dict):
+        return got
+    gid, mode, value, found = got
+    cands = found["candidates"]
+    async def fn():
+        return {"guild_id": gid, "count": min(len(cands), 100), "matched": len(cands), "protected": found["protected"],
+                "scanned": found["scanned"], "truncated": found["truncated"], "capped": len(cands) > 100,
+                "sample": [c["name"] for c in cands[:15]]}
+    return {"target": f"guild:{gid}", "fn": fn, "detail": {"mode": mode, "value": value}}
+
+
+async def prep_server_kick(sess, body) -> dict:
+    """Remove the previewed members. Needs fresh sign-in, the typed word KICK, and the same count the preview showed."""
+    from modules import owner_member_cleanup as mc
+    expected = str(body.get("expected") or "").strip()
+    if not expected.isdigit():
+        return {"_error": (422, "Preview first, then remove.")}
+    got = await _kick_candidates(sess, body)
+    if isinstance(got, dict):
+        return got
+    gid, mode, value, found = got
+    todo = found["candidates"][:mc.MAX_KICK]
+    if len(todo) != int(expected):
+        return {"_error": (409, f"The list changed (now {len(todo)}, you previewed {expected}). Preview again.")}
+    if not todo:
+        return {"_error": (409, "Nobody matches.")}
+    async def fn():
+        res = await mc.kick(gid, [c["user_id"] for c in todo], f"Mass removal by owner ({mode})")
+        left = max(0, len(found["candidates"]) - res["kicked"])
+        return {"guild_id": gid, **res, "remaining": left,
+                "message": f"Removed {res['kicked']} member(s)" + (f", {res['failed']} failed" if res["failed"] else "")
+                           + (f". {res['stopped']}" if res["stopped"] else ".")}
+    return {"target": f"guild:{gid}", "fn": fn, "fresh": True, "confirm": "KICK", "detail": {"mode": mode, "value": value, "count": len(todo)}}
+
+
 async def prep_server_warns_clear(sess, body) -> dict:
     """Delete every warn in one server (all members). Needs fresh sign-in and the typed word CLEAR."""
     from modules import admin_inspect as ai
@@ -549,6 +610,8 @@ WRITES = {
     "owner_xp_set": ("inspect", 10, prep_xp_set),
     "owner_server_leave": ("servers", 3, prep_server_leave),
     "owner_server_warns_clear": ("servers", 5, prep_server_warns_clear),
+    "owner_server_kick_preview": ("servers", 10, prep_server_kick_preview),
+    "owner_server_kick": ("servers", 3, prep_server_kick),
     "owner_payment_reverse": ("money", 5, prep_payment_reverse),
     "owner_coupon_create": ("money", 10, prep_coupon_create),
     "owner_coupon_toggle": ("money", 20, prep_coupon_toggle),

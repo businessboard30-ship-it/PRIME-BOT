@@ -285,6 +285,39 @@
       box.appendChild(h("p", { text: p.permissions.length ? p.permissions.join(", ") : "No permissions at all." }));
       return box;
     }
+    function kickBox(gid, mainHere) {
+      var box = h("div", { class: "perm-box" }, h("h4", { text: "Remove members (main bot, your own server only)" }));
+      if (!mainHere) { box.appendChild(h("p", { class: "muted", text: "The main bot isn't in this server." })); return box; }
+      var mode = h("select", { "aria-label": "Who to remove" },
+        h("option", { value: "no_roles", text: "Members with no roles" }),
+        h("option", { value: "joined_within_hours", text: "Joined in the last N hours" }),
+        h("option", { value: "new_accounts_days", text: "Accounts newer than N days" }));
+      var val = h("input", { type: "text", inputmode: "numeric", placeholder: "N", "aria-label": "N", autocomplete: "off" });
+      var out = h("div", null), shown = null;
+      function body() { return { guild_id: gid, mode: mode.value, value: val.value.trim() }; }
+      var kickBtn = h("button", { class: "btn sm danger", text: "Remove them", onclick: function () {
+        if (!shown) return;
+        askConfirm({ title: "Remove " + shown.count + " member(s) from server " + gid + "?", body: "They can rejoin with an invite. Bots, admins and the owner are never touched.", word: "KICK", confirmText: "Remove", danger: true }).then(function (c) {
+          if (c === null) return;
+          var b = body(); b.expected = String(shown.count); b.confirm = c;
+          api("owner_server_kick", {}, b).then(function (r) { toast(r.message || "Done.", "ok"); shown = null; kickBtn.hidden = true; out.textContent = ""; }).catch(fail);
+        });
+      } });
+      kickBtn.hidden = true;
+      var pv = h("button", { class: "btn sm ghost", text: "Preview", onclick: function () {
+        shown = null; kickBtn.hidden = true;
+        api("owner_server_kick_preview", {}, body()).then(function (r) {
+          shown = r; out.textContent = "";
+          out.appendChild(h("p", { text: r.matched + " match" + (r.capped ? " (a run removes at most " + r.count + ")" : "") + ". " + r.protected + " skipped as protected. Scanned " + r.scanned + (r.truncated ? "+" : "") + " members." }));
+          if (r.sample.length) out.appendChild(h("p", { class: "muted", text: "First: " + r.sample.join(", ") }));
+          kickBtn.hidden = !r.count;
+        }).catch(fail);
+      } });
+      box.appendChild(h("div", { class: "form-grid" }, field("Who", mode), field("N", val, "Not needed for no roles.")));
+      box.appendChild(h("div", { class: "form-actions" }, pv, kickBtn));
+      box.appendChild(out);
+      return box;
+    }
     function inspect(given) {
       var id = (typeof given === "string" ? given : q.value).trim();
       if (!/^\d{10,20}$/.test(id)) { toast("Type a full server id to inspect it.", "bad"); return; }
@@ -318,6 +351,7 @@
           } }));
         });
         detail.appendChild(acts);
+        detail.appendChild(kickBox(gid, live.some(function (b) { return !b.clone_id; })));
       });
     }
     shell("servers", h("div", null, growthChart(30), h("div", { class: "owner-bar" }, q, which, h("label", null, left, " include left"),
