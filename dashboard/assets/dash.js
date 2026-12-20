@@ -341,6 +341,18 @@
     mods().forEach(function (m) { var s = statusOf(m.id); if (s) { total++; if (s === "on") on++; } });
     function stat(v, l) { return h("div", { class: "card stat rv" }, h("b", { text: String(v) }), h("span", { text: l })); }
     var quick = h("div", { class: "quick" });
+    var manage = h("div", { class: "quick" });
+    [["members", "users", "Member manager", "Search members, change roles and nicknames, warn, time out, kick or ban."],
+     ["bans", "gavel", "Banned members", "See who is banned, search by name or ID, unban or ban by ID."],
+     ["timeouts", "gavel", "Timeouts", "See who is timed out and remove timeouts early."],
+     ["roles", "shield-check", "Roles & permissions", "Create, edit and delete roles and set their permissions."],
+     ["channels", "scroll", "Channels", "Create, edit, lock channels, set slowmode and permission overrides."],
+     ["cleanup", "gavel", "Moderation tools", "Warning history, message list and bulk delete."]
+    ].forEach(function (x, i) {
+      manage.appendChild(h("div", { class: "card q rv", style: "--i:" + i }, icon(x[1]),
+        h("div", { class: "grow" }, h("a", { href: gpath(gid, x[0]), text: x[2] }), h("small", { text: x[3] })),
+        h("a", { class: "btn sm", href: gpath(gid, x[0]), text: "Open" })));
+    });
     mods().forEach(function (m, i) {
       var isToggle = m.fields.length && m.fields[0].key === "enabled" && !m.no_quick;
       var row = h("div", { class: "card q rv", style: "--i:" + Math.min(i, 12) }, icon(m.icon),
@@ -364,6 +376,8 @@
       h("div", { class: "stats" }, stat(g.members == null ? "–" : g.members.toLocaleString(), "Members"), stat(g.online == null ? "–" : g.online.toLocaleString(), "Online now"),
         stat(on + " / " + total, "Features on"), stat(g.premium ? "Active" : "Free", "Plan")),
       !g.premium ? h("div", { class: "notice rv" }, "Premium unlocks anti-raid filters, honeypot extras and more. ", h("a", { href: CFG.SITE_URL + "/pricing/", target: "_blank", rel: "noopener", text: "See plans" })) : null,
+      S.support ? null : h("h2", { text: "Server management" }),
+      S.support ? null : manage,
       h("h2", { text: "Quick controls" }), quick]);
   }
 
