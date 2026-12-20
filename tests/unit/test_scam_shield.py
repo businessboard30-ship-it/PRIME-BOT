@@ -540,7 +540,7 @@ def _channel(messages, can_read=True):
     return ch
 
 
-def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True, clone_id=None, swept=()):
+def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True, clone_id=None, swept=(), premium=True):
     from discord_bot.cogs import scam_shield as cog_mod
     guild = SimpleNamespace(id=555, me=object(), text_channels=channels)
     cog.bot.guilds = [guild]
@@ -550,6 +550,7 @@ def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True
     monkeypatch.setattr(ss, "backfill_done", AsyncMock(return_value=done))
     monkeypatch.setattr(ss, "seed_done", AsyncMock(return_value=seeded))
     monkeypatch.setattr(ss, "mark_backfill_done", AsyncMock())
+    monkeypatch.setattr(cog_mod.db, "is_guild_premium_active", AsyncMock(return_value=premium), raising=False)
     monkeypatch.setattr(ss, "swept_guilds", AsyncMock(return_value=set(swept)))
     monkeypatch.setattr(ss, "mark_guild_swept", AsyncMock())
     monkeypatch.setattr(ss, "guild_settings", AsyncMock(return_value={"enabled": enabled, "allowed_domains": ()}))
@@ -579,6 +580,18 @@ def test_sweep_saves_progress_per_server_and_skips_servers_already_done(cog, mon
     run(cog._sweep_history())
     assert ch2.seen == {}                                       # finished server not read again
     ss.mark_guild_swept.assert_not_awaited()
+
+
+def test_sweep_skips_servers_without_premium_but_a_forced_scan_covers_them(cog, monkeypatch):
+    ch = _channel([_msg("free $3500 at fatowin.com use GIFT")])
+    _sweep_cog(cog, monkeypatch, [ch], premium=False)
+    run(cog._sweep_history())
+    assert ch.seen == {}                                        # free server: no history look-back
+    ss.mark_guild_swept.assert_not_awaited()                    # not marked, so it is swept if the server buys Premium later
+    ch2 = _channel([_msg("hello")])
+    _sweep_cog(cog, monkeypatch, [ch2], premium=False)
+    run(cog._sweep_history(force=True))
+    assert ch2.seen["limit"] == ss.BACKFILL_PER_CHANNEL
 
 
 def test_a_forced_scan_ignores_saved_progress(cog, monkeypatch):
