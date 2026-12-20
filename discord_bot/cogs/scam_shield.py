@@ -231,6 +231,10 @@ class ScamShieldCog(commands.Cog):
                 me = guild.me
                 if not gs["enabled"] or me is None:
                     continue
+                # The history look-back is the heavy part (hundreds of messages in every channel), so it is a Premium
+                # perk. Live checks on new messages stay free for everyone. An owner "Force scan" still covers all.
+                if not force and not await db.is_guild_premium_active(guild.id, clone_id):
+                    continue
                 guilds += 1
                 for ch in guild.text_channels:
                     perms = ch.permissions_for(me)
