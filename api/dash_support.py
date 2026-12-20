@@ -500,13 +500,18 @@ async def prep_test_start(D, sess, body) -> dict:
         if not present:
             D._fail(409, "That bot is not in the server. Invite it first, then try again.")
         info = await D._guild_info(gid)
-        req = await store.create_request(cid, gid, info.get("name") or "Test server",
-                    str(owner["id"]), owner.get("username") or "Owner",
-                    await _bot_name(D), "Owner-created test session. No customer consent requested.")
+        existing = await store.latest_for_guild(gid, cid)
+        test_description = "Owner-created test session. No customer consent requested."
+        if existing and existing["status"] in store.LIVE:
+            if str(existing.get("customer_id")) != str(owner["id"]) or existing.get("description") != test_description:
+                D._fail(409, "This server already has a customer support request. Do not use the test shortcut on a customer request.")
+            req = existing
+        else:
+            req = await store.create_request(cid, gid, info.get("name") or "Test server",
+                        str(owner["id"]), owner.get("username") or "Owner",
+                        await _bot_name(D), test_description)
         if not req:
-            req = await store.latest_for_guild(gid, cid)
-            if not req or req["status"] not in store.LIVE:
-                D._fail(409, "Couldn't create a test support request for this server.")
+            D._fail(409, "Couldn't create a test support request for this server.")
         # Synthetic consent is short-lived and only created by this owner-only test route.
         req = await store.grant_consent(req["id"], 0.5)
         if not req:
