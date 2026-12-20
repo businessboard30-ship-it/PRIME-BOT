@@ -18,7 +18,7 @@ import logging
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from discord_bot.cogs._dm_support import GuildOnlyCog
 
 from database import db
@@ -213,13 +213,36 @@ class ReactionRolesCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] Could not load reaction role panels on startup: {e}")
             return
+        self._registered = set()
         for panel in panels:
             if not panel["roles"]:
                 continue
             view = ReactionRoleView(panel["roles"])
             self.bot.add_view(view, message_id=panel["message_id"])
+            self._registered.add(panel["message_id"])
         if panels:
             logger.info(f"[v0] Rebuilt {len(panels)} persistent reaction-role panel(s)")
+        self.sync_dashboard_panels.start()
+
+    async def cog_unload(self):
+        self.sync_dashboard_panels.cancel()
+
+    @tasks.loop(seconds=20)
+    async def sync_dashboard_panels(self):
+        """Panels posted from the web dashboard are written to the database by another process, so pick them up here."""
+        try:
+            panels = await db.get_all_reaction_role_panels(clone_id=getattr(self.bot, "clone_id", None))
+            for panel in panels:
+                mid = panel["message_id"]
+                if panel["roles"] and mid not in self._registered:
+                    self.bot.add_view(ReactionRoleView(panel["roles"]), message_id=mid)
+                    self._registered.add(mid)
+        except Exception:
+            logger.exception("[reaction-roles] dashboard panel sync failed")
+
+    @sync_dashboard_panels.before_loop
+    async def _before_sync(self):
+        await self.bot.wait_until_ready()
 
     group = app_commands.guild_only()(app_commands.Group(name="reactionrole", description="Self-assignable role panels"))
 
@@ -290,6 +313,7 @@ class ReactionRolesCog(GuildOnlyCog):
         view = ReactionRoleView(roles)
         await msg.edit(view=view)
         self.bot.add_view(view, message_id=mid)  # re-register with the updated button set
+        getattr(self, "_registered", set()).add(mid)
 
         await interaction.followup.send(f"✅ Added **{role.name}** to the panel.", ephemeral=True)
 

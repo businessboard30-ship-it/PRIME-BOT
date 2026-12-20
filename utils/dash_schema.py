@@ -173,6 +173,7 @@ MODULES: List[dict] = [
         "desc": "Choose which server events are written to your log channel.",
         "get": "get_automod_config", "set": "set_automod_config",
         "fields": [
+            F("log_channel_id", "Log channel", "channel", "Where these events are posted. Shared with Auto-moderation's log channel.", kind="text"),
             F("log_server_enabled", "Server changes", "toggle"),
             F("log_channels_enabled", "Channel changes", "toggle"),
             F("log_roles_enabled", "Role changes", "toggle"),

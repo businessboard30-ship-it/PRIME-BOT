@@ -274,6 +274,98 @@ async def server_health(D, sess, gid, src):
     return {"ok": True, "issues": issues}
 
 
+# ───────────────────────── reaction roles ─────────────────────────
+
+import re as _re
+RR_MAX_ROLES = 25
+_CUSTOM_EMOJI = _re.compile(r"^<(a?):([A-Za-z0-9_]{2,32}):(\d{15,25})>$")
+
+
+def _rr_emoji(raw):
+    """Button emoji for the Discord REST payload: None, a unicode emoji, or a custom <:name:id> emoji."""
+    e = str(raw or "").strip()
+    if not e:
+        return None, None
+    m = _CUSTOM_EMOJI.match(e)
+    if m:
+        return {"id": m.group(3), "name": m.group(2), "animated": bool(m.group(1))}, e
+    if len(e) > 16 or any(c.isalnum() and c.isascii() for c in e):
+        return False, None
+    return {"name": e}, e
+
+
+async def rr_panels(D, sess, gid, src):
+    panels = await db.get_reaction_role_panels_for_guild(gid, clone_id=D._cid())
+    return {"ok": True, "panels": [
+        {"channel_id": str(p["channel_id"]), "message_id": str(p["message_id"]),
+         "roles": [{"role_id": str(r["role_id"]), "label": r["label"], "emoji": r.get("emoji")} for r in p["roles"]]}
+        for p in panels]}
+
+
+async def rr_create(D, sess, gid, src):
+    meta = await D._meta(gid)
+    chans, role_ids = D._id_sets(meta)
+    cid = str(_get(src, "channel_id") or "")
+    if cid not in chans["text"]:
+        D._fail(422, "Pick a text channel to post the panel in.")
+    title = str(_get(src, "title") or "").strip()
+    desc = str(_get(src, "description") or "").strip() or "Tap a button below to get or remove a role."
+    if not 1 <= len(title) <= 100:
+        D._fail(422, "Give the panel a title (up to 100 characters).")
+    if len(desc) > 1000:
+        D._fail(422, "The description is too long (1000 characters max).")
+    raw_roles = _get(src, "roles")
+    if not isinstance(raw_roles, list) or not 1 <= len(raw_roles) <= RR_MAX_ROLES:
+        D._fail(422, f"Add between 1 and {RR_MAX_ROLES} roles to the panel.")
+    rows, seen = [], set()
+    role_names = {str(r.get("id")): r.get("name") for r in (meta.get("roles") or [])} if isinstance(meta, dict) else {}
+    for item in raw_roles:
+        item = item if isinstance(item, dict) else {}
+        rid = _snow(D, item.get("role_id"), "role")
+        if rid in seen:
+            D._fail(422, "A role can only be on a panel once.")
+        seen.add(rid)
+        problem = await _role_problem(D, gid, rid)
+        if problem:
+            D._fail(422, problem)
+        label = str(item.get("label") or role_names.get(str(rid)) or "Role").strip()[:80] or "Role"
+        emoji_obj, emoji_txt = _rr_emoji(item.get("emoji"))
+        if emoji_obj is False:
+            D._fail(422, "Emoji must be a single emoji, or a custom one like <:name:123456789012345678>.")
+        rows.append((rid, label, emoji_obj, emoji_txt))
+    buttons = []
+    for rid, label, emoji_obj, _t in rows:
+        b = {"type": 2, "style": 2, "label": label, "custom_id": f"rr:{rid}"}
+        if emoji_obj:
+            b["emoji"] = emoji_obj
+        buttons.append(b)
+    components = [{"type": 1, "components": buttons[i:i + 5]} for i in range(0, len(buttons), 5)]
+    msg = await D._post_to_channel(meta, int(cid), json_body={
+        "embeds": [{"title": title, "description": desc, "color": 0x5865F2}],
+        "components": components, "allowed_mentions": {"parse": []}})
+    mid = int(msg["id"])
+    for rid, label, _o, emoji_txt in rows:
+        await db.add_reaction_role(gid, int(cid), mid, rid, label, emoji_txt, int(sess["user"]["id"]), clone_id=D._cid())
+    await _audit(D, sess, gid, "reaction_roles", "Reaction role panel posted", None, f"{title[:60]} ({len(rows)} roles)")
+    return {"ok": True, "message_id": str(mid)}
+
+
+async def rr_delete(D, sess, gid, src):
+    mid = _snow(D, _get(src, "message_id"), "message")
+    panels = await db.get_reaction_role_panels_for_guild(gid, clone_id=D._cid())
+    panel = next((p for p in panels if int(p["message_id"]) == mid), None)
+    if panel is None:
+        D._fail(404, "That panel is already gone. Refresh the list.")
+    for r in panel["roles"]:
+        await db.remove_reaction_role(mid, int(r["role_id"]))
+    try:
+        await D._bot_request("DELETE", f"/channels/{int(panel['channel_id'])}/messages/{mid}", reason="Reaction role panel removed from the dashboard")
+    except Exception:
+        logger.warning("dashboard: couldn't delete reaction role panel message %s", mid, exc_info=True)
+    await _audit(D, sess, gid, "reaction_roles", "Reaction role panel removed", f"{len(panel['roles'])} roles", None)
+    return {"ok": True}
+
+
 HANDLERS = {
     "xp_member": ("GET", 60, xp_member),
     "xp_board": ("GET", 60, xp_board),
@@ -286,4 +378,7 @@ HANDLERS = {
     "warn_add": ("POST", 20, warn_add),
     "warns_clear": ("POST", 10, warns_clear),
     "timeout_set": ("POST", 10, timeout_set),
+    "rr_panels": ("GET", 60, rr_panels),
+    "rr_create": ("POST", 5, rr_create),
+    "rr_delete": ("POST", 10, rr_delete),
 }

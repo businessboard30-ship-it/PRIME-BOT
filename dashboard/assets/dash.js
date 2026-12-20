@@ -233,6 +233,7 @@
     nav.appendChild(link(gpath(gid, "moderation"), "gavel", "Moderation", modId === "moderation"));
     nav.appendChild(link(gpath(gid, "xp"), "star", "Members & XP", modId === "xp"));
     nav.appendChild(link(gpath(gid, "levelroles"), "shield-check", "Level rewards", modId === "levelroles"));
+    nav.appendChild(link(gpath(gid, "reactionroles"), "users", "Reaction roles", modId === "reactionroles"));
     nav.appendChild(link(gpath(gid, "warns"), "gavel", "Warns & timeouts", modId === "warns"));
     nav.appendChild(link(gpath(gid, "analytics"), "chart", "Analytics", modId === "analytics"));
     nav.appendChild(link(gpath(gid, "giveaways"), "star", "Giveaways", modId === "giveaways"));
@@ -2348,7 +2349,7 @@
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
+      var PAGES = { xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }
@@ -2441,6 +2442,55 @@
       h("div", { class: "card rv" }, h("h2", { text: "Add a reward" }), h("div", { class: "owner-bar" }, level, role, sBtn("Add", "primary", function () {
         return api("level_role_add", {}, { guild_id: gid, level: level.value.trim(), role_id: role.value }).then(function () { toast("Reward added.", "ok"); level.value = ""; load(); }).catch(sFail);
       }))), h("div", { class: "card rv" }, list)]);
+    load();
+  }
+
+  function renderReactionRoles(gid, main) {
+    var list = h("div", { class: "audit" }), picked = [], chips = h("div", { class: "audit" });
+    var chan = h("select", { "aria-label": "Channel" }, [h("option", { value: "", text: "Pick a channel" })].concat(S.meta.channels.text.map(function (c) { return h("option", { value: c.id, text: "#" + c.name }); })));
+    var title = sInp("Panel title"), desc = sInp("Description (optional)");
+    var role = h("select", { "aria-label": "Role" }, [h("option", { value: "", text: "Pick a role" })].concat(S.meta.roles.map(function (r) { return h("option", { value: r.id, text: r.name }); })));
+    var label = sInp("Button label (optional)"), emoji = sInp("Emoji (optional)");
+    function nameOf(id) { var r = S.meta.roles.filter(function (x) { return x.id === id; })[0]; return r ? r.name : "(deleted role)"; }
+    function chanOf(id) { var c = S.meta.channels.text.filter(function (x) { return x.id === id; })[0]; return c ? "#" + c.name : "(unknown channel)"; }
+    function drawPicked() {
+      chips.textContent = "";
+      picked.forEach(function (x, i) {
+        chips.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: (x.emoji ? x.emoji + " " : "") + x.label }), h("p", { class: "help", text: "Gives " + nameOf(x.role_id) })),
+          h("button", { class: "btn sm ghost", type: "button", text: "Remove", onclick: function () { picked.splice(i, 1); drawPicked(); } })));
+      });
+      if (!picked.length) chips.appendChild(h("p", { class: "muted", text: "No roles added to the new panel yet." }));
+    }
+    function load() {
+      return api("rr_panels", { guild_id: gid }).then(function (r) {
+        list.textContent = "";
+        r.panels.forEach(function (p) {
+          list.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: chanOf(p.channel_id) }),
+            h("p", { class: "help", text: p.roles.map(function (x) { return (x.emoji ? x.emoji + " " : "") + x.label; }).join(", ") })),
+            h("button", { class: "btn sm ghost", type: "button", text: "Delete panel", onclick: function () {
+              if (!window.confirm("Delete this panel and its message? Members keep the roles they already have.")) return;
+              api("rr_delete", {}, { guild_id: gid, message_id: p.message_id }).then(function () { toast("Panel deleted.", "ok"); load(); }).catch(sFail);
+            } })));
+        });
+        if (!r.panels.length) list.appendChild(h("p", { class: "muted", text: "No panels yet." }));
+      }).catch(sFail);
+    }
+    add(main, [sHead("Community", "Reaction roles", "Members tap a button to get or remove a role. I need Manage Roles, and my role must sit above every role on the panel. A new panel's buttons start working within about 20 seconds.", gid),
+      h("div", { class: "card rv" }, h("h2", { text: "New panel" }), h("div", { class: "owner-bar" }, chan, title, desc),
+        h("div", { class: "owner-bar" }, role, label, emoji, sBtn("Add role", "", function () {
+          if (!role.value) { toast("Pick a role first.", "bad"); return; }
+          if (picked.length >= 25) { toast("A panel holds up to 25 roles.", "bad"); return; }
+          if (picked.some(function (x) { return x.role_id === role.value; })) { toast("That role is already on the panel.", "bad"); return; }
+          picked.push({ role_id: role.value, label: label.value.trim() || nameOf(role.value), emoji: emoji.value.trim() });
+          role.value = ""; label.value = ""; emoji.value = ""; drawPicked();
+        })), chips,
+        h("div", { class: "owner-bar" }, sBtn("Post panel", "primary", function () {
+          return api("rr_create", {}, { guild_id: gid, channel_id: chan.value, title: title.value.trim(), description: desc.value.trim(), roles: picked }).then(function () {
+            toast("Panel posted.", "ok"); picked = []; title.value = ""; desc.value = ""; drawPicked(); load();
+          }).catch(sFail);
+        }))),
+      h("div", { class: "card rv" }, h("h2", { text: "Existing panels" }), list)]);
+    drawPicked();
     load();
   }
 
