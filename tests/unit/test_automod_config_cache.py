@@ -122,7 +122,7 @@ def test_expired_entry_is_served_stale_and_refreshed_in_background(env):
         for _ in range(20):                                       # many messages during the refresh -> still one query
             await d.get_automod_config(1)
         pool.gate.set()
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(d._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS + 0.1)
         assert pool.calls == 2
         assert (await d.get_automod_config(1))["anti_invite_enabled"] is True
     asyncio.run(go())
@@ -185,7 +185,7 @@ def test_db_failure_serves_last_known_config_then_recovers(env):
         d._automod_config_cache[(1, None)] = (d._automod_config_cache[(1, None)][0], time.monotonic() - 10_000)
         pool.fail = True
         got = await d.get_automod_config(1)                       # stale served, refresh fails in background
-        await asyncio.sleep(0.05)
+        await asyncio.sleep(d._AUTOMOD_REFRESH_BATCH_DELAY_SECONDS + 0.1)
         assert got["anti_invite_enabled"] is True
         calls = pool.calls
         for _ in range(10):
