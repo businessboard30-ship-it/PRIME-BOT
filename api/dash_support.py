@@ -45,8 +45,8 @@ CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 SECRET_KEY_RE = re.compile(r"token|secret|password|passwd|authorization|api_?key|cookie", re.I)
 
 # What the owner may do while inside a customer's server. Settings and their direct helpers only.
-SUPPORT_GET = frozenset({"me", "guild", "meta", "config", "export", "audit", "welcome_preview", "schedules", "quarantine",
-                         "autoresponders", "announcements", "music", "billing", "level_roles", "server_health", "rr_panels"})
+SUPPORT_GET = frozenset({"me", "guild", "meta", "config", "export", "welcome_preview", "schedules", "quarantine",
+                         "autoresponders", "announcements", "music", "level_roles", "server_health", "rr_panels"})
 SUPPORT_POST = frozenset({"save", "reset", "import_check", "schedule_add", "schedule_delete", "quarantine_role_set",
                           "autoresponder_add", "autoresponder_delete", "announcement_add", "announcement_delete",
                           "bot_action", "level_role_add", "level_role_remove", "rr_create", "rr_delete", "support_exit", "logout"})
@@ -56,7 +56,7 @@ SUPPORT_REVIEWED_DENIED = frozenset({
     "raid_review", "raid_action", "warn_remove", "warn_add", "warns_clear", "timeout_set", "applications",
     "application_submissions", "tickets", "ticket_messages", "giveaway_start", "giveaways", "moderation", "analytics",
     "checkout", "dropbox", "dropbox_delivery", "dropbox_read", "dropbox_send", "dropbox_delete", "xp_member", "xp_board",
-    "xp_change", "xp_reset_server"})
+    "xp_change", "xp_reset_server", "audit", "billing"})
 CUSTOMER_ACTIONS = frozenset({"support_status", "support_request", "support_consent", "support_revoke"})
 OWNER_GET = frozenset({"owner_support_requests", "owner_support_request", "owner_support_audit"})
 OWNER_POST = frozenset({"owner_support_start", "owner_support_end", "owner_support_status"})
