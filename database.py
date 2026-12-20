@@ -630,6 +630,12 @@ class Database:
     def __init__(self):
         # asyncpg wants postgres:// or postgresql://, both work
         self.dsn = DATABASE_URL
+        # Refresh batching is event-loop-bound. Keep its queue, drain task and
+        # semaphore on this Database instance rather than sharing them across
+        # instances/tests that may run on different asyncio loops.
+        self._automod_refresh_gate = None
+        self._automod_refresh_pending = {}
+        self._automod_refresh_drain = None
 
     async def init(self):
         """Create tables if they don't exist yet (safe to run on every cold start).
@@ -9125,10 +9131,10 @@ class Database:
 
     def _automod_refresh_semaphore(self) -> "asyncio.Semaphore":
         loop = asyncio.get_running_loop()
-        gate = Database._automod_refresh_gate
+        gate = self._automod_refresh_gate
         if gate is None or gate[0] is not loop:
             gate = (loop, asyncio.Semaphore(self._AUTOMOD_REFRESH_CONCURRENCY))
-            Database._automod_refresh_gate = gate
+            self._automod_refresh_gate = gate
         return gate[1]
 
     _AUTOMOD_REFRESH_BATCH_DELAY_SECONDS = 0.3
