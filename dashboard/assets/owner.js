@@ -299,12 +299,16 @@
         var gid = String(j.guild_id), mainHere = j.bots.some(function (b) { return !b.clone_id && !b.left_at; });
         var acts = h("div", { class: "form-actions" });
         acts.appendChild(h("button", { class: "btn sm ghost", text: "Clear all warns", onclick: function () {
-          if (!window.confirm("Delete every warn in server " + gid + " (all members)? This can't be undone.")) return;
-          api("owner_server_warns_clear", {}, { guild_id: gid, confirm: "CLEAR" }).then(function (r) { toast(r.message || "Done.", "ok"); }).catch(fail);
+          askConfirm({ title: "Clear every warn in server " + gid + "?", body: "All members. This can't be undone.", word: "CLEAR", confirmText: "Clear", danger: true }).then(function (c) {
+            if (c === null) return;
+            api("owner_server_warns_clear", {}, { guild_id: gid, confirm: c }).then(function (r) { toast(r.message || "Done.", "ok"); }).catch(fail);
+          });
         } }));
         if (mainHere) acts.appendChild(h("button", { class: "btn sm danger", text: "Make the bot leave", onclick: function () {
-          if (!window.confirm("Make the main bot leave server " + gid + "? It stays gone until someone re-invites it.")) return;
-          api("owner_server_leave", {}, { guild_id: gid, confirm: "LEAVE" }).then(function (r) { toast(r.message || "Left.", "ok"); inspect(gid); }).catch(fail);
+          askConfirm({ title: "Make the main bot leave server " + gid + "?", body: "It stays gone until someone re-invites it.", word: "LEAVE", confirmText: "Leave", danger: true }).then(function (c) {
+            if (c === null) return;
+            api("owner_server_leave", {}, { guild_id: gid, confirm: c }).then(function (r) { toast(r.message || "Left.", "ok"); inspect(gid); }).catch(fail);
+          });
         } }));
         detail.appendChild(acts);
       });
