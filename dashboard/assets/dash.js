@@ -115,15 +115,15 @@
     }
     var exit = h("button", { class: "btn sm sb-exit", type: "button", text: "Exit Support Mode" });
     exit.addEventListener("click", function () { exit.disabled = true; exitSupport(); });
-    var bar = h("div", { id: "support-banner", class: "support-banner", role: "status" },
+    var info = h("div", { class: "sb-info" },
       h("strong", { class: "sb-title", text: "OWNER SUPPORT MODE ACTIVE" }),
       h("span", { class: "sb-item", text: "Server: " + S.support.guild_name + " (" + S.support.guild_id + ")" }),
       h("span", { class: "sb-item", text: "Bot: " + S.support.bot_name + (S.support.clone_id ? " (clone #" + S.support.clone_id + ")" : "") }),
-      h("span", { class: "sb-item", text: "Customer: " + (S.support.customer_name || "unknown") + " (" + S.support.customer_id + ")" }),
-      left, exit);
-    document.body.insertBefore(bar, document.body.firstChild);
-    function size() { document.documentElement.style.setProperty("--sbh", bar.offsetHeight + "px"); }
-    size(); window.addEventListener("resize", size);
+      h("span", { class: "sb-item", text: "Customer: " + (S.support.customer_name || "unknown") + " (" + S.support.customer_id + ")" }));
+    var toggle = h("button", { class: "sb-toggle", type: "button", "aria-expanded": "false", title: "Show support session details", text: "SUPPORT" });
+    var bar = h("div", { id: "support-banner", class: "support-banner", role: "status" }, info, h("div", { class: "sb-row" }, toggle, left, exit));
+    toggle.addEventListener("click", function () { var o = bar.classList.toggle("open"); toggle.setAttribute("aria-expanded", String(o)); });
+    document.body.appendChild(bar);
     tick(); supTimer = setInterval(tick, 1000);
   }
   function loadMe(me) { S.user = me.user; S.servers = me.servers; S.unread = me.unread || 0; S.msgUnread = me.msg_unread || 0; S.isOwner = !!me.is_owner; S.ownerSections = me.owner_sections || []; }
