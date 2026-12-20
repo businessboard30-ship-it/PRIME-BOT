@@ -24,7 +24,7 @@ Status: PLAN ONLY. Nothing has been built. Based on a read of the repo at `main`
 | Wizard | "Customize Card" in the `/welcome` wizard, 3 tabs (Background, Layout, Text), preset menu, **live preview**, Reset, Done | `_views_card_customize.py` `build_customize_view` |
 | Look options | banner (top/bottom/none), dim, avatar side/shape, centered layout, 10 fonts, brackets, 6 text colors, crop focus (incl. smart crop), 6 card ratios + auto ratio, ring, soft edge, shadow, big name, glass, auto contrast, custom heading, member number | `modules/welcome_card.py` `ULTRA_*`, `parse_ultra_options`, `_draw_custom_bg_card` |
 | DM | **Already exists**: delivery mode "Post in channel" or "Direct message the member" | `WelcomeDeliverySelect` (`delivery_mode`) |
-| Money | One-time Ultra pack (`ULTRA_PACK_FEE_USD = 1.99`) + card pack; 5-day free trial; non-unlocked users get a watermarked preview and nothing is stored | `config.py`, `database.py` `start_ultra_trial` |
+| Money | One-time Ultra pack (`ULTRA_PACK_FEE_USD = 4.99`) + card pack; 5-day free trial; non-unlocked users get a watermarked preview and nothing is stored | `config.py`, `database.py` `start_ultra_trial` |
 
 So the real gaps are: more than one image, rotation, per-image control, frames/borders, effects, free positioning,
 saved designs, and "channel + DM" / DM fallback.
@@ -158,11 +158,11 @@ Premium. Buying Plus also keeps Premium active, so one check covers both: `db.is
 | Server has | Old Ultra features (1 picture, current look options) | Studio features (gallery, rotation, frames, positioning, effects, borders, saved designs) |
 | --- | --- | --- |
 | Nothing | Preview only, watermarked, nothing stored (unchanged) | Locked, preview only |
-| **One-time Ultra pack only ($1.99)** | Yes, exactly as today | **No** (shows "Studio is part of Premium") |
+| **One-time Ultra pack only ($4.99)** | Yes, exactly as today | **No** (shows "Studio is part of Premium") |
 | **Premium** (monthly, yearly) or **Premium Plus** | Yes | **Yes** |
 | 5-day Ultra trial | Yes, as today | **No** (trial stays Ultra-only) |
 
-Nothing changes for the $1.99 pack: price, what it covers, and what buyers already own. No refunds or migrations are needed.
+The one-time Ultra pack remains a separate unlock; existing owners keep their access. No refunds or migrations are needed.
 
 **Rules so gating cannot be bypassed or cause harm:**
 1. **Check on the server, not only in the buttons.** The wizard hides locked controls, but Save/Apply and the **welcome render at join time** also check `is_guild_premium_active`. Same approach as the level-card wizard (it checks when Save is pressed).
