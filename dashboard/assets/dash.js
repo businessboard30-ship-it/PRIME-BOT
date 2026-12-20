@@ -146,7 +146,7 @@
   function exitSupport() {
     api("support_exit", {}, {}).catch(function () {}).then(function () { leaveSupport("Support mode ended."); });
   }
-  var SUPPORT_HIDDEN = /\/(moderation|xp|warns|analytics|giveaways|raid|applications|tickethistory|billing|support)$/;
+  var SUPPORT_HIDDEN = /\/(moderation|xp|warns|analytics|giveaways|raid|applications|tickethistory|audit|billing|support)$/;
 
   function signedOut(msg) {
     localStorage.removeItem(KEY); S.sid = S.user = S.servers = null; S.guild = null; S.unread = 0; S.msgUnread = 0; S.isOwner = false; S.ownerSections = []; S.inbox = null;
