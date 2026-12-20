@@ -1,5 +1,4 @@
-/* Dashboard theme: Auto / Light / Dark, plus a colour style (single-colour palettes and "mix" styles that keep the top bar and
-   sidebar in one scheme and the page in the other). Loaded in <head> (before first paint) so there is no dark flash.
+/* Dashboard theme: Auto / Light / Dark plus complete dashboard-wide colour palettes. Loaded in <head> (before first paint) so there is no dark flash.
    The only things stored in the browser are display preferences under "primebot.dash.theme" and "primebot.dash.look" (never a secret). */
 (function () {
   "use strict";
@@ -30,21 +29,19 @@
   function resolve(mode) { return mode === "auto" ? (mq && mq.matches ? "light" : "dark") : mode; }
 
   function paint() {
-    var mode = read(), look = readLook(), mixed = !!look.content;
-    var eff = mixed ? look.content : resolve(mode);
+    var mode = read(), look = readLook();
+    var eff = resolve(mode);
     root.setAttribute("data-theme", eff);
     root.setAttribute("data-look", look.id);
-    if (mixed) root.setAttribute("data-chrome", look.chrome); else root.removeAttribute("data-chrome");
     root.setAttribute("data-theme-mode", mode);
     var scheme = document.getElementById("metaScheme"), tc = document.getElementById("metaTheme");
     if (scheme) scheme.setAttribute("content", eff);
-    if (tc) tc.setAttribute("content", mixed ? look.bar : (eff === "light" ? "#ffffff" : "#121212"));
+    if (tc) tc.setAttribute("content", eff === "light" ? "#ffffff" : "#121212");
     var b = document.getElementById("themeBtn");
     if (b) {
-      b.disabled = mixed;
-      b.textContent = mixed ? "Theme: Mixed" : "Theme: " + LABEL[mode];
-      b.setAttribute("aria-label", mixed ? "Light and dark are set by the mixed style. Pick another style to change them."
-                                         : "Colour theme: " + LABEL[mode] + ". Activate to change.");
+      b.disabled = false;
+      b.textContent = "Theme: " + LABEL[mode];
+      b.setAttribute("aria-label", "Display mode: " + LABEL[mode] + ". Activate to change.");
     }
     var sel = document.getElementById("lookSel");
     if (sel && sel.value !== look.id) sel.value = look.id;
