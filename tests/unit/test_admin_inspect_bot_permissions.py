@@ -31,3 +31,36 @@ def test_clone_and_missing_token_are_reported_not_raised(monkeypatch):
     monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
     out = asyncio.run(ai.bot_permissions(GUILD, None))
     assert out["available"] is False
+
+
+def test_leave_refuses_clones_and_missing_token(monkeypatch):
+    import config
+    ok, msg = asyncio.run(ai.leave_guild(GUILD, 7))
+    assert ok is False and "Clone" in msg
+    monkeypatch.setattr(config, "DISCORD_BOT_TOKEN", "")
+    ok, _ = asyncio.run(ai.leave_guild(GUILD, None))
+    assert ok is False
+
+
+def test_clear_warns_counts_deleted_rows(monkeypatch):
+    class Conn:
+        async def execute(self, sql, gid):
+            assert "DELETE FROM user_warns WHERE chat_id" in sql and gid == GUILD
+            return "DELETE 4"
+    class Acq:
+        async def __aenter__(self): return Conn()
+        async def __aexit__(self, *a): return False
+    class Pool:
+        def acquire(self): return Acq()
+    async def pool(): return Pool()
+    monkeypatch.setattr(ai, "_pool", pool)
+    assert asyncio.run(ai.clear_warns(GUILD)) == 4
+
+
+def test_new_owner_writes_are_registered_and_gated():
+    from api import dash_owner
+    assert dash_owner.WRITES["owner_server_leave"][0] == "servers"
+    assert dash_owner.WRITES["owner_server_warns_clear"][0] == "servers"
+    for name in ("prep_server_leave", "prep_server_warns_clear"):
+        plan = asyncio.run(getattr(dash_owner, name)({}, {"guild_id": "nope"}))
+        assert plan["_error"][0] == 422

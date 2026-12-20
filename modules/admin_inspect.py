@@ -307,6 +307,47 @@ async def bot_permissions(guild_id: int, clone_id: Optional[int], owner_id: Opti
             "missing": [n for n in RECOMMENDED if n not in names]}
 
 
+async def leave_guild(guild_id: int, clone_id: Optional[int] = None) -> Tuple[bool, str]:
+    """Makes the MAIN bot leave one server over Discord REST. Returns (ok, message); never raises.
+    Clones are not covered (their tokens aren't on the web process). A bot that owns the server can't leave it."""
+    import aiohttp
+    from config import DISCORD_BOT_TOKEN
+    if clone_id is not None:
+        return False, "Clone bots can't be made to leave from the dashboard."
+    if not DISCORD_BOT_TOKEN:
+        return False, "No bot token on the web process."
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10),
+                                         headers={"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}) as ses:
+            async with ses.delete(f"https://discord.com/api/v10/users/@me/guilds/{guild_id}") as r:
+                if r.status in (200, 204):
+                    pass
+                elif r.status == 404:
+                    return False, "The bot is not in that server."
+                else:
+                    return False, f"Discord refused ({r.status})."
+    except Exception:
+        logger.exception("leave guild failed")
+        return False, "Couldn't reach Discord."
+    try:
+        from database import db
+        await db.mark_discord_guild_left(guild_id, None)   # the bot's own leave event does this too; harmless twice
+    except Exception:
+        logger.exception("leave guild: marking the row left failed")
+    return True, "The bot left the server."
+
+
+async def clear_warns(guild_id: int) -> int:
+    """Deletes every warn recorded in one server (all members). Returns how many rows went."""
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        res = await conn.execute("DELETE FROM user_warns WHERE chat_id = $1", int(guild_id))
+    try:
+        return int(res.rsplit(" ", 1)[-1])
+    except (ValueError, AttributeError):
+        return 0
+
+
 def premium_active(expires_at: Optional[datetime], grace_days: int = 0,
                    now: Optional[datetime] = None) -> bool:
     if expires_at is None:
