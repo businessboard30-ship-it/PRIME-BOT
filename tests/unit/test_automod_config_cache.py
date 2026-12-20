@@ -20,6 +20,16 @@ class _Conn:
             raise ConnectionError("db down")
         return None if snapshot is None else dict(snapshot)
 
+    async def fetch(self, sql, guild_ids, clone_id):
+        # Match the batched stale-refresh query used by Database._automod_drain_refreshes.
+        self.pool.calls += 1
+        snapshots = [dict(row) for (gid, cid), row in self.pool.rows.items()
+                     if gid in guild_ids and cid == clone_id]
+        await self.pool.gate.wait()
+        if self.pool.fail:
+            raise ConnectionError("db down")
+        return snapshots
+
 
 class _Acq:
     def __init__(self, pool):
