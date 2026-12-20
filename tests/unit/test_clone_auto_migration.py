@@ -69,6 +69,10 @@ def with_db(fn, data=""):
         conn = await asyncpg.connect(PG_URL)
         schema = "am_test_" + os.urandom(3).hex()
         try:
+            # Each test gets a fresh schema. Clear per-process DDL memoization so
+            # CREATE TABLE IF NOT EXISTS runs in this isolated schema as well.
+            from modules import clone_redirect
+            clone_redirect._ready.clear()
             await conn.execute(f"CREATE SCHEMA {schema}; SET search_path TO {schema}")
             await conn.execute(SCHEMA)
             if data:
