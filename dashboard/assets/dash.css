@@ -519,15 +519,15 @@ body.paying{overflow:hidden}
 
 /* Owner environment settings: searchable, readable variable picker */
 .owner-env-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:10px;margin-top:12px}
-.owner-env-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-width:0;padding:14px 16px;border:1px solid var(--line,rgba(127,127,127,.22));border-radius:12px;background:var(--surface,transparent);color:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
-.owner-env-item:hover,.owner-env-item.active{border-color:var(--accent,#7187ff);background:var(--surface-2,rgba(127,127,127,.08))}
+.owner-env-item{display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;min-width:0;padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface,transparent);color:inherit;text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.owner-env-item:hover,.owner-env-item.active{border-color:var(--accent);background:var(--surface-2)}
 .owner-env-item-main{display:flex;flex-direction:column;gap:4px;min-width:0}
 .owner-env-item-main strong{font-size:14px;font-weight:650}
 .owner-env-item-main small{font-size:11px;opacity:.68;overflow-wrap:anywhere}
 .owner-env-item-status{display:flex;align-items:center;gap:7px;flex-shrink:0;font-size:12px;opacity:.82;text-align:right}
 .owner-env-item-status small{display:block;font-size:10px}
-.owner-env-dot{width:8px;height:8px;border-radius:50%;background:#d59b45;flex-shrink:0}
-.owner-env-dot.set{background:#25a56a}
+.owner-env-dot{width:8px;height:8px;border-radius:50%;background:var(--gold);flex-shrink:0}
+.owner-env-dot.set{background:var(--ok)}
 .owner-env-editor{margin-top:14px}
 .owner-env-editor label{display:block;margin:12px 0 6px;font-weight:600}
 .owner-env-editor .field,.owner-env-editor input{width:100%;box-sizing:border-box}
