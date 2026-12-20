@@ -266,7 +266,8 @@ def test_expired_guilds_refresh_in_one_batched_query(env):
             await asyncio.sleep(0.01)
 
         assert pool.calls == 1                                            # one batch query, not 40 pool acquisitions
-        assert all((await d.get_automod_config(g))["anti_invite_enabled"] for g in range(1, 41))
+        refreshed = [await d.get_automod_config(g) for g in range(1, 41)]
+        assert all(row["anti_invite_enabled"] for row in refreshed)
     asyncio.run(go())
 
 
