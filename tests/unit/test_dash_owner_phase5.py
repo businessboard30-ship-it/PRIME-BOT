@@ -164,12 +164,13 @@ def test_register_ok_and_token_never_leaks(p5, caplog):
     assert TOKEN not in json.dumps(j) and TOKEN not in json.dumps(p5.audit_rows) and TOKEN not in caplog.text
 
 
-def test_register_refuses_second_clone_and_bad_tokens(p5):
+def test_register_allows_multiple_clones_and_rejects_bad_tokens(p5):
     fresh(p5)
     p5.st["owned"] = [dict(CLONE)]
     s, j, _ = call("POST", token="owner", body={"action": "owner_clone_register", "token": TOKEN, "confirm": "REGISTER"})
-    assert s == 422 and "relink" in j["message"].lower() and p5.audit_rows[-1]["result"] == "denied"
-    p5.st["owned"] = []
+    # Multiple clones per owner are supported; an existing clone is not a reason
+    # to block a new, separately validated bot registration.
+    assert s == 200 and j["clone_id"] == "9" and p5.audit_rows[-1]["result"] == "ok"
     for bad in ("", "short", "has space " * 6, TOKEN + "!"):
         dash._owner_hits.clear()
         assert call("POST", token="owner", body={"action": "owner_clone_register", "token": bad, "confirm": "REGISTER"})[0] == 422
