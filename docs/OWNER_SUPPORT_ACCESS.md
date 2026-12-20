@@ -33,7 +33,7 @@ One system that lets the bot owner configure a server for an administrator who c
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SUPPORT_SESSION_MINUTES` | 60 (5..240) | Length of one support session. Hard cap, never extends. |
+| `SUPPORT_SESSION_MINUTES` | 120 (5..240) | Length of one support session. Hard cap, never extends. |
 | `SUPPORT_CONSENT_DEFAULT_HOURS` | 24 | Default access window offered to the administrator. |
 | `SUPPORT_CONSENT_MAX_HOURS` | 72 (max 168) | Longest window an administrator may grant. |
 | `SUPPORT_REQUEST_COOLDOWN_MINUTES` | 10 | Wait before the same server opens another request after one ends. |

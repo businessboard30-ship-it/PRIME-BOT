@@ -961,7 +961,7 @@ DASH_OWNER_IDS = set(DISCORD_CLONE_ADMIN_IDS) | _id_set_from_env("DASH_OWNER_IDS
 # SUPPORT_SESSION_MINUTES: how long one support session lasts (a hard cap; it never extends, the owner starts a new one).
 # SUPPORT_CONSENT_DEFAULT_HOURS / SUPPORT_CONSENT_MAX_HOURS: what the admin is offered and the most they can grant.
 # SUPPORT_REQUEST_COOLDOWN_MINUTES: how soon the same person may open another request after one ends.
-SUPPORT_SESSION_MINUTES = max(5, min(int(os.getenv("SUPPORT_SESSION_MINUTES", "60")), 240))
+SUPPORT_SESSION_MINUTES = max(5, min(int(os.getenv("SUPPORT_SESSION_MINUTES", "120")), 240))
 SUPPORT_CONSENT_DEFAULT_HOURS = max(1, min(int(os.getenv("SUPPORT_CONSENT_DEFAULT_HOURS", "24")), 72))
 SUPPORT_CONSENT_MAX_HOURS = max(1, min(int(os.getenv("SUPPORT_CONSENT_MAX_HOURS", "72")), 168))
 SUPPORT_REQUEST_COOLDOWN_MINUTES = max(0, int(os.getenv("SUPPORT_REQUEST_COOLDOWN_MINUTES", "10")))
