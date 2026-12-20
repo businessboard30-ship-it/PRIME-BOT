@@ -4,19 +4,18 @@
   "use strict";
   var KEY = "primebot.dash.theme", MODES = ["auto", "light", "dark"], LABEL = { auto: "Auto", light: "Light", dark: "Dark" };
   var LOOK_KEY = "primebot.dash.look";
-  // content = the scheme the page is locked to; chrome = the scheme of the top bar and sidebar; bar = browser toolbar colour
   var LOOKS = [
-    { id: "classic", label: "Classic", group: "Single colour" },
-    { id: "ocean", label: "Ocean", group: "Single colour" },
-    { id: "forest", label: "Forest", group: "Single colour" },
-    { id: "sunset", label: "Sunset", group: "Single colour" },
-    { id: "rose", label: "Rose", group: "Single colour" },
-    { id: "violet", label: "Violet", group: "Single colour" },
-    { id: "mix-midnight", label: "Midnight mix", group: "Mixed (bars and page differ)", content: "light", chrome: "dark", bar: "#14161c" },
-    { id: "mix-ocean", label: "Ocean mix", group: "Mixed (bars and page differ)", content: "light", chrome: "dark", bar: "#0e1a2b" },
-    { id: "mix-forest", label: "Forest mix", group: "Mixed (bars and page differ)", content: "light", chrome: "dark", bar: "#0f2119" },
-    { id: "mix-sunset", label: "Sunset mix", group: "Mixed (bars and page differ)", content: "light", chrome: "dark", bar: "#231611" },
-    { id: "mix-daylight", label: "Daylight mix", group: "Mixed (bars and page differ)", content: "dark", chrome: "light", bar: "#ffffff" }
+    { id: "classic", label: "Classic", group: "Full dashboard" },
+    { id: "ocean", label: "Ocean", group: "Full dashboard" },
+    { id: "forest", label: "Forest", group: "Full dashboard" },
+    { id: "sunset", label: "Sunset", group: "Full dashboard" },
+    { id: "rose", label: "Rose", group: "Full dashboard" },
+    { id: "violet", label: "Violet", group: "Full dashboard" },
+    { id: "mix-midnight", label: "Midnight", group: "Full dashboard" },
+    { id: "mix-ocean", label: "Ocean Night", group: "Full dashboard" },
+    { id: "mix-forest", label: "Forest Night", group: "Full dashboard" },
+    { id: "mix-sunset", label: "Sunset Night", group: "Full dashboard" },
+    { id: "mix-daylight", label: "Daylight", group: "Full dashboard" }
   ];
   function lookById(id) { for (var i = 0; i < LOOKS.length; i++) if (LOOKS[i].id === id) return LOOKS[i]; return LOOKS[0]; }
   function readLook() { try { return lookById(localStorage.getItem(LOOK_KEY)); } catch (e) { return LOOKS[0]; } }
