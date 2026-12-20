@@ -236,6 +236,77 @@ async def server_extras(guild_id: int) -> dict:
     }
 
 
+# Discord permission bits, in the order the dashboard lists them.
+PERMISSION_BITS = [
+    ("Administrator", 3), ("Manage Server", 5), ("Manage Roles", 28), ("Manage Channels", 4),
+    ("Manage Webhooks", 29), ("Manage Messages", 13), ("Manage Nicknames", 27), ("Manage Threads", 34),
+    ("Manage Expressions", 30), ("View Audit Log", 7), ("Kick Members", 1), ("Ban Members", 2),
+    ("Moderate Members", 40), ("Create Invite", 0), ("View Channels", 10), ("Send Messages", 11),
+    ("Send Messages in Threads", 38), ("Create Public Threads", 35), ("Embed Links", 14),
+    ("Attach Files", 15), ("Add Reactions", 6), ("Use External Emojis", 18), ("Mention Everyone", 17),
+    ("Read Message History", 16), ("Use Application Commands", 31), ("Connect", 20), ("Speak", 21),
+]
+ADMINISTRATOR = 1 << 3
+# What the bot needs to do its usual work; reported when missing.
+RECOMMENDED = ["View Channels", "Send Messages", "Embed Links", "Attach Files", "Read Message History",
+               "Add Reactions", "Manage Roles", "Manage Messages"]
+
+
+def permission_names(bits: int) -> List[str]:
+    """Names of the permissions set in `bits`; Administrator implies every one of them."""
+    if bits & ADMINISTRATOR:
+        return [n for n, _ in PERMISSION_BITS]
+    return [n for n, b in PERMISSION_BITS if bits & (1 << b)]
+
+
+def compute_base_permissions(guild_id: int, owner_id: Optional[int], member_id: int,
+                             member_role_ids: List[int], roles: List[dict]) -> int:
+    """Server-level permissions of one member: @everyone role plus their roles; the owner has all."""
+    if owner_id is not None and int(owner_id) == int(member_id):
+        return (1 << 53) - 1
+    by_id = {int(r["id"]): int(r.get("permissions") or 0) for r in roles}
+    bits = by_id.get(int(guild_id), 0)
+    for rid in member_role_ids:
+        bits |= by_id.get(int(rid), 0)
+    return bits
+
+
+async def bot_permissions(guild_id: int, clone_id: Optional[int], owner_id: Optional[int] = None) -> dict:
+    """The main bot's server-level permissions in one server, read over Discord REST (works from the web
+    process). Clones are not covered: their tokens aren't available here. Never raises."""
+    import aiohttp
+    from config import DISCORD_BOT_TOKEN
+    if clone_id is not None:
+        return {"available": False, "reason": "Clone bots can't be checked from the dashboard."}
+    if not DISCORD_BOT_TOKEN:
+        return {"available": False, "reason": "No bot token on the web process."}
+    base = "https://discord.com/api/v10"
+    hdr = {"Authorization": f"Bot {DISCORD_BOT_TOKEN}"}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10), headers=hdr) as ses:
+            async with ses.get(f"{base}/users/@me") as r:
+                if r.status != 200:
+                    return {"available": False, "reason": f"Discord said {r.status}."}
+                bot_id = int((await r.json())["id"])
+            async with ses.get(f"{base}/guilds/{guild_id}/members/{bot_id}") as r:
+                if r.status in (403, 404):
+                    return {"available": False, "reason": "The bot is not in that server."}
+                if r.status != 200:
+                    return {"available": False, "reason": f"Discord said {r.status}."}
+                member_roles = [int(x) for x in (await r.json()).get("roles", [])]
+            async with ses.get(f"{base}/guilds/{guild_id}/roles") as r:
+                if r.status != 200:
+                    return {"available": False, "reason": f"Discord said {r.status}."}
+                roles = await r.json()
+    except Exception:
+        logger.exception("bot permission lookup failed")
+        return {"available": False, "reason": "Couldn't reach Discord."}
+    bits = compute_base_permissions(guild_id, owner_id, bot_id, member_roles, roles)
+    names = permission_names(bits)
+    return {"available": True, "administrator": bool(bits & ADMINISTRATOR), "permissions": names,
+            "missing": [n for n in RECOMMENDED if n not in names]}
+
+
 def premium_active(expires_at: Optional[datetime], grace_days: int = 0,
                    now: Optional[datetime] = None) -> bool:
     if expires_at is None:

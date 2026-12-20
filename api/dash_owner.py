@@ -135,7 +135,13 @@ async def server(q) -> dict:
     if not rows:
         return {"_error": (404, "The bot has never been in that server.")}
     extras = await ai.server_extras(gid)
-    return {"guild_id": gid, "bots": rows, **extras}
+    # Permissions the main bot holds in this server (only while it is still in it).
+    main = next((r for r in rows if r.get("clone_id") is None), None)
+    if main and main.get("left_at") is None:
+        perms = await ai.bot_permissions(gid, None, main.get("owner_id"))
+    else:
+        perms = {"available": False, "reason": "The main bot is not in this server."}
+    return {"guild_id": gid, "bots": rows, "bot_permissions": perms, **extras}
 
 
 async def user(q) -> dict:
