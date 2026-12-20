@@ -540,7 +540,7 @@ def _channel(messages, can_read=True):
     return ch
 
 
-def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True, clone_id=None):
+def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True, clone_id=None, swept=()):
     from discord_bot.cogs import scam_shield as cog_mod
     guild = SimpleNamespace(id=555, me=object(), text_channels=channels)
     cog.bot.guilds = [guild]
@@ -550,6 +550,8 @@ def _sweep_cog(cog, monkeypatch, channels, enabled=True, done=False, seeded=True
     monkeypatch.setattr(ss, "backfill_done", AsyncMock(return_value=done))
     monkeypatch.setattr(ss, "seed_done", AsyncMock(return_value=seeded))
     monkeypatch.setattr(ss, "mark_backfill_done", AsyncMock())
+    monkeypatch.setattr(ss, "swept_guilds", AsyncMock(return_value=set(swept)))
+    monkeypatch.setattr(ss, "mark_guild_swept", AsyncMock())
     monkeypatch.setattr(ss, "guild_settings", AsyncMock(return_value={"enabled": enabled, "allowed_domains": ()}))
     monkeypatch.setattr("discord_bot.ad_images._host_channel", AsyncMock(return_value=None))
     return guild
@@ -565,6 +567,26 @@ def test_sweep_removes_old_scam_copies_and_then_marks_itself_done(cog, monkeypat
     good.delete.assert_not_awaited()
     ss.mark_backfill_done.assert_awaited_once_with(None)
     assert ch.seen["limit"] == ss.BACKFILL_PER_CHANNEL and ch.seen["after"] is not None
+
+
+def test_sweep_saves_progress_per_server_and_skips_servers_already_done(cog, monkeypatch):
+    ch = _channel([_msg("free $3500 at fatowin.com use GIFT")])
+    _sweep_cog(cog, monkeypatch, [ch])
+    run(cog._sweep_history())
+    ss.mark_guild_swept.assert_awaited_once_with(None, 555)     # a restart now resumes after this server
+    ch2 = _channel([_msg("free $3500 at fatowin.com use GIFT")])
+    _sweep_cog(cog, monkeypatch, [ch2], swept={555})
+    run(cog._sweep_history())
+    assert ch2.seen == {}                                       # finished server not read again
+    ss.mark_guild_swept.assert_not_awaited()
+
+
+def test_a_forced_scan_ignores_saved_progress(cog, monkeypatch):
+    ch = _channel([_msg("hello")])
+    _sweep_cog(cog, monkeypatch, [ch], swept={555})
+    run(cog._sweep_history(force=True))
+    assert ch.seen["limit"] == ss.BACKFILL_PER_CHANNEL
+    ss.mark_guild_swept.assert_not_awaited()
 
 
 def test_sweep_catches_a_known_scam_image_posted_before_the_rules_existed(cog, monkeypatch):

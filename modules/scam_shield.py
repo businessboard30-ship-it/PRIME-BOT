@@ -663,6 +663,35 @@ async def seed_done(key: str) -> bool:
         return False
 
 
+def _guild_sweep_marker(clone_id: Optional[int], guild_id: int) -> str:
+    return f"{backfill_marker(clone_id)}:g{int(guild_id)}"
+
+
+async def swept_guilds(clone_id: Optional[int] = None) -> set:
+    """Guild ids this bot's history sweep already finished. Lets a sweep that was cut short by a restart pick up
+    where it stopped instead of starting over (a restart used to throw all of its progress away)."""
+    try:
+        pool = await _pool()
+        prefix = backfill_marker(clone_id) + ":g"
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("SELECT key FROM scam_shield_settings WHERE key LIKE $1", prefix.replace("_", r"\_") + "%")
+        return {int(r["key"][len(prefix):]) for r in rows if r["key"][len(prefix):].isdigit()}
+    except Exception:
+        logger.exception("[scam-shield] couldn't read per-server sweep progress; sweeping every server")
+        return set()
+
+
+async def mark_guild_swept(clone_id: Optional[int], guild_id: int) -> None:
+    try:
+        pool = await _pool()
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "INSERT INTO scam_shield_settings (key, value) VALUES ($1, 'done') ON CONFLICT (key) DO NOTHING",
+                _guild_sweep_marker(clone_id, guild_id))
+    except Exception:
+        logger.exception("[scam-shield] couldn't save per-server sweep progress")
+
+
 async def mark_backfill_done(clone_id: Optional[int] = None) -> None:
     try:
         pool = await _pool()
