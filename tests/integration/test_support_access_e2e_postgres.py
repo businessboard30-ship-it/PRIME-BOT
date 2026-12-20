@@ -260,7 +260,8 @@ def test_04_to_08_owner_edits_welcome_message_on_the_right_bot_and_admin_sees_it
     ctx = info["support"]
     assert ctx["guild_id"] == str(G1) and ctx["guild_name"] == "Guild111" and ctx["customer_name"] == "alice"
     assert ctx["bot_name"] == ("Cloney" if w.clone else "PRIME BOT") and ctx["clone_id"] == w.clone
-    assert 0 < ctx["seconds_left"] <= 3600
+    import config                                                      # the session length is configurable (default 120 min), never longer than that
+    assert 0 < ctx["seconds_left"] <= config.SUPPORT_SESSION_MINUTES * 60
     # the browser gets a support session id, never the owner's session or step-up state
     assert sid not in ("owner", "owner_nofresh") and "fresh_until" not in json.dumps(info)
     stored = json.loads(w.sql("SELECT payload FROM discord_login_sessions WHERE session_id = $1", sid)[0]["payload"])

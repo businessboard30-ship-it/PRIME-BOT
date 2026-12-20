@@ -25,9 +25,10 @@ How a support session is built (nothing here is a shortcut around the normal rul
   * EVERY request re-reads the support_sessions row and the request's consent. Revoking consent, closing the request, expiry
     or the owner losing access ends the session on the very next request (and deletes its login session).
   * The server and bot are taken from the database row, never from the browser: clone_id is overridden and guild_id must match.
-  * Support mode is deny-by-default: only the settings routes in SUPPORT_GET / SUPPORT_POST work. Member data, tickets,
-    moderation cases, member punishments, checkout, Drop box, owner and member routes are all refused (tests enforce that
-    every route is classified).
+  * Support mode is deny-by-default: only the routes in SUPPORT_GET / SUPPORT_POST work: bot settings plus server administration
+    (members, bans, timeouts, roles, channels, message cleanup; the customer consents to exactly this in Setup help). Tickets,
+    applications, XP and other private member records, checkout, Drop box, owner and member-account routes are all refused (tests
+    enforce that every route is classified).
   * Customers' Discord permissions are not bypassed outside this session: it grants nothing in any other server.
 """
 import logging
@@ -50,6 +51,17 @@ SUPPORT_GET = frozenset({"me", "guild", "meta", "config", "export", "welcome_pre
 SUPPORT_POST = frozenset({"save", "reset", "import_check", "schedule_add", "schedule_delete", "quarantine_role_set",
                           "autoresponder_add", "autoresponder_delete", "announcement_add", "announcement_delete",
                           "bot_action", "level_role_add", "level_role_remove", "rr_create", "rr_delete", "support_exit", "logout"})
+# Server administration (api/dash_guild_admin.py): members, bans, timeouts, roles & permissions, channels, message cleanup.
+# Allowed in support mode ONLY with the wider consent wording shown to the customer (dashboard "Setup help"). In a support
+# session the actor is the bot itself (its permissions and its rank), the requesting customer cannot be acted on, every
+# write is audited fail-closed like any other support action, and reads are audited too.
+GUILD_ADMIN_GET = frozenset({"members_list", "member_profile", "bans_list", "timeouts_list", "roles_list", "channels_list",
+                             "channel_overwrites", "mod_warns", "mod_messages"})
+GUILD_ADMIN_POST = frozenset({"member_kick", "member_ban", "member_unban", "member_nick", "member_role", "member_timeout",
+                              "member_untimeout", "role_create", "role_edit", "role_delete", "channel_create", "channel_edit",
+                              "channel_delete", "channel_lock", "channel_unlock", "channel_overwrite_set", "mod_delete_messages"})
+SUPPORT_GET = SUPPORT_GET | GUILD_ADMIN_GET
+SUPPORT_POST = SUPPORT_POST | GUILD_ADMIN_POST
 # Reviewed and refused in support mode (member data, punishing members, money, private conversations). Listed so a test can
 # prove no route was forgotten: a NEW route fails that test until someone decides which side it belongs on.
 SUPPORT_REVIEWED_DENIED = frozenset({

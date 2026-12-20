@@ -21,7 +21,7 @@ One system that lets the bot owner configure a server for an administrator who c
 | Checked on every request | `dash_support.guard` re-reads the session row + consent on each call. Revocation/expiry take effect on the very next request and delete the login session. |
 | One server, one bot | Guild and clone come from the database row; the browser's `clone_id` is ignored in support mode; `_authorised_guild` rejects any other guild. |
 | No IDOR | Customer routes require Manage Server for that guild via Discord, and the request must belong to that (guild, bot). Owner routes are owner-only. |
-| Deny by default | Only `SUPPORT_GET` / `SUPPORT_POST` routes work in support mode. Member data (tickets, moderation cases, applications, XP of members), server audit logs, billing/payment details, punishing members, checkout, Drop box, owner, member and developer routes are refused. `tests/unit/test_dash_support.py` fails if a new route isn't classified. |
+| Deny by default | Only `SUPPORT_GET` / `SUPPORT_POST` routes work in support mode. Server administration is allowed (member list/profiles, nick/role changes, kick/ban/unban/timeout, roles & permissions, channels, message cleanup; `GUILD_ADMIN_GET/POST`): the customer consents to exactly this in Setup help, the actor is the bot itself (its permissions and rank), the customer who requested support can never be the target, and every call is audited. Tickets, applications, XP records, moderation cases page, server audit logs, billing/payment details, checkout, Drop box, owner, member-account and developer routes are refused. `tests/unit/test_dash_support.py` fails if a new route isn't classified. |
 | No credentials | Passwords, payment credentials, OAuth tokens and clone bot tokens are never exposed by any allowed route. Premium features follow the customer's real entitlement (no bypass). |
 | Audit | `support_audit`: owner, customer, server, bot/clone, session id, action, module, previous/new values, result, timestamps; session start/end with reason; denied attempts; consent granted/revoked. Writes are **fail-closed** (no audit row, no change). Also mirrored in the customer's own `dash_audit` and the owner audit trail (`dash_owner_audit`, section `support`). Secret-looking argument names are never stored. |
 
@@ -33,7 +33,7 @@ One system that lets the bot owner configure a server for an administrator who c
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SUPPORT_SESSION_MINUTES` | 60 (5..240) | Length of one support session. Hard cap, never extends. |
+| `SUPPORT_SESSION_MINUTES` | 120 (5..240) | Length of one support session. Hard cap, never extends. |
 | `SUPPORT_CONSENT_DEFAULT_HOURS` | 24 | Default access window offered to the administrator. |
 | `SUPPORT_CONSENT_MAX_HOURS` | 72 (max 168) | Longest window an administrator may grant. |
 | `SUPPORT_REQUEST_COOLDOWN_MINUTES` | 10 | Wait before the same server opens another request after one ends. |

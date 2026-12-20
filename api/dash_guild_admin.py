@@ -268,8 +268,9 @@ async def _channels(D, gid):
 class Ctx:
     """Who is acting, what they and the bot may do, and the guild's role table. Built once per request."""
 
-    def __init__(self, D, gid, uid, owner_id, my_roles, role_perms, pos, bot_id, bot_roles, info):
+    def __init__(self, D, gid, uid, owner_id, my_roles, role_perms, pos, bot_id, bot_roles, info, protected=()):
         self.D, self.gid, self.uid, self.owner_id = D, gid, uid, owner_id
+        self.protected = {int(x) for x in protected}      # people nobody may act on in this session (the customer, in support mode)
         self.my_roles, self.role_perms, self.pos, self.bot_id, self.info = my_roles, role_perms, pos, bot_id, info
         self.is_owner = uid == owner_id
         self.perms = effective_perms(owner_id, uid, my_roles, role_perms, gid)
@@ -295,8 +296,19 @@ async def _bot_identity(D):
 
 async def _ctx(D, sess, gid):
     uid = int(sess["user"]["id"])
+    sup = sess.get("support")
     try:
         bot_id = await _bot_identity(D)
+        if sup:
+            # Owner support session: the owner is not a member of the customer's server, so there is no member record to read.
+            # They act with the BOT's authority in this one server: exactly the bot's permissions and the bot's rank, never more.
+            # The customer who asked for help is protected from kick/ban/timeout/role changes (they consented to help, not to this).
+            bot_member, info = await asyncio.gather(D._bot_get(f"/guilds/{gid}/members/{bot_id}"), D._guild_info(gid))
+            bot_roles = [int(x) for x in bot_member.get("roles", [])]
+            role_perms = {int(r["id"]): int(r.get("permissions") or 0) for r in info.get("roles", [])}
+            pos = {int(r["id"]): int(r.get("position") or 0) for r in info.get("roles", [])}
+            return Ctx(D, gid, uid, int(info["owner_id"]), bot_roles, role_perms, pos, bot_id, bot_roles, info,
+                       protected=[sup.get("customer_id")] if sup.get("customer_id") else [])
         (owner_id, my_roles, role_perms, pos), bot_member = await asyncio.gather(
             D._actor_perms(gid, uid), D._bot_get(f"/guilds/{gid}/members/{bot_id}"))
         info = await D._guild_info(gid)
@@ -337,6 +349,8 @@ def _target_problem(c, target_id, role_ids, what="act on"):
         return 403, "You can't do this to yourself."
     if target_id == c.bot_id:
         return 403, "I can't do that to myself."
+    if target_id in c.protected:
+        return 403, "That's the person who asked for support, so this isn't available on them."
     top = S.top_position(role_ids, c.pos)
     if not c.is_owner and top >= c.my_top:
         return 403, "That person's top role is not below yours."
