@@ -30,6 +30,9 @@
   --nav:#a3a3a0;--lede:#a3a3a0;--group:#76766f;
 }
 
+.look-sel{width:auto;height:32px;min-width:9.5rem;font-size:13px;font-weight:600}
+@media (max-width:640px){.look-sel{min-width:0;max-width:8.5rem}}
+
 /* Complete dashboard palettes: every look recolours the page, chrome, panels and controls. */
 :root[data-look="ocean"]{--bg:#f4f8ff;--surface:#ffffff;--surface-2:#d8e7ff;--surface-hi:#ffffff;--border:#d7e3f5;--border-strong:#b5cbed;--text:#202633;--strong:#111827;--muted:#526071;--faint:#778397;--accent:#1d5fd1;--accent-hover:#12449a;--accent-soft:#eaf1fc;--pbg:#1d5fd1;--pfg:#ffffff;--field:#ffffff;--nav:#344054;--lede:#526071;--group:#526071;--ok:#167044;--bad:#b42318;--warn:#855400;--off:#98a2b3;--shadow:0 8px 30px rgb(20 35 60 / 14%)}
 :root[data-look="ocean"][data-theme="dark"]{--bg:#16233a;--surface:#1b2638;--surface-2:#233249;--surface-hi:#202d42;--border:#34445c;--border-strong:#4a5d78;--text:#e8edf5;--strong:#ffffff;--muted:#bdc8d8;--faint:#93a2b8;--accent:#7ab0ff;--accent-hover:#b3d1ff;--accent-soft:#16233a;--pbg:#7ab0ff;--pfg:#0b1526;--field:#1b2638;--nav:#c4cede;--lede:#bdc8d8;--group:#aebbd0;--ok:#69d69a;--bad:#ff938b;--warn:#f2c66d;--off:#64748b;--shadow:0 8px 30px rgb(0 0 0 / 45%)}
