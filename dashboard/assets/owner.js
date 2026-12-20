@@ -1855,7 +1855,24 @@
     var status = h("select", { "aria-label": "Filter by status" }, [["live", "Open requests"], ["all", "Everything"], ["open", "Waiting"], ["in_progress", "In progress"], ["resolved", "Resolved"], ["closed", "Closed"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
     var search = h("input", { type: "text", class: "search", placeholder: "Search customer, server, bot or text", "aria-label": "Search support requests", autocomplete: "off" });
     var timer = null;
-    shell("support", h("div", null, h("div", { class: "owner-bar" }, status, search, rowBtn("Refresh", function () { load(); })), box, detail));
+    var testGuild = h("input", { type: "text", inputmode: "numeric", placeholder: "Test server ID", "aria-label": "Test server ID" });
+    var testClone = h("input", { type: "text", inputmode: "numeric", placeholder: "Clone ID (optional)", "aria-label": "Clone ID (optional)" });
+    var testStart = h("button", { class: "btn sm", type: "button", text: "Start 30-minute test session" });
+    testStart.addEventListener("click", function () {
+      var gid = testGuild.value.trim(), cid = testClone.value.trim();
+      if (!/^\\d{17,20}$/.test(gid)) { toast("Enter a valid Discord server ID.", "bad"); return; }
+      if (cid && !/^\\d{1,10}$/.test(cid)) { toast("Clone ID must be numeric, or leave it blank for the main bot.", "bad"); return; }
+      testStart.disabled = true;
+      api("owner_support_test_start", {}, { guild_id: gid, clone_id: cid }).then(function (j) {
+        toast("Test support session started. It expires in 30 minutes.", "ok");
+        return window.DashOwnerHost.enterSupport(j);
+      }).catch(function (e) { testStart.disabled = false; fail(e); });
+    });
+    var testCard = h("div", { class: "card" },
+      h("h3", { text: "Test your own server" }),
+      h("p", { class: "muted", text: "Owner-only shortcut. Enter a server where the selected bot is already installed. Starts an audited 30-minute test session without customer consent. Normal customer requests still require explicit consent." }),
+      h("div", { class: "owner-bar" }, testGuild, testClone, testStart));
+    shell("support", h("div", null, testCard, h("div", { class: "owner-bar" }, status, search, rowBtn("Refresh", function () { load(); })), box, detail));
 
     function pill(text, cls) { return h("span", { class: "pill " + (cls || ""), text: text }); }
     function access(r) {
