@@ -2392,7 +2392,7 @@
     if (!S.sid) return renderLogin();
     if (S.support) {                      // support mode lives in exactly one server: anything else bounces back to it
       var sm = hash.match(/^#\/(?:c\/(\d+)\/)?g\/(\d+)(?:\/([a-z_]+))?$/);
-      if (!sm || sm[2] !== String(S.support.guild_id) || SUPPORT_HIDDEN.test("/" + (sm[3] || "")) && sm[3]) { if (location.hash !== supportHome()) { location.hash = supportHome(); return; } }
+      if (!sm || sm[2] !== String(S.support.guild_id) || (S.support.clone_id ? sm[1] !== String(S.support.clone_id) : !!sm[1]) || (SUPPORT_HIDDEN.test("/" + (sm[3] || "")) && sm[3])) { if (location.hash !== supportHome()) { location.hash = supportHome(); return; } }
     }
     showAnnouncements();
     if (/^#\/owner(\/|$)/.test(hash)) return renderOwner(hash);
