@@ -382,3 +382,8 @@ HANDLERS = {
     "rr_create": ("POST", 5, rr_create),
     "rr_delete": ("POST", 10, rr_delete),
 }
+
+
+# Members, bans, timeouts, roles & permissions, channels and message cleanup live in api/dash_guild_admin.py.
+from api import dash_guild_admin as _GA  # noqa: E402  (after HANDLERS exists; that module never imports this one)
+HANDLERS.update(_GA.HANDLERS)
