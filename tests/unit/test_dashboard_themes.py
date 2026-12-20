@@ -14,8 +14,8 @@ def _looks():
 
 def _vars(selector):
     found = {}
-    for sel, body in re.findall(r"^([^{}\n]+)\{([^{}]*)\}$", CSS, re.M):
-        if selector in sel:
+    for selectors, body in re.findall(r"^([^{}\n]+)\{([^{}]*)\}$", CSS, re.M):
+        if selector in [part.strip() for part in selectors.split(",")]:
             found.update(dict(re.findall(r"(--[\w-]+):\s*([^;]+)", body)))
     return found
 
@@ -41,9 +41,10 @@ def test_all_picker_palettes_have_complete_page_and_chrome_tokens():
     for look in ids[1:]:
         for mode in ("light", "dark"):
             suffix = "" if mode == "light" else '[data-theme="dark"]'
-            tokens = _vars(f'data-look="{look}"{suffix}')
+            selector = f':root[data-look="{look}"]{suffix}'
+            tokens = _vars(selector)
             assert required <= tokens.keys(), (look, mode, required - tokens.keys())
-            chrome = _vars(f'data-look="{look}"{suffix} .hdr')
+            chrome = _vars(selector + " .hdr")
             assert required <= chrome.keys(), (look, mode, "header/sidebar do not receive full palette")
 
 
@@ -51,7 +52,7 @@ def test_palette_button_and_link_contrast_meets_wcag():
     for look in _looks()[1:]:
         for mode in ("light", "dark"):
             suffix = "" if mode == "light" else '[data-theme="dark"]'
-            v = _vars(f'data-look="{look}"{suffix}')
+            v = _vars(f':root[data-look="{look}"]{suffix}')
             assert _contrast(v["--pbg"], v["--pfg"]) >= 4.5, (look, mode, "button")
             assert _contrast(v["--accent-hover"], v["--bg"]) >= 4.5, (look, mode, "link")
             assert _contrast(v["--text"], v["--bg"]) >= 4.5, (look, mode, "body text")
