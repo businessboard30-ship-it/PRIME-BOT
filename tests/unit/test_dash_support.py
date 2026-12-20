@@ -38,7 +38,7 @@ def test_member_owner_and_dev_routes_are_never_allowed_in_support_mode():
 
 def test_allowlist_excludes_member_data_money_and_punishments():
     for bad in ("tickets", "ticket_messages", "moderation", "application_submissions", "raid_action", "warn_remove", "warn_add", "timeout_set",
-                "checkout", "dropbox", "xp_change", "xp_member", "giveaway_start", "analytics"):
+                "checkout", "billing", "audit", "dropbox", "xp_change", "xp_member", "giveaway_start", "analytics"):
         assert bad not in ds.SUPPORT_GET | ds.SUPPORT_POST
     for needed in ("save", "reset", "config", "meta", "guild", "welcome_preview", "autoresponder_add"):
         assert needed in ds.SUPPORT_GET | ds.SUPPORT_POST
