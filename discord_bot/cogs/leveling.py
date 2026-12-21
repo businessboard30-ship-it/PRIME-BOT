@@ -33,6 +33,7 @@ from discord.ext import commands, tasks
 from discord_bot.cogs._dm_support import GuildOnlyCog
 
 from database import db
+from modules.avatar_fetch import fetch_avatar_bytes
 from modules import leveling
 from modules import guild_brand
 from modules import clan_cards
@@ -537,11 +538,7 @@ class LevelingCog(GuildOnlyCog):
             return
         try:
             p = leveling.xp_progress(new_total_xp)
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    str(member.display_avatar.replace(size=256).url), timeout=aiohttp.ClientTimeout(total=10)
-                ) as resp:
-                    avatar_bytes = await resp.read()
+            avatar_bytes = await fetch_avatar_bytes(member)
             # Off-loaded to a thread — see welcome_card.py's render calls for
             # why: synchronous PIL work run inline would block the bot's
             # single event loop for everyone, not just this member.
@@ -622,11 +619,7 @@ class LevelingCog(GuildOnlyCog):
             # seat — swaps for the real chief art the moment it arrives.
             chief_seat = await db.get_chief_seat_for_user(member.guild.id, member.id, clone_id=clone_id)
             announced_clan = chief_seat["clan_slug"] if chief_seat else clan_label
-            async with aiohttp.ClientSession() as session:
-                async with session.get(
-                    str(member.display_avatar.replace(size=256).url), timeout=aiohttp.ClientTimeout(total=10)
-                ) as resp:
-                    avatar_bytes = await resp.read()
+            avatar_bytes = await fetch_avatar_bytes(member)
             card_bytes = await asyncio.to_thread(
                 clan_cards.render_clan_card, avatar_bytes, clan_filename, chief_seat is not None,
             )
@@ -719,11 +712,7 @@ class LevelingCog(GuildOnlyCog):
             logger.error(f"[v0] Godhood activity tracking failed for {member.id}: {e}")
 
     async def _render_godhood_card(self, member: discord.Member, god_filename: str, is_chief: bool = False) -> discord.File:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(
-                str(member.display_avatar.replace(size=256).url), timeout=aiohttp.ClientTimeout(total=10)
-            ) as resp:
-                avatar_bytes = await resp.read()
+        avatar_bytes = await fetch_avatar_bytes(member)
         card_bytes = await asyncio.to_thread(
             godhood_cards.render_godhood_card, avatar_bytes, god_filename, is_chief,
         )
