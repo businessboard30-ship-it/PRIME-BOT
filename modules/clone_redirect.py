@@ -196,7 +196,7 @@ def choice_text(headline: str, locked: bool = False) -> str:
     import config
     if locked:
         return (f"🔒 **{headline}**\nThis bot is reserved for premium servers, so its features are paused here. "
-                "Server administrators can unlock it for a one-time payment of ${config.KEEP_CLONE_FEE_USD:g}, or upgrade the server to Premium to use it. Prefer a free option? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
+                f"Server administrators can unlock it for a one-time payment of ${config.KEEP_CLONE_FEE_USD:g}, or upgrade the server to Premium to use it. Prefer a free option? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
                 f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this premium bot for this server only. "
                 "Other servers must unlock separately. **Premium** also unlocks it for as long as the subscription is active.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
@@ -260,6 +260,7 @@ async def on_join(bot, guild) -> bool:
     return True
 
 
+NOTICE_REV = 2     # bump to make every already-sent lock notice get edited again with the current text and buttons
 LEAVE_AFTER_HOURS = 48
 NOTICES_PER_PASS = 20          # paced so a big clone does not send a burst of messages
 
@@ -299,6 +300,8 @@ async def _notice_cols(conn) -> None:
             # (and a clone isn't parked until each one has the button).
             await conn.execute("UPDATE clone_lock_notices SET linked = FALSE")
         _ready.add("clone_lock_notices_premium_btn")
+    await _ensure_once(conn, "clone_lock_notices_rev",
+        "ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS notice_rev INTEGER NOT NULL DEFAULT 0")
 
 
 async def _send_lock_notice(guild, my_id: int, text: str) -> bool:
@@ -313,10 +316,11 @@ async def _send_lock_notice(guild, my_id: int, text: str) -> bool:
             async with (await tk._pool()).acquire() as conn:
                 await _notice_cols(conn)
                 await conn.execute(
-                    "INSERT INTO clone_lock_notices (guild_id, clone_id, channel_id, message_id, linked, premium_btn) "
-                    "VALUES ($1, $2, $3, $4, TRUE, TRUE) ON CONFLICT (guild_id, clone_id) DO UPDATE SET "
-                    "channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id, linked = TRUE, premium_btn = TRUE",
-                    guild.id, my_id, channel.id, msg.id)
+                    "INSERT INTO clone_lock_notices (guild_id, clone_id, channel_id, message_id, linked, premium_btn, notice_rev) "
+                    "VALUES ($1, $2, $3, $4, TRUE, TRUE, $5) ON CONFLICT (guild_id, clone_id) DO UPDATE SET "
+                    "channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id, linked = TRUE, premium_btn = TRUE, "
+                    "notice_rev = EXCLUDED.notice_rev",
+                    guild.id, my_id, channel.id, msg.id, NOTICE_REV)
             return True
     return False
 
@@ -354,8 +358,8 @@ async def link_existing_notices(bot) -> None:
     async with (await tk._pool()).acquire() as conn:
         await _notice_cols(conn)
         rows = await conn.fetch(
-            "SELECT guild_id, channel_id, message_id FROM clone_lock_notices WHERE clone_id = $1 AND NOT linked "
-            "LIMIT $2", my_id, NOTICES_PER_PASS)
+            "SELECT guild_id, channel_id, message_id FROM clone_lock_notices WHERE clone_id = $1 "
+            "AND (NOT linked OR notice_rev < $3) LIMIT $2", my_id, NOTICES_PER_PASS, NOTICE_REV)
     for r in rows:
         guild = bot.get_guild(r["guild_id"])
         if guild is None:
@@ -371,8 +375,8 @@ async def link_existing_notices(bot) -> None:
                 await msg.edit(content=choice_text("This bot is locked", locked=True), view=choice_view(guild.id))
                 async with (await tk._pool()).acquire() as conn:
                     await conn.execute(
-                        "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE, premium_btn = TRUE "
-                        "WHERE guild_id = $1 AND clone_id = $2", guild.id, my_id, msg.channel.id, msg.id)
+                        "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE, premium_btn = TRUE, "
+                        "notice_rev = $5 WHERE guild_id = $1 AND clone_id = $2", guild.id, my_id, msg.channel.id, msg.id, NOTICE_REV)
             else:
                 await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
         except discord.NotFound:

@@ -337,3 +337,10 @@ def test_lock_notice_has_a_premium_button_pointing_at_this_servers_billing_page(
     monkeypatch.setattr(cr, "_my_clone_id", None)
     assert cr.premium_url(GUILD) == f"https://dash.example/#/g/{GUILD}/billing"
     assert "Premium" in cr.choice_text("This bot is locked", locked=True)
+
+
+def test_notice_text_has_no_unformatted_placeholders():
+    for locked in (True, False):
+        text = cr.choice_text("This bot is locked", locked=locked)
+        assert "{" not in text and "config." not in text, text
+    assert f"${config.KEEP_CLONE_FEE_USD:g}" in cr.choice_text("This bot is locked", locked=True)
