@@ -167,7 +167,7 @@ def test_lock_buttons_and_free_invite_independent_of_support(monkeypatch):
     monkeypatch.setattr(cr, "_free_invite", "https://discord.com/oauth2/authorize?client_id=555&permissions=8&scope=bot+applications.commands")
     monkeypatch.setattr(config, "DISCORD_SUPPORT_SERVER_INVITE", "https://discord.gg/support")
     items = {b.label: b for b in cr.choice_view(GUILD).children}
-    assert set(items) == {"Keep This Bot — $10", "Add This Bot — FREE", "Support Server"}
+    assert set(items) == {"Keep This Bot — $10", "Upgrade to Premium", "Add This Bot — FREE", "Support Server"}
     assert "client_id=555" in items["Add This Bot — FREE"].url
     assert items["Keep This Bot — $10"].custom_id == f"{cr.PAY_PREFIX}{GUILD}"
     assert items["Support Server"].url == "https://discord.gg/support"
@@ -326,3 +326,14 @@ def test_dashboard_cards_carry_the_lock_state():
             {"clone_id": 4, "status": "active"}]
     cards = {c["clone_id"]: c for c in tk.build_cards(rows, [], None)}
     assert cards[2]["locked"] is True and cards[3]["locked"] is False and cards[4]["locked"] is False
+
+
+def test_lock_notice_has_a_premium_button_pointing_at_this_servers_billing_page(monkeypatch):
+    monkeypatch.setattr(cr, "_state", dict(cr.OFF, locked=True))
+    monkeypatch.setattr(cr, "_my_clone_id", 3)
+    monkeypatch.setattr(config, "DASH_PAGES_URL", "https://dash.example")
+    btn = {b.label: b for b in cr.choice_view(GUILD).children}["Upgrade to Premium"]
+    assert btn.url == f"https://dash.example/#/c/3/g/{GUILD}/billing"
+    monkeypatch.setattr(cr, "_my_clone_id", None)
+    assert cr.premium_url(GUILD) == f"https://dash.example/#/g/{GUILD}/billing"
+    assert "Premium" in cr.choice_text("This bot is locked", locked=True)

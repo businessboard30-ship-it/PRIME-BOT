@@ -196,13 +196,23 @@ def choice_text(headline: str, locked: bool = False) -> str:
     import config
     if locked:
         return (f"🔒 **{headline}**\nThis bot is reserved for premium servers, so its features are paused here. "
-                "Server administrators can unlock it for a one-time payment of ${config.KEEP_CLONE_FEE_USD:g}. Prefer a free option? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
+                "Server administrators can unlock it for a one-time payment of ${config.KEEP_CLONE_FEE_USD:g}, or upgrade the server to Premium to use it. Prefer a free option? Add our Welcome Bot — it includes welcome cards, moderation, verification, anti-raid protection, leveling, AI tools and community games.\n\n"
                 f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once):** unlocks this premium bot for this server only. "
-                "Other servers must unlock separately.")
+                "Other servers must unlock separately. **Premium** also unlocks it for as long as the subscription is active.")
     return (f"**{headline}**\n{config.TRANSFER_REASON}\n\n"
             "**Move to the new bot (free):** add it, and your server's settings and progress can be carried across.\n"
             f"**Keep this bot (${config.KEEP_CLONE_FEE_USD:g} once, for this server):** nothing to re-post or set up again, "
             "and your panels and buttons carry on working.")
+
+
+def premium_url(guild_id: int) -> Optional[str]:
+    """The dashboard's Premium & billing page for this server (this clone's own page when this is a clone)."""
+    import config
+    base = (getattr(config, "DASH_PAGES_URL", "") or "").rstrip("/")
+    if not base or not guild_id:
+        return None
+    clone = f"c/{int(_my_clone_id)}/" if _my_clone_id else ""
+    return f"{base}/#/{clone}g/{int(guild_id)}/billing"
 
 
 def choice_view(guild_id: int, invite: Optional[str] = None):
@@ -218,6 +228,9 @@ def choice_view(guild_id: int, invite: Optional[str] = None):
         web = keep_clone_link.checkout_url(guild_id, _my_clone_id)
         if web:
             view.add_item(discord.ui.Button(label="Pay on the web", url=web))
+    premium = premium_url(guild_id)
+    if premium:
+        view.add_item(discord.ui.Button(label="Upgrade to Premium", style=discord.ButtonStyle.link, url=premium, emoji="💎"))
     free_invite = free_bot_invite()
     if free_invite:
         view.add_item(discord.ui.Button(label="Add This Bot — FREE", url=free_invite))
@@ -277,6 +290,15 @@ async def _notice_cols(conn) -> None:
     await _ensure_once(conn, "clone_lock_notices_cols",
         "ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS channel_id BIGINT, "
         "ADD COLUMN IF NOT EXISTS message_id BIGINT, ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE")
+    if "clone_lock_notices_premium_btn" not in _ready:
+        had = await conn.fetchval("SELECT 1 FROM information_schema.columns "
+                                  "WHERE table_name = 'clone_lock_notices' AND column_name = 'premium_btn'")
+        await conn.execute("ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS premium_btn BOOLEAN NOT NULL DEFAULT FALSE")
+        if not had:
+            # First run with the Premium button: mark every old notice "not linked" so the normal relink pass edits them all
+            # (and a clone isn't parked until each one has the button).
+            await conn.execute("UPDATE clone_lock_notices SET linked = FALSE")
+        _ready.add("clone_lock_notices_premium_btn")
 
 
 async def _send_lock_notice(guild, my_id: int, text: str) -> bool:
@@ -291,9 +313,9 @@ async def _send_lock_notice(guild, my_id: int, text: str) -> bool:
             async with (await tk._pool()).acquire() as conn:
                 await _notice_cols(conn)
                 await conn.execute(
-                    "INSERT INTO clone_lock_notices (guild_id, clone_id, channel_id, message_id, linked) "
-                    "VALUES ($1, $2, $3, $4, TRUE) ON CONFLICT (guild_id, clone_id) DO UPDATE SET "
-                    "channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id, linked = TRUE",
+                    "INSERT INTO clone_lock_notices (guild_id, clone_id, channel_id, message_id, linked, premium_btn) "
+                    "VALUES ($1, $2, $3, $4, TRUE, TRUE) ON CONFLICT (guild_id, clone_id) DO UPDATE SET "
+                    "channel_id = EXCLUDED.channel_id, message_id = EXCLUDED.message_id, linked = TRUE, premium_btn = TRUE",
                     guild.id, my_id, channel.id, msg.id)
             return True
     return False
@@ -346,10 +368,10 @@ async def link_existing_notices(bot) -> None:
             else:
                 msg = await _find_own_notice(guild, bot)
             if msg is not None:
-                await msg.edit(view=choice_view(guild.id))
+                await msg.edit(content=choice_text("This bot is locked", locked=True), view=choice_view(guild.id))
                 async with (await tk._pool()).acquire() as conn:
                     await conn.execute(
-                        "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE "
+                        "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE, premium_btn = TRUE "
                         "WHERE guild_id = $1 AND clone_id = $2", guild.id, my_id, msg.channel.id, msg.id)
             else:
                 await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
