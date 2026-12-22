@@ -474,7 +474,7 @@ PREMIUM_YEARLY_FEE_USD = 15
 PREMIUM_YEARLY_DAYS = 365
 PREMIUM_TEN_YEAR_FEE_USD = 45
 PREMIUM_TEN_YEAR_DAYS = 3650
-PREMIUM_LIFETIME_FEE_USD = 99.99
+# PREMIUM_LIFETIME_FEE_USD is computed (Christmas offer): see __getattr__ and modules/christmas_offer.py
 PREMIUM_LIFETIME_DAYS = 36500
 PREMIUM_LIFETIME_THRESHOLD_DAYS = 365 * 50  # expiry further out than this == lifetime
 
@@ -990,6 +990,9 @@ _LIVE_DEFAULTS = {
 
 
 def __getattr__(name):
+    if name == "PREMIUM_LIFETIME_FEE_USD":
+        from modules import christmas_offer
+        return christmas_offer.price()
     if name in _LIVE_DEFAULTS:
         try:
             from modules import owner_env as _oe

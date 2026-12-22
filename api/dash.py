@@ -133,6 +133,7 @@ import aiohttp
 import config
 from api import dash_support
 from database import db
+from modules import christmas_offer
 from modules import prefix_commands as PC
 from utils import dash_schema as S
 
@@ -682,7 +683,8 @@ async def _billing(gid: int) -> dict:
         plans.append({**p, "price_usd": price, "owned": owned,
                       "included": p["kind"] == "card_pack" and active and not owned})
     return {"premium": active, "expires_at": expires.isoformat() if hasattr(expires, "isoformat") else None,
-            "card_pack": bool(cfg.get("card_pack_unlocked")), "plans": plans, "clone": clone, "pay": await _pay_options()}
+            "card_pack": bool(cfg.get("card_pack_unlocked")), "plans": plans, "clone": clone, "pay": await _pay_options(),
+            "offer": None if lifetime else christmas_offer.info()}
 
 
 async def _checkout(sess: dict, gid: int, plan_id, provider=None) -> dict:

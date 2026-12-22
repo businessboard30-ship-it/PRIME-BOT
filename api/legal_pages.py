@@ -30,11 +30,12 @@ OPERATOR_LOCATION = "Ghana"
 # constants (WELCOME_CARD_PACK_FEE_USD, XP_SERVER_BOOST_TIERS, etc.), not the
 # numbers here directly, so this page can't silently drift from what
 # payments_manual.py actually charges.
+import config
 from config import (
     WELCOME_CARD_PACK_FEE_USD, ULTRA_PACK_FEE_USD, DISCORD_CLONE_ACTIVATION_FEE_USD,
     CLONE_MONETIZATION_FEE_USD, CUSTOM_ROLE_FEE_USD, MUSIC_PRO_PRICE_LABEL,
     LEVEL_PASS_FEE_USD, LEVEL_PASS_CARD_DAYS, XP_BOOST_MULTIPLIER, XP_BOOST_DURATION_DAYS, XP_BOOST_BUNDLES, GUMROAD_PRODUCT_LINKS,
-    XP_SERVER_BOOST_TIERS, PREMIUM_FEE_USD, PREMIUM_YEARLY_FEE_USD, PREMIUM_YEARLY_DAYS, PREMIUM_TEN_YEAR_FEE_USD, PREMIUM_TEN_YEAR_DAYS, PREMIUM_LIFETIME_FEE_USD,
+    XP_SERVER_BOOST_TIERS, PREMIUM_FEE_USD, PREMIUM_YEARLY_FEE_USD, PREMIUM_YEARLY_DAYS, PREMIUM_TEN_YEAR_FEE_USD, PREMIUM_TEN_YEAR_DAYS, 
     PREMIUM_PLUS_FEE_USD, PREMIUM_PLUS_YEARLY_FEE_USD, PREMIUM_PLUS_YEARLY_DAYS,
     PREMIUM_PLUS_REPLY_CAP, PREMIUM_PLUS_SCAM_VISION_DAILY, XP_BOOST_FEE_USD,
 )
@@ -154,7 +155,7 @@ PRICING_HTML = f"""
 <li>Monthly: ${PREMIUM_FEE_USD:g} per server. Gumroad subscription renews monthly until cancelled; Paystack is a one-time 30-day payment and does not auto-renew.</li>
 <li>Yearly: ${PREMIUM_YEARLY_FEE_USD:g} for {PREMIUM_YEARLY_DAYS} days, paid once and not auto-renewed.</li>
 <li>10-Year: ${PREMIUM_TEN_YEAR_FEE_USD:g} for {PREMIUM_TEN_YEAR_DAYS} days, paid once and not auto-renewed.</li>
-<li>Lifetime: ${PREMIUM_LIFETIME_FEE_USD:g} once, valid for as long as the bot service operates—not a guarantee of perpetual service.</li><li>Premium Plus: ${PREMIUM_PLUS_FEE_USD:g}/month or ${PREMIUM_PLUS_YEARLY_FEE_USD:g}/year (${PREMIUM_PLUS_YEARLY_DAYS} days), includes Premium plus ${PREMIUM_PLUS_REPLY_CAP} AI chat replies/person/day and ${PREMIUM_PLUS_SCAM_VISION_DAILY} AI Scam Shield image checks/server/day.</li>
+<li>Lifetime: ${config.PREMIUM_LIFETIME_FEE_USD:g} once, valid for as long as the bot service operates—not a guarantee of perpetual service.</li><li>Premium Plus: ${PREMIUM_PLUS_FEE_USD:g}/month or ${PREMIUM_PLUS_YEARLY_FEE_USD:g}/year (${PREMIUM_PLUS_YEARLY_DAYS} days), includes Premium plus ${PREMIUM_PLUS_REPLY_CAP} AI chat replies/person/day and ${PREMIUM_PLUS_SCAM_VISION_DAILY} AI Scam Shield image checks/server/day.</li>
 <li>Premium currently includes upgrades to giveaways, tickets, music, welcome-card options, AI daily usage, forms, bot branding and Anti-raid Pro. Availability can evolve; see the public Features page.</li></ul>
 <p>Start checkout with <code>/premium</code> in your Discord server and select Gumroad (global) or Paystack (local). The marketing site does not directly take payment.</p>
 <h2>Personal dashboard plans</h2><ul>
