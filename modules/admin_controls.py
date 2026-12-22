@@ -300,6 +300,28 @@ async def revoke_premium(guild_id: int, clone_id: Optional[int]) -> bool:
 GRANT_MAX_DAYS = 3650
 
 
+async def reduce_premium(guild_id: int, days: int, clone_id: Optional[int]):
+    """Take `days` off the time a server has left. Taking off all of it (or more) ends Premium straight away, the
+    same as revoke_premium. Returns (new_expiry, ended) or None when the server has no subscription row."""
+    if not 1 <= int(days) <= GRANT_MAX_DAYS:
+        raise ValueError("days out of range")
+    from config import PREMIUM_GRACE_DAYS
+    pool = await _pool()
+    async with pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "UPDATE discord_guild_subscriptions SET "
+            "expires_at = CASE WHEN expires_at - make_interval(days => $3) <= NOW() "
+            "THEN NOW() - make_interval(days => $4) ELSE expires_at - make_interval(days => $3) END, "
+            "reminded_for = NULL, updated_at = NOW() "
+            "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 RETURNING expires_at",
+            guild_id, clone_id, int(days), PREMIUM_GRACE_DAYS + 1)
+    if row is None:
+        return None
+    from datetime import datetime, timezone
+    exp = row["expires_at"]
+    return exp, exp <= datetime.now(timezone.utc)
+
+
 async def grant_premium(guild_id: int, by: int, days: int, clone_id: Optional[int]):
     """Add `days` on top of whatever time is left (or from now if lapsed). Returns the new expiry.
     Same call the Discord panel's grant / +30 / +90 buttons make, so web and Discord agree."""

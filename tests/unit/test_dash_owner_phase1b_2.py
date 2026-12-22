@@ -29,7 +29,9 @@ def ctl(own, monkeypatch):
     async def baudit(before=None, action=None, guild_id=None, admin_id=None, limit=50):
         calls.append(("baudit", before, action, guild_id, admin_id))
         return [{"id": 9, "admin_id": BIG, "action": "premium.grant", "guild_id": BIG, "details": "x" * 900, "created_at": NOW}]
+    async def reduce(gid, days, clone): calls.append(("reduce", gid, days, clone)); return (NOW + timedelta(days=5), False) if days < 10 else (NOW - timedelta(days=9), True)
     monkeypatch.setattr(ac, "grant_premium", grant)
+    monkeypatch.setattr(ac, "reduce_premium", reduce)
     monkeypatch.setattr(ac, "list_bot_audit", baudit)
     for k, v in dict(get_engaged_switches=get_engaged, set_switch=set_switch, add_blacklist=bl_add, remove_blacklist=bl_rm,
                      list_blacklist=bl_list, list_premium=prem_list, revoke_premium=revoke).items():
@@ -62,6 +64,7 @@ WRITES = [{"action": "owner_switch", "switch": "ai", "engaged": True},
           {"action": "owner_blacklist_remove", "kind": "user", "target_id": str(BIG)},
           {"action": "owner_premium_revoke", "guild_id": str(BIG), "confirm": "REVOKE"},
           {"action": "owner_premium_grant", "guild_id": str(BIG), "days": "30", "confirm": "GRANT"},
+          {"action": "owner_premium_reduce", "guild_id": str(BIG), "days": "3", "confirm": "REDUCE"},
           {"action": "owner_announce", "title": "t", "body": "b"},
           {"action": "owner_announce_delete", "id": "5"}]
 
@@ -295,6 +298,22 @@ def test_premium_grant_stepup_confirm_and_validation(ctl):
     st, p, _ = call("POST", token="owner", body={**body, "confirm": "GRANT"})
     assert st == 200 and p["guild_id"] == str(BIG) and ctl.calls == [("grant", BIG, OWNER_ID, 30, 9)]
     assert (ctl.audit_rows[-1]["action"], ctl.audit_rows[-1]["target"]) == ("owner_premium_grant", f"{BIG}/9")
+
+
+def test_premium_reduce_stepup_confirm_validation_and_result(ctl):
+    body = {"action": "owner_premium_reduce", "guild_id": str(BIG), "days": "3", "clone": "9"}
+    assert call("POST", token="owner", body={**body, "confirm": "REDUCE"})[1]["code"] == "stepup_required"
+    fresh(ctl)
+    assert call("POST", token="owner", body=body)[0] == 422
+    assert call("POST", token="owner", body={**body, "confirm": "GRANT"})[0] == 422
+    for bad in ({"days": "0"}, {"days": "3651"}, {"days": "x"}, {"guild_id": "12"}, {"clone": "z"}):   # the action allows 10 calls per window
+        assert call("POST", token="owner", body={**body, "confirm": "REDUCE", **bad})[0] == 422
+    assert ctl.calls == []
+    st, p, _ = call("POST", token="owner", body={**body, "confirm": "REDUCE"})
+    assert st == 200 and p["found"] is True and p["ended"] is False and ctl.calls == [("reduce", BIG, 3, 9)]
+    st, p, _ = call("POST", token="owner", body={**body, "days": "30", "confirm": "REDUCE"})
+    assert st == 200 and p["ended"] is True
+    assert (ctl.audit_rows[-1]["action"], ctl.audit_rows[-1]["target"]) == ("owner_premium_reduce", f"{BIG}/9")
 
 
 def test_bot_audit_filters_validation_and_truncation(ctl):
