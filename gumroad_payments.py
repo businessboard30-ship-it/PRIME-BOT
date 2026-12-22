@@ -556,6 +556,9 @@ async def _process_gumroad_ping_inner(fields: dict) -> tuple:
     _legacy = {"ultra_welcome_pack": "ULTRA_PACK_LEGACY_FEE_USD", "premium": "PREMIUM_LEGACY_FEE_USD"}.get(payment_type)
     if _legacy and expected is not None:
         expected = min(expected, getattr(config, _legacy, expected))   # old price still honoured
+    if payment_type == "premium_lifetime" and expected is not None:
+        from modules import christmas_offer
+        expected = min(expected, christmas_offer.lowest_accepted())
     try:
         paid_cents = int(float(fields.get("price", 0)))
     except (TypeError, ValueError):

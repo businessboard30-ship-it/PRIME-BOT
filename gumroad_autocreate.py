@@ -35,6 +35,8 @@ SETTING_KEY = "gumroad_auto:{ptype}"
 NOTIFIED_KEY = "gumroad_auto_notified:{ptype}"
 REFRESH_SECONDS = 60
 RETRY_SECONDS = 6 * 3600
+PRICE_CHECK_SECONDS = 3600
+_lifetime_synced = None   # last price Gumroad accepted for the lifetime product
 
 def _bot_builder_price():
     from modules import bot_builder as bb
@@ -295,6 +297,43 @@ async def _sync_saved_yearly_product(session: aiohttp.ClientSession, token: str)
         logger.exception("[gumroad-auto] yearly product sync request failed for %s", product_id)
 
 
+async def sync_lifetime_price() -> None:
+    """Keep Gumroad's lifetime price equal to ours (the Christmas offer starting and ending)."""
+    global _lifetime_synced
+    ptype = "premium_lifetime"
+    token = config.GUMROAD_ACCESS_TOKEN
+    cents = _cents(ptype)
+    if not token or cents == _lifetime_synced:
+        return
+    await load_runtime(force=True)
+    product_id = id_for(ptype)
+    # A hand-set link with no ID may point at a different product than the saved one: never guess.
+    manual = config.GUMROAD_PRODUCT_LINKS.get(ptype) and not config.GUMROAD_PRODUCT_IDS.get(ptype)
+    if manual:
+        reason = "a product link is set by hand without its ID"
+    elif not product_id:
+        return                                   # not created yet; the next check picks it up
+    else:
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as s:
+                async with s.put(f"{API}/{product_id}", data={"access_token": token, "price": cents}) as r:
+                    data = await r.json(content_type=None)
+            if (data or {}).get("success"):
+                _lifetime_synced = cents
+                logger.info("[gumroad-auto] lifetime price set to %s cents", cents)
+                return
+            reason = f"Gumroad said: {str(data)[:120]}"
+        except Exception as exc:
+            logger.exception("[gumroad-auto] lifetime price update failed")
+            reason = type(exc).__name__
+    key = f"gumroad_auto_price_notified:{cents}"
+    if not await db.get_global_setting(key):
+        from gumroad_payments import _alert_owner
+        await _alert_owner(f"\u26a0\ufe0f Couldn't set the Lifetime price on Gumroad to **${cents / 100:g}** ({reason}). "
+                           "Please change it by hand.")
+        await db.set_global_setting(key, "1")
+
+
 async def ensure_products() -> bool:
     """One pass. Returns True when every plan has a usable link."""
     await load_runtime(force=True)
@@ -355,13 +394,20 @@ async def ensure_products() -> bool:
 
 
 async def run_forever() -> None:
-    """Background task for the main bot: retry until both products exist."""
+    """Background task for the main bot: create missing products, then keep the lifetime price in step."""
+    from modules import christmas_offer
+    ready = False
     while True:
         try:
-            if await ensure_products():
-                return
+            if not ready:
+                ready = await ensure_products()
+            await sync_lifetime_price()
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("[gumroad-auto] loop error")
-        await asyncio.sleep(RETRY_SECONDS)
+        wait = PRICE_CHECK_SECONDS
+        left = christmas_offer.ends_at().timestamp() - time.time()
+        if left > 0:
+            wait = min(wait, left + 5)           # restore the price right when the offer ends
+        await asyncio.sleep(wait)

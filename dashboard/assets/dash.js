@@ -1257,6 +1257,42 @@
     }).catch(function (e) { if (e.message !== "401") { body.textContent = ""; body.appendChild(h("p", { text: e.message })); } });
   }
 
+  /* ---------- Christmas offer pop-up (server admins) ---------- */
+  function showOffer(gid) {
+    var old = document.getElementById("offer-pop");
+    if (old) old.remove();
+    if (S.support) return;
+    api("billing", { guild_id: gid }).then(function (r) {
+      var o = r.offer;
+      if (!o || !S.guild || S.guild.id !== gid || document.getElementById("offer-pop")) return;
+      var key = "offer-removed:" + gid + ":" + o.ends_at;
+      try { if (localStorage.getItem(key)) return; } catch (e) { /* storage blocked: show it */ }
+      var box = h("div", { id: "offer-pop", class: "card offer-pop", role: "dialog", "aria-label": "Christmas offer" });
+      var opts = (r.pay && r.pay.length) ? r.pay : [{ provider: "", label: "Get Lifetime" }];
+      var btns = opts.map(function (p) {
+        var btn = h("button", { class: "btn sm primary", text: p.label });
+        btn.addEventListener("click", function () {
+          btn.disabled = true;
+          api("checkout", {}, { guild_id: gid, plan: "premium_lifetime", provider: p.provider || undefined }).then(function (c) {
+            if (!/^https:\/\//.test(String(c.url || ""))) throw new Error("Couldn't start checkout.");
+            location.href = c.url;
+          }).catch(function (e) { toast(e.message, "bad"); btn.disabled = false; });
+        });
+        return btn;
+      });
+      var remove = h("button", { class: "btn sm ghost", text: "Remove" });
+      remove.addEventListener("click", function () {
+        try { localStorage.setItem(key, "1"); } catch (e) { /* gone until reload */ }
+        box.remove();
+      });
+      var last = new Date(new Date(o.ends_at).getTime() - 1).toLocaleDateString([], { dateStyle: "medium", timeZone: "UTC" });
+      add(box, [h("h3", { text: "Christmas offer: Lifetime Premium for $" + o.price_usd }),
+        h("p", { class: "muted", text: "Usually $" + o.regular_usd + ". One payment for this server. Ends " + last + "." }),
+        h("div", { class: "offer-actions" }, btns, remove)]);
+      document.body.appendChild(box);
+    }).catch(function () { /* the dashboard works without the offer */ });
+  }
+
   /* ---------- level tier gallery (read-only; tiers are assigned by level) ---------- */
   function rangeText(t) { return t.max_level == null ? "Level " + t.min_level + "+" : (t.min_level === t.max_level ? "Level " + t.min_level : "Levels " + t.min_level + "\u2013" + t.max_level); }
 
@@ -2471,6 +2507,8 @@
 
   /* ---------- router ---------- */
   function route() {
+    var pop = document.getElementById("offer-pop");
+    if (pop) pop.remove();
     document.body.classList.remove("menu"); S.mod = null;
     var hash = location.hash || "#/", m = hash.match(/^#\/(?:c\/(\d+)\/)?g\/(\d+)(?:\/([a-z_]+))?$/);
     if (!S.sid) return renderLogin();
@@ -2497,6 +2535,7 @@
       var PAGES = { members: renderMemberManager, bans: renderBans, timeouts: renderTimeouts, roles: renderRoles, channels: renderChannels, cleanup: renderCleanup, xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, commands: renderPrefixCommands, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
+      showOffer(gid);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }
       window.scrollTo(0, 0);
     }).catch(function (e) {

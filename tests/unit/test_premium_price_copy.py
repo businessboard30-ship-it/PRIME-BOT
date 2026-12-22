@@ -20,7 +20,7 @@ def _savings_pct():
 
 def test_config_price_and_the_other_plans_are_as_intended():
     assert config.PREMIUM_FEE_USD == 5.99 and config.PREMIUM_LEGACY_FEE_USD == 2.99
-    assert config.PREMIUM_YEARLY_FEE_USD == 15 and config.PREMIUM_LIFETIME_FEE_USD == 99.99      # only monthly changed
+    assert config.PREMIUM_YEARLY_FEE_USD == 15 and config.PREMIUM_LIFETIME_FEE_USD in (35.0, 99.99)      # only monthly changed
 
 
 def test_payment_checks_accept_the_new_price_and_still_catch_underpayment():

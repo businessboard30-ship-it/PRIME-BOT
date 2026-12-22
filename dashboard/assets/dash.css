@@ -582,3 +582,6 @@ label.check{display:flex;gap:8px;align-items:flex-start;margin:12px 0}
 .menu-btn[hidden]{display:none}
 .hdr-right .btn{white-space:nowrap}
 @media (max-width:560px){.hdr .brand span,.hdr .user{display:none}.hdr-in,.hdr-right{gap:8px}.hdr-right .btn{padding-left:9px;padding-right:9px}}
+
+.offer-pop{position:fixed;right:1rem;bottom:calc(1rem + env(safe-area-inset-bottom,0px));z-index:40;width:min(22rem,calc(100vw - 2rem));box-shadow:var(--shadow)}
+.offer-actions{display:flex;gap:.5rem;flex-wrap:wrap}
