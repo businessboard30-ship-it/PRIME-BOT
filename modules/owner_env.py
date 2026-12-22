@@ -59,6 +59,23 @@ def _build() -> List[Spec]:
             secret = it[3] if len(it) > 3 else False
             s.append(Spec(name, label, group, kind, secret))
 
+    add("Switches (yes/no)", [
+        ("CHIEF_SEAT_PURCHASE_ENABLED", "Chief seat purchases", "bool"),
+        ("PREMIUM_WINBACK_ENABLED", "'Premium ended' win-back message", "bool"),
+        ("LEVELUP_PAYMENTS_ENABLED", "Level-up payments", "bool"),
+        ("CARD_LEVELUP_COINS_ENABLED", "Level-up coin rewards", "bool"),
+        ("CARD_LEVELUP_ITEMS_ENABLED", "Level-up boost item drops", "bool"),
+        ("BOT_PROFILE_VOTE_GATE", "Vote gate on the bot profile", "bool"),
+        ("CATCH_SUPPORT_SERVER_ONLY", "Catch game only in the support server", "bool"),
+        ("CAT_LOG_BACKFILL", "Cat log backfill at start", "bool"),
+        ("CLONE_OVERDUE_LEAVE", "Clones leave servers that stay unpaid", "bool"),
+        ("DB_KEEPALIVE", "Keep database connections warm", "bool"),
+        ("GUILD_DORMANCY", "Put inactive servers to sleep", "bool"),
+        ("LOG_THROTTLE", "Throttle repeated log lines", "bool"),
+        ("SLEEP_LOG", "Log server sleep and wake events", "bool"),
+        ("DUPLICATE_ALERT_DM", "DM me when a bot runs twice", "bool"),
+        ("OWNER_ENV_AUTO_RESTART", "Allow the env form to restart the bots", "bool"),
+    ])
     add("Paystack", [
         ("PAYSTACK_SECRET_KEY", "Paystack secret key", "str", True),
         ("PAYSTACK_PUBLIC_KEY", "Paystack public key"),
@@ -147,8 +164,6 @@ def _build() -> List[Spec]:
         ("TOPGG_VOTE_MULTIPLIER", "Vote XP multiplier", "float"),
         ("TOPGG_VOTE_HOURS", "Vote boost hours", "float"),
         ("USD_GHS_FALLBACK_RATE", "USD to GHS fallback rate", "float"),
-        ("BOT_PROFILE_VOTE_GATE", "Vote gate on bot profile (1/0)", "bool"),
-        ("CATCH_SUPPORT_SERVER_ONLY", "Catch only in support server (1/0)", "bool"),
     ])
     add("Database connections", [
         ("DB_KEEPALIVE_CONNS", "Connections kept warm (1-5, 3 bot / 2 clone)", "int"),
@@ -636,6 +651,16 @@ LIVE = frozenset({
     "BOT_BUILDER_LICENSE_PRIVATE_KEY", "BOT_BUILDER_LICENSE_PUBLIC_KEY",
 })
 LIVE_TTL = 30
+LIVE = LIVE | {"DUPLICATE_ALERT_DM", "OWNER_ENV_AUTO_RESTART"}   # both are read at the moment they are used, so a change applies at once
+
+# What each yes/no switch does when nothing is set (the same defaults the code uses), so the dashboard can show it.
+BOOL_DEFAULTS: Dict[str, str] = {
+    "CHIEF_SEAT_PURCHASE_ENABLED": "1", "PREMIUM_WINBACK_ENABLED": "1", "LEVELUP_PAYMENTS_ENABLED": "0",
+    "CARD_LEVELUP_COINS_ENABLED": "1", "CARD_LEVELUP_ITEMS_ENABLED": "1", "BOT_PROFILE_VOTE_GATE": "1",
+    "CATCH_SUPPORT_SERVER_ONLY": "1", "CAT_LOG_BACKFILL": "1", "CLONE_OVERDUE_LEAVE": "0", "DB_KEEPALIVE": "1",
+    "GUILD_DORMANCY": "1", "LOG_THROTTLE": "1", "SLEEP_LOG": "1", "DUPLICATE_ALERT_DM": "0",
+    "OWNER_ENV_AUTO_RESTART": "0", "GATEWAY_STRICT": "0",
+}
 _live_at = 0.0
 _live_task: Optional["asyncio.Task"] = None
 
