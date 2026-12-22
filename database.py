@@ -160,9 +160,10 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "164"
+SCHEMA_VERSION = "165"
 # "161" -> "162" reorders the giveaway-draft columns and 035_cat_wallet.sql so an empty database can be built. No new objects.
 # "162" -> "163" adds 105_owner_clone_jobs.sql (owner_clone_jobs: owner dashboard asks a clone to leave a server / report its permissions). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
+# "164" -> "165" adds discord_prefix_settings and discord_prefix_commands (Premium custom commands).
 # "156" -> "157" adds 104_premium_winback.sql (discord_guild_subscriptions.winback_for: one win-back DM per lapsed expiry). ALTER TABLE ADD COLUMN IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "155" -> "156" adds 103_command_usage.sql (command_usage_daily: per-day command run counts for the owner panel's Top commands screen). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "154" -> "155" adds 102_server_page_custom_url.sql (server_page_redirects: old page addresses keep redirecting for 90 days). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
@@ -4022,6 +4023,26 @@ class Database:
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_discord_autoresponders_guild
             ON discord_autoresponders (guild_id, clone_id)
+        """)
+
+        # Premium custom prefix commands (modules/prefix_commands.py). clone_key is 0 for the main bot.
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_prefix_settings (
+                guild_id BIGINT NOT NULL,
+                clone_key INTEGER NOT NULL DEFAULT 0,
+                prefix TEXT NOT NULL,
+                PRIMARY KEY (guild_id, clone_key)
+            )
+        """)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS discord_prefix_commands (
+                guild_id BIGINT NOT NULL,
+                clone_key INTEGER NOT NULL DEFAULT 0,
+                name TEXT NOT NULL,
+                response TEXT NOT NULL,
+                created_by BIGINT NOT NULL,
+                PRIMARY KEY (guild_id, clone_key, name)
+            )
         """)
 
         # Scheduled announcements. Sent via Discord's REST API (see

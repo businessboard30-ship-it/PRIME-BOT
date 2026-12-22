@@ -47,9 +47,9 @@ SECRET_KEY_RE = re.compile(r"token|secret|password|passwd|authorization|api_?key
 
 # What the owner may do while inside a customer's server. Settings and their direct helpers only.
 SUPPORT_GET = frozenset({"me", "guild", "meta", "config", "export", "welcome_preview", "schedules", "quarantine",
-                         "autoresponders", "announcements", "music", "level_roles", "server_health", "rr_panels"})
+                         "autoresponders", "prefix_commands", "announcements", "music", "level_roles", "server_health", "rr_panels"})
 SUPPORT_POST = frozenset({"save", "reset", "import_check", "schedule_add", "schedule_delete", "quarantine_role_set",
-                          "autoresponder_add", "autoresponder_delete", "announcement_add", "announcement_delete",
+                          "autoresponder_add", "autoresponder_delete", "prefix_set", "prefix_command_save", "prefix_command_delete", "announcement_add", "announcement_delete",
                           "bot_action", "level_role_add", "level_role_remove", "rr_create", "rr_delete", "support_exit", "logout"})
 # Server administration (api/dash_guild_admin.py): members, bans, timeouts, roles & permissions, channels, message cleanup.
 # Allowed in support mode ONLY with the wider consent wording shown to the customer (dashboard "Setup help"). In a support
