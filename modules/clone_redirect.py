@@ -347,6 +347,16 @@ async def _find_own_notice(guild, bot):
     return None
 
 
+async def _give_up_notice(guild, my_id: int, why: str) -> None:
+    """Nothing more can be done for this server's notice. Mark it done so it isn't retried every pass forever and so the
+    clone can still be parked."""
+    logger.warning("[clone-redirect] giving up on the lock notice in guild %s: %s", guild.id, why)
+    async with (await tk._pool()).acquire() as conn:
+        await _notice_cols(conn)
+        await conn.execute("UPDATE clone_lock_notices SET linked = TRUE, notice_rev = $3 WHERE guild_id = $1 AND clone_id = $2",
+                           guild.id, my_id, NOTICE_REV)
+
+
 async def link_existing_notices(bot) -> None:
     """Edit lock notices sent earlier so they carry the web checkout link (a parked clone can't answer the
     in-Discord button). Servers whose notice is gone get a fresh one. Failures are retried next pass; a clone is only
@@ -378,11 +388,19 @@ async def link_existing_notices(bot) -> None:
                         "UPDATE clone_lock_notices SET channel_id = $3, message_id = $4, linked = TRUE, premium_btn = TRUE, "
                         "notice_rev = $5 WHERE guild_id = $1 AND clone_id = $2", guild.id, my_id, msg.channel.id, msg.id, NOTICE_REV)
             else:
-                await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
+                if not await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True)):
+                    await _give_up_notice(guild, my_id, "no channel it can post in")
         except discord.NotFound:
-            await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True))
-        except discord.HTTPException:
-            logger.warning("[clone-redirect] could not add the checkout link to a lock notice in guild %s", guild.id)
+            if not await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True)):
+                await _give_up_notice(guild, my_id, "its notice is gone and no channel it can post in")
+        except discord.HTTPException as e:
+            if e.status == 429 or e.status >= 500:
+                logger.warning("[clone-redirect] lock notice in guild %s not updated yet (HTTP %s), retrying next pass", guild.id, e.status)
+            else:
+                # 403 etc: the bot lost access to the channel the notice is in. Try a fresh notice elsewhere, else stop retrying.
+                logger.warning("[clone-redirect] can't edit the lock notice in guild %s (HTTP %s, code %s)", guild.id, e.status, getattr(e, "code", "?"))
+                if not await _send_lock_notice(guild, my_id, choice_text("This bot is locked", locked=True)):
+                    await _give_up_notice(guild, my_id, f"HTTP {e.status} and no other channel it can post in")
         await asyncio.sleep(1)
 
 

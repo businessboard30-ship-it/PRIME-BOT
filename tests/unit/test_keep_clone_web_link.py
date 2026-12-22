@@ -50,7 +50,7 @@ def test_old_notice_is_edited_with_the_link(monkeypatch):
     class Msg:
         id, channel = 55, type("C", (), {"id": 7})()
 
-        async def edit(self, view=None):
+        async def edit(self, content=None, view=None):
             edits.append(view)
 
     class Chan:
@@ -91,7 +91,7 @@ def test_old_notice_is_edited_with_the_link(monkeypatch):
     monkeypatch.setattr(cr.tk, "_pool", pool)
     monkeypatch.setattr(cr, "_state", {"locked": True, "invite": None}, raising=False)
     monkeypatch.setattr(cr, "_my_clone_id", 2)
-    monkeypatch.setattr(cr, "_ready", {"clone_lock_notices", "clone_lock_notices_cols"})
+    monkeypatch.setattr(cr, "_ready", {"clone_lock_notices", "clone_lock_notices_cols", "clone_lock_notices_premium_btn", "clone_lock_notices_rev"})
 
     async def nosleep(s):
         return None
