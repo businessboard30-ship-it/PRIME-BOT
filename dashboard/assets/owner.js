@@ -1786,6 +1786,25 @@
           editor.appendChild(h("div", { class: "owner-bar" },
             h("div", null, h("h3", { text: x.label }), h("p", { class: "muted", text: x.name }))));
           editor.appendChild(h("p", { class: "muted", text: (x.state || (x.set ? "Configured" : "Not configured")) + (x.restart ? " · A restart is required for this change." : " · Changes apply to running processes where supported.") }));
+          if (x.kind === "bool") {
+            var yes = h("button", { class: "btn" + (x.on ? "" : " ghost"), type: "button", text: "Yes (on)", "aria-pressed": x.on ? "true" : "false" });
+            var no = h("button", { class: "btn" + (x.on ? " ghost" : ""), type: "button", text: "No (off)", "aria-pressed": x.on ? "false" : "true" });
+            function setBool(v) {
+              yes.disabled = no.disabled = true;
+              api("owner_env_save", {}, { name: x.name, value: v ? "1" : "0" }).then(function (r) {
+                toast(r.message || "Saved.", "ok"); draw();
+              }).catch(fail).then(function () { yes.disabled = no.disabled = false; });
+            }
+            yes.addEventListener("click", function () { if (!x.on) setBool(true); });
+            no.addEventListener("click", function () { if (x.on) setBool(false); });
+            editor.appendChild(h("p", { text: "Right now: " + (x.on ? "Yes (on)" : "No (off)") + (x.set ? "" : " (default)") + ". Default is " + (x.default_on ? "Yes" : "No") + "." }));
+            editor.appendChild(h("div", { class: "owner-bar" }, yes, no, resetBtn));
+            resetBtn.addEventListener("click", function () {
+              resetBtn.disabled = true;
+              api("owner_env_reset", {}, { name: x.name }).then(function (r) { toast(r.message || "Reset.", "ok"); draw(); }).catch(fail).then(function () { resetBtn.disabled = false; });
+            });
+            return;
+          }
           editor.appendChild(h("label", null, "New value", value));
           editor.appendChild(h("p", { class: "muted", text: note }));
           var testResult = h("p", { class: "muted", text: "Test checks the currently saved value, not unsaved text." });

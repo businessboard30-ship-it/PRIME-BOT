@@ -16,9 +16,14 @@ async def env_list(q):
         for spec in oe.group_specs(group):
             state, restart = oe.status(spec.name, saved)
             current = saved.get(spec.name) if spec.name in saved else os.environ.get(spec.name)
-            items.append({"name": spec.name, "label": spec.label, "kind": spec.kind,
-                          "secret": spec.secret, "state": state,
-                          "set": bool(current), "restart": bool(restart)})
+            item = {"name": spec.name, "label": spec.label, "kind": spec.kind,
+                    "secret": spec.secret, "state": state,
+                    "set": bool(current), "restart": bool(restart)}
+            if spec.kind == "bool":
+                on = str(current if current not in (None, "") else oe.BOOL_DEFAULTS.get(spec.name, "0")).strip().lower()
+                item["on"] = on in ("1", "true", "yes", "on")
+                item["default_on"] = oe.BOOL_DEFAULTS.get(spec.name, "0") == "1"
+            items.append(item)
         groups.append({"name": group, "items": items})
     return {"groups": groups, "history": await oe.history(10)}
 
