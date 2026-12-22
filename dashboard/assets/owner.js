@@ -782,8 +782,8 @@
     function target() { return { guild_id: gid.value.trim(), clone: clone.value.trim() }; }
     function ready() { if (!/^\d{10,20}$/.test(gid.value.trim())) { toast("Paste the full server id first.", "bad"); return false; } return true; }
     var form = h("div", { class: "card" }, h("h3", { text: "Give or remove Premium" }),
-      h("p", { class: "muted", text: "Granting adds days on top of what the server has left. Removing ends Premium immediately." }),
-      h("div", { class: "form-grid" }, field("Server id", gid), field("Clone number", clone, "Only for clone bots."), field("Days to add", days)),
+      h("p", { class: "muted", text: "Add days puts time on top of what the server has left. Remove days takes time off (taking off everything ends it). Remove Premium ends it immediately." }),
+      h("div", { class: "form-grid" }, field("Server id", gid), field("Clone number", clone, "Only for clone bots."), field("Days", days, "Used by Add days and Remove days.")),
       h("div", { class: "form-actions" },
         h("button", { class: "btn primary", text: "Add days", onclick: function () {
           if (!ready()) return;
@@ -791,6 +791,17 @@
           askConfirm({ title: "Add " + days.value.trim() + " day(s) of Premium?", body: "Server " + gid.value.trim() + (clone.value.trim() ? " on clone " + clone.value.trim() : "") + ".", word: "GRANT", confirmText: "Add days" }).then(function (c) {
             if (c === null) return;
             api("owner_premium_grant", {}, Object.assign(target(), { days: days.value.trim(), confirm: c })).then(function (r) { toast("Premium now runs until " + fmt(r.expires_at) + ".", "ok"); draw(); }).catch(fail);
+          });
+        } }),
+        h("button", { class: "btn", text: "Remove days", onclick: function () {
+          if (!ready()) return;
+          if (!/^\d{1,4}$/.test(days.value.trim()) || +days.value < 1) { toast("Enter how many days to remove.", "bad"); return; }
+          askConfirm({ title: "Remove " + days.value.trim() + " day(s) of Premium?", body: "Server " + gid.value.trim() + (clone.value.trim() ? " on clone " + clone.value.trim() : "") + ". If it has fewer days left, Premium ends now.", word: "REDUCE", confirmText: "Remove days", danger: true }).then(function (c) {
+            if (c === null) return;
+            api("owner_premium_reduce", {}, Object.assign(target(), { days: days.value.trim(), confirm: c })).then(function (r) {
+              if (!r.found) { toast("No subscription found.", "bad"); return; }
+              toast(r.ended ? "Premium ended." : "Premium now runs until " + fmt(r.expires_at) + ".", "ok"); draw();
+            }).catch(fail);
           });
         } }),
         h("button", { class: "btn danger", text: "Remove Premium", onclick: function () {

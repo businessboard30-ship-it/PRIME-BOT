@@ -350,6 +350,25 @@ async def prep_premium_grant(sess, body) -> dict:
     return {"target": f"{gid}/{clone or 'main'}", "detail": {"days": n}, "fn": fn, "fresh": True, "confirm": "GRANT"}
 
 
+async def prep_premium_reduce(sess, body) -> dict:
+    from modules import admin_controls as ac, admin_inspect as ai
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    ok, clone = ai.parse_clone(str(body.get("clone") or ""))
+    days = str(body.get("days") or "").strip()
+    if gid is None or not ok:
+        return {"_error": (422, "Give a full server id (and a clone number, or leave it empty for the main bot).")}
+    if not days.isdigit() or not 1 <= int(days) <= ac.GRANT_MAX_DAYS:
+        return {"_error": (422, f"Days must be a whole number from 1 to {ac.GRANT_MAX_DAYS}.")}
+    n = int(days)
+    async def fn():
+        res = await ac.reduce_premium(gid, n, clone)
+        if res is None:
+            return {"guild_id": gid, "days": n, "found": False}
+        expires, ended = res
+        return {"guild_id": gid, "days": n, "found": True, "expires_at": expires, "ended": bool(ended)}
+    return {"target": f"{gid}/{clone or 'main'}", "detail": {"days": n}, "fn": fn, "fresh": True, "confirm": "REDUCE"}
+
+
 async def prep_xp_set(sess, body) -> dict:
     from modules import admin_inspect as ai, xp_admin as xa
     uid = _snowflake(str(body.get("user_id") or ""))
@@ -607,6 +626,7 @@ WRITES = {
     "owner_blacklist_remove": ("blacklist", 20, prep_blacklist_remove),
     "owner_premium_revoke": ("premium", 10, prep_premium_revoke),
     "owner_premium_grant": ("premium", 10, prep_premium_grant),
+    "owner_premium_reduce": ("premium", 10, prep_premium_reduce),
     "owner_xp_set": ("inspect", 10, prep_xp_set),
     "owner_server_leave": ("servers", 3, prep_server_leave),
     "owner_server_warns_clear": ("servers", 5, prep_server_warns_clear),
