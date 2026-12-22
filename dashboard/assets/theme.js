@@ -39,9 +39,9 @@
     var b = document.getElementById("themeBtn");
     if (b) {
       b.disabled = false;
-      b.textContent = "Theme: " + LABEL[mode];
-      b.setAttribute("aria-label", "Display mode: " + LABEL[mode] + ". Activate to change.");
+      b.setAttribute("aria-label", "Theme. Display mode: " + LABEL[mode] + ", colour style: " + look.label);
     }
+    document.querySelectorAll("#themePanel [data-mode]").forEach(function (m) { m.setAttribute("aria-pressed", String(m.getAttribute("data-mode") === mode)); });
     var sel = document.getElementById("lookSel");
     if (sel && sel.value !== look.id) sel.value = look.id;
     try { window.dispatchEvent(new Event("pb-theme")); } catch (e) { /* old browsers */ }
@@ -74,8 +74,14 @@
   paint();
   if (mq) { var on = function () { if (read() === "auto") paint(); }; if (mq.addEventListener) mq.addEventListener("change", on); else if (mq.addListener) mq.addListener(on); }
   document.addEventListener("DOMContentLoaded", function () {
-    var b = document.getElementById("themeBtn");
-    if (b) b.addEventListener("click", next);
+    var b = document.getElementById("themeBtn"), panel = document.getElementById("themePanel"), menu = document.getElementById("themeMenu");
+    function open(on) { panel.hidden = !on; b.setAttribute("aria-expanded", String(on)); }
+    if (b && panel && menu) {
+      b.addEventListener("click", function () { open(panel.hidden); });
+      panel.addEventListener("click", function (e) { var m = e.target.getAttribute("data-mode"); if (m) set(m); });
+      document.addEventListener("click", function (e) { if (!menu.contains(e.target)) open(false); });
+      document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !panel.hidden) { open(false); b.focus(); } });
+    }
     buildPicker(); paint();
   });
 })();

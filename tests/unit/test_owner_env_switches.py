@@ -4,12 +4,12 @@ from modules import owner_env as oe
 from api import dash_owner_env as de
 
 
-def test_every_yes_no_switch_has_a_default_and_lives_in_one_group():
+def test_every_yes_no_switch_has_a_default_and_lives_in_a_switch_group():
     bools = [x for x in oe.SPECS if x.kind == "bool"]
     assert len(bools) >= 15
     for x in bools:
         assert x.name in oe.BOOL_DEFAULTS, x.name
-    in_group = {x.name for x in oe.group_specs("Switches (yes/no)")}
+    in_group = {x.name for g in ("Switches (yes/no)", "Switches (safety and data)") for x in oe.group_specs(g)}
     assert {x.name for x in bools if x.name != "GATEWAY_STRICT"} == in_group
     assert oe.GROUPS[0] == "Switches (yes/no)"
     assert len({x.name for x in oe.SPECS}) == len(oe.SPECS)          # no variable listed twice
