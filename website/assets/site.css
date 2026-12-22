@@ -622,3 +622,21 @@ section { padding: clamp(42px, 5.2vw, 68px) 0; }
 .rc-on.btn.primary{background:var(--rc)!important;color:#fff!important}
 .rc-on svg{color:var(--rc);stroke:currentColor}
 @media (prefers-reduced-motion:reduce){.rc-on{transition:none}}
+
+/* ---- Christmas (only while html.xmas is set by site.js) ---- */
+.xmas{--hat:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2064%2052%27%3E%3Cpath%20d%3D%27M8%2040C12%2018%2025%205%2039%206c10%201%2016%209%2018%2022l-9-7c2%207%203%2013%203%2019z%27%20fill%3D%27%23c8102e%27/%3E%3Cpath%20d%3D%27M39%206c10%201%2016%209%2018%2022l-9-7c-1-7-4-12-9-15z%27%20fill%3D%27%2396091f%27/%3E%3Crect%20x%3D%274%27%20y%3D%2737%27%20width%3D%2752%27%20height%3D%2712%27%20rx%3D%276%27%20fill%3D%27%23fff%27%20stroke%3D%27%23c9ced6%27%20stroke-width%3D%271.5%27/%3E%3Ccircle%20cx%3D%2756%27%20cy%3D%2729%27%20r%3D%277%27%20fill%3D%27%23fff%27%20stroke%3D%27%23c9ced6%27%20stroke-width%3D%271.5%27/%3E%3C/svg%3E")}
+.xmas .brand,.xmas h1,.xmas .sec-head h2,.xmas .card,.xmas .btn.primary,.xmas .price,.xmas .games-teaser-card,.xmas .ecosystem-card,.xmas .faq{position:relative}
+.xmas .brand::before,.xmas h1::before,.xmas .sec-head h2::before,.xmas .card::before,.xmas .btn.primary::before,.xmas .price::before,.xmas .games-teaser-card::before,.xmas .ecosystem-card::before,.xmas .faq::before{content:"";position:absolute;inset:auto;width:var(--w);height:calc(var(--w)*.8125);background:var(--hat) center/contain no-repeat;pointer-events:none;z-index:2;opacity:1;border:0;transform:rotate(var(--tilt,-16deg))}
+.xmas .brand::before{--w:26px;left:-9px;top:-9px}
+.xmas h1::before{--w:40px;left:-12px;top:-24px;--tilt:-20deg}
+.xmas h1{margin-top:34px}
+.xmas .sec-head h2{margin-top:24px}
+.xmas .sec-head h2::before{--w:30px;left:-10px;top:-18px}
+.xmas .card::before,.xmas .games-teaser-card::before,.xmas .ecosystem-card::before{--w:34px;right:-9px;top:-16px;left:auto;--tilt:18deg}
+.xmas .btn.primary::before{--w:24px;left:-8px;top:-11px}
+.xmas .price::before{--w:28px;left:-11px;top:-13px}
+.xmas .price{width:fit-content}
+.xmas .faq::before{--w:24px;right:-7px;top:-11px;left:auto;--tilt:18deg}
+.xmas-was{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--muted,inherit)}
+.xmas-strip{display:block;padding:9px 16px;text-align:center;background:#a50d26;color:#fff;font-weight:600;font-size:14px}
+.xmas-strip:hover{color:#fff}
