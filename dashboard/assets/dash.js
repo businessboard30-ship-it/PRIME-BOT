@@ -318,6 +318,7 @@
     nav.appendChild(link(gpath(gid, "raid"), "siren", "Anti-raid review", modId === "raid"));
     nav.appendChild(link(gpath(gid, "schedules"), "scroll", "Scheduled messages", modId === "schedules"));
     nav.appendChild(link(gpath(gid, "autoresponders"), "bulb", "Auto-responders", modId === "autoresponders"));
+    nav.appendChild(link(gpath(gid, "commands"), "code", "Custom commands", modId === "commands"));
     nav.appendChild(link(gpath(gid, "quarantine"), "shield-check", "Quarantine role", modId === "quarantine"));
     nav.appendChild(link(gpath(gid, "applications"), "scroll", "Applications", modId === "applications"));
     nav.appendChild(link(gpath(gid, "tickethistory"), "ticket", "Ticket history", modId === "tickethistory"));
@@ -865,6 +866,52 @@
   }
 
   /* ---------- auto-responders ---------- */
+  function renderPrefixCommands(gid, main) {
+    var body = h("div", null, h("p", { class: "muted", text: "Loading…" }));
+    function send(action, data, btn) {
+      if (btn) btn.disabled = true;
+      data.guild_id = gid;
+      api(action, {}, data).then(function (r) { toast(r.note, "ok"); load(); })
+        .catch(function (e) { toast(e.message, "bad"); if (btn) btn.disabled = false; });
+    }
+    function show(r) {
+      body.textContent = "";
+      if (!r.premium) {
+        body.appendChild(h("div", { class: "notice" }, "Custom commands are a Premium feature. ", h("a", { href: gpath(gid, "billing"), text: "See plans" })));
+        return;
+      }
+      var pre = h("input", { type: "text", maxlength: "5", value: r.prefix, "aria-label": "Prefix" });
+      var name = h("input", { type: "text", maxlength: "32", placeholder: "e.g. rules", "aria-label": "Command name" });
+      var reply = h("textarea", { rows: "3", maxlength: "1500", placeholder: "What should I say?", "aria-label": "Reply" });
+      var savePre = h("button", { class: "btn sm", text: "Save prefix" }), save = h("button", { class: "btn sm primary", text: "Save command" });
+      savePre.addEventListener("click", function () { send("prefix_set", { prefix: pre.value }, savePre); });
+      save.addEventListener("click", function () { send("prefix_command_save", { name: name.value, response: reply.value }, save); });
+      var list = h("div", { class: "audit" }, r.items.length ? null : h("p", { class: "muted", text: "No commands yet." }));
+      r.items.forEach(function (it) {
+        var edit = h("button", { class: "btn sm ghost", text: "Edit" }), del = h("button", { class: "btn sm ghost", text: "Delete" });
+        edit.addEventListener("click", function () { name.value = it.name; reply.value = it.response; reply.focus(); });
+        del.addEventListener("click", function () { send("prefix_command_delete", { name: it.name }, del); });
+        list.appendChild(h("div", { class: "action" }, h("div", { class: "grow" }, h("b", { text: r.prefix + it.name }),
+          h("p", { text: it.response, style: "white-space:pre-wrap;word-break:break-word" })), edit, del));
+      });
+      add(body, [h("div", { class: "card fields" }, h("h2", { text: "Prefix" }),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Prefix" }), h("p", { class: "help", text: "1 to 5 characters, such as ! or ?" })), pre),
+        h("div", { class: "action" }, h("div", { class: "grow" }), savePre)),
+        h("div", { class: "card fields" }, h("h2", { text: "New command" }),
+          h("div", { class: "field" }, h("div", null, h("label", { text: "Name" }), h("p", { class: "help", text: "Without the prefix. Using an existing name replaces it." })), name),
+          h("div", { class: "field" }, h("div", null, h("label", { text: "Reply" })), reply),
+          h("div", { class: "action" }, h("div", { class: "grow" }), save)),
+        h("div", { class: "card" }, h("h2", { text: "Your commands" }), h("p", { class: "help", text: r.items.length + " of " + r.limit + " used." }), list)]);
+    }
+    function load() {
+      api("prefix_commands", { guild_id: gid }).then(show).catch(function (e) { body.textContent = e.message; });
+    }
+    load();
+    add(main, [h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: "Community" }), h("h1", { text: "Custom commands" }),
+      h("p", { class: "muted", text: "Make your own commands with your own prefix. Premium only." })),
+      h("a", { class: "btn sm ghost", href: gpath(gid), text: "Overview" })), body]);
+  }
+
   function renderAutoresponders(gid, main) {
     var list = h("div", { class: "audit" }), note = h("p", { class: "help", text: "" });
     var trig = h("input", { type: "text", maxlength: "100", placeholder: "e.g. rules", "aria-label": "Trigger" });
@@ -2447,7 +2494,7 @@
     renderHeader();
     loadGuild(gid).then(function () {
       var mod = modId ? modById(modId) : null;
-      var PAGES = { members: renderMemberManager, bans: renderBans, timeouts: renderTimeouts, roles: renderRoles, channels: renderChannels, cleanup: renderCleanup, xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
+      var PAGES = { members: renderMemberManager, bans: renderBans, timeouts: renderTimeouts, roles: renderRoles, channels: renderChannels, cleanup: renderCleanup, xp: renderMembers, levelroles: renderLevelRoles, reactionroles: renderReactionRoles, warns: renderWarns, analytics: renderAnalytics, moderation: renderModeration, giveaways: renderGiveaways, audit: renderAudit, raid: renderRaid, schedules: renderSchedules, autoresponders: renderAutoresponders, commands: renderPrefixCommands, applications: renderApplications, quarantine: renderQuarantine, tickethistory: renderTickets, billing: renderBilling, music: renderMusic, support: renderSupport };
       if (modId && !PAGES[modId] && !mod) { location.hash = gpath(gid); return; }
       var main = renderShell(gid, modId);
       if (modId && PAGES[modId]) PAGES[modId](gid, main); else if (mod) renderModule(gid, mod, main); else { renderOverview(gid, main); addHealthBanner(gid, main); }

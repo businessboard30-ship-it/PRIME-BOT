@@ -13,8 +13,8 @@ from pathlib import Path
 
 DB = Path(__file__).resolve().parents[2] / "database.py"
 
-PINNED_VERSION = "164"
-PINNED_HASH = "6798e41d920553fb"
+PINNED_VERSION = "165"
+PINNED_HASH = "589c02b6b5c061d1"
 
 
 def _current():

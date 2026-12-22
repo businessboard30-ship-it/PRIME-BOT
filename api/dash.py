@@ -133,6 +133,7 @@ import aiohttp
 import config
 from api import dash_support
 from database import db
+from modules import prefix_commands as PC
 from utils import dash_schema as S
 
 logger = logging.getLogger(__name__)
@@ -1772,6 +1773,40 @@ async def _route_core(method: str, query: dict, headers, body: dict):
             _fail(404, "That auto-responder no longer exists.")
         await _schedule_audit(sess, gid, "Auto-responder removed", f"#{rid}")
         raise _Reply(200, {"ok": True})
+
+    if method == "GET" and action == "prefix_commands":
+        gid = await _authorised_guild(sess, q("guild_id"))
+        _owner_rate(sess, "prefix_read", 60, 60)
+        premium = await PC.is_premium(gid, _cid())
+        cmds = await PC.list_commands(gid, _cid())
+        raise _Reply(200, {"ok": True, "premium": premium, "prefix": await PC.get_prefix(gid, _cid()),
+                           "items": [{"name": n, "response": r} for n, r in cmds.items()], "limit": PC.MAX_COMMANDS})
+
+    if method == "POST" and action in ("prefix_set", "prefix_command_save", "prefix_command_delete"):
+        gid = await _authorised_guild(sess, body.get("guild_id"))
+        _owner_rate(sess, "prefix_write", 30, 60)
+        if not await PC.is_premium(gid, _cid()):
+            _fail(403, "Custom commands are a Premium feature.")
+        if action == "prefix_set":
+            prefix, err = PC.validate_prefix(body.get("prefix"))
+            if err:
+                _fail(422, err)
+            await PC.set_prefix(gid, _cid(), prefix)
+            await _schedule_audit(sess, gid, "Command prefix changed", prefix)
+        elif action == "prefix_command_save":
+            clean, err = PC.validate_command(body.get("name"), body.get("response"))
+            if err:
+                _fail(422, err)
+            cmds = await PC.list_commands(gid, _cid())
+            if clean[0] not in cmds and len(cmds) >= PC.MAX_COMMANDS:
+                _fail(422, f"You can have up to {PC.MAX_COMMANDS} commands. Delete one first.")
+            await PC.save_command(gid, _cid(), clean[0], clean[1], sess["user"]["id"])
+            await _schedule_audit(sess, gid, "Custom command saved", clean[0])
+        else:
+            name = str(body.get("name") or "")[:32]
+            await PC.delete_command(gid, _cid(), name)
+            await _schedule_audit(sess, gid, "Custom command removed", name)
+        raise _Reply(200, {"ok": True, "note": "Saved. The bot picks it up within a minute."})
 
     if method == "GET" and action == "announcements":
         gid = await _authorised_guild(sess, q("guild_id"))
