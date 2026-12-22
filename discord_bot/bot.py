@@ -446,6 +446,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.report_notifications")
         await self.load_extension("discord_bot.cogs.topgg_stats")
         await self.load_extension("discord_bot.cogs.dthings_stats")
+        await self.load_extension("discord_bot.cogs.voidbots_stats")
         await self.load_extension("discord_bot.cogs.rate_limit_alerts")
         await self.load_extension("discord_bot.cogs.payment_watch")
         await self.load_extension("discord_bot.cogs.bot_builder_jobs")

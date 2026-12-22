@@ -565,6 +565,12 @@ TOPGG_HIDE_COMMANDS = {
     n.strip().lower() for n in os.getenv("TOPGG_HIDE_COMMANDS", "admin").split(",") if n.strip()
 }
 
+# Void Bots (voidbots.net) listing sync (discord_bot/cogs/voidbots_stats.py).
+# VOIDBOTS_TOKEN is saved on the owner dashboard (or Railway), never commit it. Unset = cog does nothing.
+# VOIDBOTS_TOKEN is live (see __getattr__ at the bottom).
+VOIDBOTS_BOT_ID = os.getenv("VOIDBOTS_BOT_ID", "1539561247299604610")  # public application ID
+VOIDBOTS_POST_INTERVAL_MINUTES = max(5.0, float(os.getenv("VOIDBOTS_POST_INTERVAL_MINUTES", "30")))
+
 # DiscordThings (dsc.sh) listing sync (discord_bot/cogs/dthings_stats.py).
 # DTHINGS_API_KEY is the API token from the dsc.sh dashboard — set it as an
 # environment variable (Railway), never commit it. Unset = cog does nothing.
@@ -978,6 +984,7 @@ _LIVE_DEFAULTS = {
     "CAT_API_KEY": "",
     "TOPGG_TOKEN": "",
     "DTHINGS_API_KEY": "",
+    "VOIDBOTS_TOKEN": "",
     "TMDB_API_KEY": "",
 }
 

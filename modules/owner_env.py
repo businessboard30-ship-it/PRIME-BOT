@@ -123,6 +123,8 @@ def _build() -> List[Spec]:
         ("TOPGG_BOT_ID", "top.gg bot ID"),
         ("DTHINGS_API_KEY", "Discord Things key", "str", True),
         ("DTHINGS_BOT_ID", "Discord Things bot ID"),
+        ("VOIDBOTS_TOKEN", "Void Bots token", "str", True),
+        ("VOIDBOTS_BOT_ID", "Void Bots bot ID"),
     ])
     add("Security and logins", [
         ("TURNSTILE_SECRET_KEY", "Turnstile secret", "str", True),
@@ -652,7 +654,7 @@ def status(name: str, saved: Dict[str, Optional[str]]) -> Tuple[str, bool]:
 LIVE = frozenset({
     "GROQ_API_KEY", "GROQ_API_KEY_BACKUP", "GROQ_API_KEY_BACKUP2",
     "OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY", "FAL_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY",
-    "TOPGG_TOKEN", "DTHINGS_API_KEY", "TMDB_API_KEY",
+    "TOPGG_TOKEN", "DTHINGS_API_KEY", "TMDB_API_KEY", "VOIDBOTS_TOKEN",
     "PAYSTACK_SECRET_KEY", "PAYSTACK_PUBLIC_KEY", "GUMROAD_ACCESS_TOKEN", "GUMROAD_WEBHOOK_SECRET",
     "BOT_BUILDER_GITHUB_TOKEN", "BOT_BUILDER_GITHUB_ORG", "BUILT_BOTS_ADMIN_DATABASE_URL",
     "BUILT_BOTS_PUBLIC_HOST", "BUILT_BOTS_PUBLIC_PORT",

@@ -65,6 +65,7 @@ Set these in Railway (or your host)'s environment settings — there's no
 - Members vote, then run `/vote` and tap **I voted** (pressing **Bump** on cooldown also checks for a vote). A verified vote is recorded once and the boost runs from the vote's real time
 - `TOPGG_VOTE_MULTIPLIER` (default `1.5`) / `TOPGG_VOTE_HOURS` (default `12`) — vote reward (the names keep their old prefix); applies in every server and clone, and never stacks with a paid boost (the larger one wins)
 - `TOPGG_TOKEN` — Top.gg *project token* (Dashboard → API); makes the main bot post server/shard count every `TOPGG_POST_INTERVAL_MINUTES` (default 30) and push its slash-command list once per start, minus `TOPGG_HIDE_COMMANDS` (default `admin`). Optional: if it isn't set, the *listed* bot (the process whose application id equals `TOPGG_BOT_ID`, main bot or clone) DMs its owner a button + modal to paste the token once; it's then stored encrypted in the database. `DTHINGS_API_KEY` works the same way for DiscordThings
+- `VOIDBOTS_TOKEN` — Void Bots API token (owner dashboard → Environment variables → Bot lists, or Railway); the bot whose application id equals `VOIDBOTS_BOT_ID` posts its server/shard count every `VOIDBOTS_POST_INTERVAL_MINUTES` (default 30) and when the count changes.
 
 **Optional:**
 - `SUPPORT_SESSION_MINUTES` / `SUPPORT_CONSENT_DEFAULT_HOURS` / `SUPPORT_CONSENT_MAX_HOURS` / `SUPPORT_REQUEST_COOLDOWN_MINUTES` — Owner Support Access limits (defaults 60 / 24 / 72 / 10); see [docs/OWNER_SUPPORT_ACCESS.md](docs/OWNER_SUPPORT_ACCESS.md)
