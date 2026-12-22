@@ -17,7 +17,7 @@ import discord
 
 from modules import server_panel_features as spf
 from discord_bot.cogs._views_server_panel import (
-    ServerPanelView, HomeView, _btn, _chan, _onoff, clone_id_of,
+    ServerPanelView, HomeView, _btn, _chan, _onoff, clone_id_of, read_only_ok,
 )
 from discord_bot.cogs._views_server_panel_p2 import _GuardedModal, _chan_select
 
@@ -84,6 +84,7 @@ class FeaturesView(ServerPanelView):
             _btn("Confessions", P, self._confessions, "💬"),
             _btn("Birthdays", P, self._birthdays, "🎂"),
             _btn("Level-up card", P, self._level_card, "🎨"),
+            _btn("Custom commands", P, self._custom_commands, "⌨️"),
             _btn("Bot name & AI", P, self._bot_profile, "🤖"),
             _btn("Premium plans", S, self._premium, "💎"),
             _btn("More admin tools", P, self.nav_p8, "🧰"),
@@ -96,6 +97,14 @@ class FeaturesView(ServerPanelView):
         from discord_bot.cogs import _views_server_panel_p8 as p8
         await interaction.response.defer()
         view = await p8.MoreToolsView.create(self._ctx(interaction))
+        await interaction.edit_original_response(view=view)
+
+    @read_only_ok
+    async def _custom_commands(self, interaction: discord.Interaction):
+        """Opens the Premium custom commands screen (lazy import avoids a cycle)."""
+        from discord_bot.cogs import _views_server_panel_p9 as p9
+        await interaction.response.defer()
+        view = await p9.CustomCommandsView.create(self._ctx(interaction))
         await interaction.edit_original_response(view=view)
 
     async def _level_card(self, interaction: discord.Interaction):
