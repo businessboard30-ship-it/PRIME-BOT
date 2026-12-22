@@ -153,19 +153,33 @@
     renderHeader(); renderLogin(msg);
   }
 
+  /* ---------- "More" links: Developer, Level tiers and Drop box live in the sidebars, not the top bar ---------- */
+  var MORE = [["#/dev", "code", "Developer mode"], ["#/tiers", "trophy", "Level tiers"], ["#/inbox", "mail", "Drop box"]];
+  function moreLink(m) {
+    return h("a", { href: m[0], "data-q": m[2].toLowerCase(), "aria-current": location.hash === m[0] ? "page" : null }, icon(m[1]), h("span", { text: m[2] }),
+      m[0] === "#/inbox" ? h("span", { class: "badge-n inbox-badge", text: S.unread > 99 ? "99+" : String(S.unread), hidden: S.unread ? null : "hidden" }) : null);
+  }
+  function addMore(nav, skip) {
+    if (S.support) return;
+    nav.appendChild(h("div", { class: "grp", text: "More" }));
+    MORE.forEach(function (m) { if (m[0] !== skip) nav.appendChild(moreLink(m)); });
+  }
+  function paintUnread() {
+    var n = S.unread || 0;
+    document.querySelectorAll(".inbox-badge").forEach(function (b) { b.textContent = n > 99 ? "99+" : String(n); b.hidden = !n; });
+    menuBtn.classList.toggle("has-unread", !!n && !S.support);
+  }
+
   /* ---------- header ---------- */
   function renderHeader() {
     hdrRight.textContent = "";
+    paintUnread();
     var inGuild = /^#\/g\//.test(location.hash);
     menuBtn.hidden = !(S.user && (inGuild || /^#\/(owner|me|dev|bots)/.test(location.hash)));
     if (!S.user) return;
     if (S.support) { hdrRight.appendChild(h("span", { class: "muted", text: "Owner support mode" })); return; }
     if (S.ownerSections && S.ownerSections.length) hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/owner", text: "Owner" }));
     hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/me", text: "My account" }));
-    hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/dev", text: "Developer" }));
-    hdrRight.appendChild(h("a", { class: "btn sm ghost", href: "#/tiers", text: "Level tiers" }));
-    hdrRight.appendChild(h("a", { class: "btn sm ghost inboxbtn", href: "#/inbox", "aria-label": "Drop box, " + S.unread + " unread" }, "Drop box",
-      S.unread ? h("span", { class: "badge-n", text: S.unread > 99 ? "99+" : String(S.unread) }) : null));
     hdrRight.appendChild(h("div", { class: "user" }, h("img", { src: S.user.avatar_url, alt: "" }), h("span", { text: S.user.username })));
   }
   menuBtn.addEventListener("click", function () { document.body.classList.toggle("menu"); });
@@ -228,7 +242,8 @@
     app.textContent = "";
     app.appendChild(h("main", { id: "main", class: "page" },
       h("div", { class: "page-head rv" }, h("p", { class: "eyebrow", text: "Welcome back, " + S.user.username }), h("h1", { text: "Choose a server" }),
-        h("p", { class: "muted", text: "Servers where you have Manage Server. Pick one that has the bot (or one of your custom bots) to configure it." })), grid));
+        h("p", { class: "muted", text: "Servers where you have Manage Server. Pick one that has the bot (or one of your custom bots) to configure it." })), grid,
+      h("nav", { class: "more-links", "aria-label": "More" }, MORE.map(moreLink))));
     var done = function (servers) {
       grid.textContent = "";
       if (!servers.length) {
@@ -319,6 +334,7 @@
       group.appendChild(items);
       nav.appendChild(group);
     });
+    addMore(nav);
     search.addEventListener("input", function () {
       var q = search.value.trim().toLowerCase();
       nav.querySelectorAll("a").forEach(function (a) { a.style.display = !q || a.getAttribute("data-q").indexOf(q) > -1 ? "" : "none"; });
@@ -1239,7 +1255,7 @@
   function loadOwner() {
     if (window.DashOwner) return Promise.resolve();
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
-      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon, enterSupport: enterSupport };
+      window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon, enterSupport: enterSupport, addMore: addMore };
       var el = document.createElement("script");
       el.src = "assets/owner.js?v=20261220b"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
@@ -1450,6 +1466,7 @@
     nav.appendChild(h("div", { class: "grp", text: "Builders" }));
     nav.appendChild(link("#/dev", "code", "Developer mode", cur === "dev"));
     nav.appendChild(link("#/bots", "code", "My bots", cur === "bots"));
+    addMore(nav, "#/dev");
     var side = h("aside", { class: "side", id: "side" },
       h("div", { class: "srvhead" }, avatar(S.user.avatar_url, S.user.username),
         h("div", null, h("b", { text: S.user.username }), h("a", { href: "#/", text: "Switch to servers" }))), nav);
@@ -1679,7 +1696,7 @@
       (j.bot_languages || []).forEach(function (b) {
         prefs.appendChild(selectRow("Language on " + b.bot, Object.keys(j.languages).map(function (k) { return [k, j.languages[k]]; }), b.language, "language", { clone: b.clone }));
       });
-      prefs.appendChild(h("p", { class: "muted", text: "Language is saved per bot (the main bot and each custom bot you use). Theme is in the header." }));
+      prefs.appendChild(h("p", { class: "muted", text: "Language is saved per bot (the main bot and each custom bot you use). Theme is in the top bar." }));
     }).catch(function (e) { fail(prefs, e); });
   }
 

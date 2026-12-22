@@ -53,6 +53,7 @@
       nav.appendChild(h("a", { href: "#/owner" + (p.id ? "/" + p.id : ""), "aria-current": p.id === current ? "page" : null, "data-q": (p.label + " " + p.desc).toLowerCase() },
         icon(p.icon), h("span", { text: p.label })));
     });
+    H.addMore(nav);
     search.addEventListener("input", function () {
       var q = search.value.trim().toLowerCase();
       nav.querySelectorAll("a").forEach(function (a) { a.style.display = !q || a.getAttribute("data-q").indexOf(q) > -1 ? "" : "none"; });

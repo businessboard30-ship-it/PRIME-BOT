@@ -76,6 +76,14 @@ def _build() -> List[Spec]:
         ("DUPLICATE_ALERT_DM", "DM me when a bot runs twice", "bool"),
         ("OWNER_ENV_AUTO_RESTART", "Allow the env form to restart the bots", "bool"),
     ])
+    add("Switches (safety and data)", [
+        ("SCAM_OCR", "Scam Shield: read text in images", "bool"),
+        ("SCAM_QR", "Scam Shield: check QR codes", "bool"),
+        ("SCAM_EMBEDS", "Scam Shield: check embed pictures", "bool"),
+        ("PURGE_GUILD_DATA_ON_REMOVE", "Delete server data when the bot is removed", "bool"),
+        ("PURGE_MEMBER_DATA_ON_LEAVE", "Delete a member's data when they leave", "bool"),
+        ("DBMETER", "Measure database usage", "bool"),
+    ])
     add("Paystack", [
         ("PAYSTACK_SECRET_KEY", "Paystack secret key", "str", True),
         ("PAYSTACK_PUBLIC_KEY", "Paystack public key"),
@@ -660,6 +668,8 @@ BOOL_DEFAULTS: Dict[str, str] = {
     "CATCH_SUPPORT_SERVER_ONLY": "1", "CAT_LOG_BACKFILL": "1", "CLONE_OVERDUE_LEAVE": "0", "DB_KEEPALIVE": "1",
     "GUILD_DORMANCY": "1", "LOG_THROTTLE": "1", "SLEEP_LOG": "1", "DUPLICATE_ALERT_DM": "0",
     "OWNER_ENV_AUTO_RESTART": "0", "GATEWAY_STRICT": "0",
+    "SCAM_OCR": "1", "SCAM_QR": "1", "SCAM_EMBEDS": "1", "PURGE_GUILD_DATA_ON_REMOVE": "1",
+    "PURGE_MEMBER_DATA_ON_LEAVE": "1", "DBMETER": "1",
 }
 _live_at = 0.0
 _live_task: Optional["asyncio.Task"] = None
