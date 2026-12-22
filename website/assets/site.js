@@ -78,7 +78,7 @@ if(st&&C.STATS_API_URL&&window.fetch){
 }
 
 /* ---- Games catalogue filters ---- */
-var gameFilters=$(".game-filter"),gameCards=$(".game-card[data-game-category]");
+var gameFilters=$$(".game-filter"),gameCards=$$(".game-card[data-game-category]");
 if(gameFilters.length&&gameCards.length){
   gameFilters.forEach(function(btn){btn.addEventListener("click",function(){
     var filter=btn.getAttribute("data-game-filter")||"all";
@@ -159,4 +159,24 @@ if(gameFilters.length&&gameCards.length){
   document.addEventListener("touchstart",function(e){lastTouch=Date.now();enter(e)},{passive:true});
 })();
 
+})();
+/* ---- Christmas: hats and the Lifetime offer. Removes itself when the offer ends (same date as modules/christmas_offer.py). ---- */
+(function(){
+  if(Date.now()>=Date.parse("2027-01-01T00:00:00Z"))return;
+  document.documentElement.classList.add("xmas");
+  var walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),node,found=[];
+  while((node=walk.nextNode()))if(node.nodeValue.indexOf("$99.99")>-1&&!/^(SCRIPT|STYLE)$/.test(node.parentNode.nodeName))found.push(node);
+  found.forEach(function(n){
+    if(n.parentNode.classList.contains("price")){
+      n.nodeValue=n.nodeValue.replace("$99.99","$35");
+      var was=document.createElement("small");was.className="xmas-was";was.textContent="Christmas offer, usually $99.99";
+      n.parentNode.appendChild(was);
+    }else n.nodeValue=n.nodeValue.replace("$99.99","$35 (Christmas offer, usually $99.99)");
+  });
+  var header=document.querySelector(".site-header");
+  if(header){
+    var strip=document.createElement("a");strip.className="xmas-strip";strip.href="/pricing/";
+    strip.textContent="Christmas offer: Lifetime Premium is $35, usually $99.99. Ends 31 December (UTC).";
+    header.insertAdjacentElement("afterend",strip);
+  }
 })();
