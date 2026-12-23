@@ -90,6 +90,6 @@ def test_the_dashboard_page_talks_to_the_canonical_backend():
     api_base = re.search(r'API_BASE:\s*"([^"]+)"', js).group(1)
     # config.js is a static Cloudflare Pages asset; it must use the production
     # backend default, not a per-run PUBLIC_BASE_URL injected by CI or a preview.
-    default_base = re.search(r'PUBLIC_BASE_URL\s*=\s*os\.getenv\("PUBLIC_BASE_URL",\s*"([^"]+)"\)', (ROOT / "config.py").read_text(encoding="utf-8")).group(1)
+    default_base = re.search(r'^_API_URL\s*=\s*"([^"]+)"', (ROOT / "config.py").read_text(encoding="utf-8"), re.M).group(1)
     assert api_base == default_base
     assert f"client_id={config.DISCORD_OAUTH_CLIENT_ID}" in js

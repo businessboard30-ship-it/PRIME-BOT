@@ -9,9 +9,7 @@ modes) — all removed since nothing in discord_bot/ or modules/ used them
 (only is_founder was actually imported, by modules/superbot_adapter.py).
 """
 
-from config import ADMIN_ID
-
-
 def is_founder(user_id: int) -> bool:
     """Check if user is the bot founder/admin (main bot's ADMIN_ID env var only)."""
+    from config import ADMIN_ID  # read on use, so importing any utils submodule doesn't need the full config
     return ADMIN_ID is not None and user_id == ADMIN_ID

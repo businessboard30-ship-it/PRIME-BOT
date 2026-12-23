@@ -42,6 +42,8 @@ def env(monkeypatch):
     cfg = types.ModuleType("config")
     cfg.PREMIUM_GRACE_DAYS = 3
     cfg.PREMIUM_FEE_USD = 2
+    cfg.DASH_PAGES_URL = "https://dash.example"
+    cfg.WEBSITE_URL = "https://site.example"
     monkeypatch.setitem(sys.modules, "database", dbm)
     monkeypatch.setitem(sys.modules, "config", cfg)
     sc = types.ModuleType("discord_bot.cogs.setup_channels")
