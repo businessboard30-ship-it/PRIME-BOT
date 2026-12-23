@@ -538,7 +538,16 @@ async def member_data_delete(uid, body, db):
     return {"deleted": True, "removed": counts, "kept": ["payments and plans", "weekly usage counters", "XP, coins and moderation records in servers"]}
 
 
-ROUTES = {"member_status": member_status, "member_servers": member_servers, "member_rank": member_rank, "member_clans": member_clans, "member_leaderboard": member_leaderboard, "member_plans": member_plans,
+async def member_music(uid, q, db):
+    """The public website library, for any signed-in member (no server needed)."""
+    import config
+    from modules import site_music
+    tracks = await site_music.get_tracks()
+    return {"page": f"{config.WEBSITE_URL}/music/",
+            "tracks": [{k: t[k] for k in ("id", "title", "artist", "genre", "link", "featured")} for t in tracks]}
+
+
+ROUTES = {"member_music": member_music, "member_status": member_status, "member_servers": member_servers, "member_rank": member_rank, "member_clans": member_clans, "member_leaderboard": member_leaderboard, "member_plans": member_plans,
           "member_prefs": member_prefs, "member_purchases": member_purchases, "member_card": member_card, "member_usage": member_usage}
 WRITES = {"member_pref_set": member_pref_set, "member_board_pref": member_board_pref, "checkout_user": checkout_user,
           "member_card_preview": member_card_preview, "member_card_save": member_card_save,
