@@ -387,3 +387,7 @@ HANDLERS = {
 # Members, bans, timeouts, roles & permissions, channels and message cleanup live in api/dash_guild_admin.py.
 from api import dash_guild_admin as _GA  # noqa: E402  (after HANDLERS exists; that module never imports this one)
 HANDLERS.update(_GA.HANDLERS)
+
+# AI assistant (proposes actions; execution goes through the routes above).
+from api import dash_ai as _AI  # noqa: E402
+HANDLERS.update(_AI.HANDLERS)
