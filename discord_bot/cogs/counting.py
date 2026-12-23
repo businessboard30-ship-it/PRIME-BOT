@@ -25,12 +25,13 @@ from typing import Dict, Optional
 import discord
 from discord.ext import commands
 
-from discord_bot.cogs.birthdays import _Fixed, _admin, _clone, _is_premium, _premium_gate
+from discord_bot.cogs.birthdays import _Fixed, _admin, _clone, _is_premium
 from modules import counting as cnt
 from modules import counting_store as store
 
 logger = logging.getLogger(__name__)
 
+MODAL_LOOKUP_SECONDS = 2.0      # a pop-up has to be the first reply, inside Discord's 3 seconds
 PREMIUM_TTL = 120.0             # seconds a Premium lookup is reused by the message listener
 _LIVE = ("current", "high_score", "last_user_id", "saves", "total_correct", "total_ruined")
 
@@ -104,6 +105,16 @@ def _started_view() -> discord.ui.LayoutView:
     return view
 
 
+async def _ack(interaction: discord.Interaction) -> None:
+    """Acknowledge the click before any database work: Discord fails the interaction after 3 seconds."""
+    if not interaction.response.is_done():
+        await interaction.response.defer()
+
+
+async def _say(interaction: discord.Interaction, text: str) -> None:
+    await interaction.followup.send(text, ephemeral=True)
+
+
 async def _state(interaction: discord.Interaction):
     cfg = await store.get_config(interaction.guild.id, _clone(interaction))
     return cfg, await _is_premium(interaction.guild.id, _clone(interaction))
@@ -112,12 +123,13 @@ async def _state(interaction: discord.Interaction):
 async def _save(interaction: discord.Interaction, **fields):
     """Persist settings, refresh the listener's cache, then re-render the panel from the fresh row."""
     guild, clone_id = interaction.guild, _clone(interaction)
+    await _ack(interaction)
     cfg = await store.set_config(guild.id, clone_id, **fields)
     cog = _cog(interaction)
     if cog is not None:
         cfg = cog.apply_config(cfg)
     premium = await _is_premium(guild.id, clone_id)
-    await interaction.response.edit_message(view=build_setup_view(guild, cfg, premium))
+    await interaction.edit_original_response(view=build_setup_view(guild, cfg, premium))
 
 
 # ── modal ───────────────────────────────────────────────────────────────
@@ -199,16 +211,17 @@ class ToggleButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r
     async def callback(self, interaction: discord.Interaction):
         if not await _admin(interaction):
             return
+        await _ack(interaction)
         cfg, _ = await _state(interaction)             # the live value, not whatever the label said
         if not cfg.get("enabled") and not cfg.get("channel_id"):
-            return await interaction.response.send_message("Pick a channel first.", ephemeral=True)
+            return await _say(interaction, "Pick a channel first.")
         turning_on = not cfg.get("enabled")
         if turning_on:
             ch = interaction.guild.get_channel(cfg["channel_id"])
             if not _can_play(ch, interaction.guild):
-                return await interaction.response.send_message(
+                return await _say(interaction,
                     "I can't play in that channel any more. Pick a channel I have **Send Messages, Add Reactions** and "
-                    "**Read Message History** in.", ephemeral=True)
+                    "**Read Message History** in.")
         await _save(interaction, enabled=turning_on)
         if turning_on:
             try:
@@ -253,14 +266,20 @@ class ResetButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], template=r"
     async def callback(self, interaction: discord.Interaction):
         if not await _admin(interaction):
             return
+        await _ack(interaction)
         await store.reset_run(interaction.guild.id, _clone(interaction))
         cfg = await store.get_config(interaction.guild.id, _clone(interaction))
         cog = _cog(interaction)
         if cog is not None:
             cfg = cog.apply_config(cfg)
         premium = await _is_premium(interaction.guild.id, _clone(interaction))
-        await interaction.response.edit_message(
+        await interaction.edit_original_response(
             view=build_setup_view(interaction.guild, cfg, premium, note="Count reset to 0. Best score and stats are kept."))
+
+
+async def _pitch(interaction: discord.Interaction) -> None:
+    from discord_bot.cogs._views_premium import send_premium_pitch
+    await send_premium_pitch(interaction, interaction.guild.id, _clone(interaction))
 
 
 class _PremiumToggle:
@@ -270,9 +289,10 @@ class _PremiumToggle:
     async def callback(self, interaction: discord.Interaction):
         if not await _admin(interaction):
             return
-        if not await _premium_gate(interaction, interaction.guild, _clone(interaction)):
-            return
-        cfg, _ = await _state(interaction)
+        await _ack(interaction)
+        cfg, premium = await _state(interaction)
+        if not premium:
+            return await _pitch(interaction)
         await _save(interaction, **{self.field: not cfg.get(self.field)})
 
 
@@ -301,9 +321,16 @@ class MilestoneButton(_Fixed, discord.ui.DynamicItem[discord.ui.Button], templat
     async def callback(self, interaction: discord.Interaction):
         if not await _admin(interaction):
             return
-        if not await _premium_gate(interaction, interaction.guild, _clone(interaction)):
-            return
-        cfg, _ = await _state(interaction)
+        lookup = asyncio.ensure_future(_state(interaction))
+        done, _ = await asyncio.wait({lookup}, timeout=MODAL_LOOKUP_SECONDS)
+        if not done:                                   # slow database: can't open a pop-up after deferring
+            await interaction.response.defer()
+            await lookup
+            return await _say(interaction, "That took too long to load. Tap **Milestones** again.")
+        cfg, premium = lookup.result()
+        if not premium:
+            await interaction.response.defer()
+            return await _pitch(interaction)
         await interaction.response.send_modal(_MilestoneModal(cfg))
 
 
