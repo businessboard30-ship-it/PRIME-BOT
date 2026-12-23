@@ -393,6 +393,7 @@
       h("div", { class: "stats" }, stat(g.members == null ? "–" : g.members.toLocaleString(), "Members"), stat(g.online == null ? "–" : g.online.toLocaleString(), "Online now"),
         stat(on + " / " + total, "Features on"), stat(g.premium ? "Active" : "Free", "Plan")),
       !g.premium ? h("div", { class: "notice rv" }, "Premium unlocks anti-raid filters, honeypot extras and more. ", h("a", { href: CFG.SITE_URL + "/pricing/", target: "_blank", rel: "noopener", text: "See plans" })) : null,
+      gaAssistant(gid),
       h("h2", { text: "Server management" }),
       manage,
       h("h2", { text: "Quick controls" }), quick]);
@@ -2744,6 +2745,64 @@
   }
   function gaMore(label, fn) { var b = sBtn(label, "ghost", fn); b.hidden = true; return b; }
 
+  /* AI assistant: the server only proposes; confirmed actions run through the normal admin routes. */
+  function gaAssistant(gid, onDone) {
+    if (S.support) return null;
+    var history = [], picked = {}, busy = false, timer = null, seq = 0;
+    var meter = h("p", { class: "help" }), log = h("div", { "aria-live": "polite", style: "max-height:360px;overflow:auto;margin:8px 0" });
+    var menu = h("div", { hidden: true });
+    var input = h("textarea", { rows: 3, maxlength: 2000, "aria-label": "Ask the AI", placeholder: "e.g. time out @name for 10 minutes. Type @ to mention a member." });
+    var send = sBtn("Send", "primary", go);
+    function usage(u) { meter.textContent = (u.premium ? "Premium" : "Free") + " \u00b7 " + u.used + " / " + u.limit + " requests today \u00b7 up to " + u.max_actions + " action(s) per request"; }
+    function line(who, text) { log.appendChild(h("p", { style: "white-space:pre-wrap;word-break:break-word" }, h("b", { text: who + ": " }), h("span", { text: text }))); log.scrollTop = log.scrollHeight; }
+    function hideMenu() { seq++; clearTimeout(timer); menu.hidden = true; menu.textContent = ""; }
+    function atToken() { return /(^|\s)@([^\s@]{1,32})$/.exec(input.value.slice(0, input.selectionStart)); }
+    function pick(m) {
+      var t = atToken(); if (!t) return hideMenu();
+      var end = input.selectionStart, start = end - t[2].length - 1;
+      var tag = "@" + (m.username || m.id);
+      picked[tag] = m.id;
+      input.value = input.value.slice(0, start) + tag + " " + input.value.slice(end);
+      hideMenu(); input.focus(); input.selectionStart = input.selectionEnd = start + tag.length + 1;
+    }
+    input.addEventListener("input", function () {
+      var t = atToken(); hideMenu(); if (!t) return;
+      var mine = seq;
+      timer = setTimeout(function () {
+        api("members_list", { guild_id: gid, q: t[2], limit: 6 }).then(function (r) {
+          if (mine !== seq) return;
+          r.members.forEach(function (m) { menu.appendChild(h("button", { class: "btn sm ghost", type: "button", text: m.name + " (@" + (m.username || m.id) + ")", onclick: function () { pick(m); } })); });
+          menu.hidden = !r.members.length;
+        }).catch(function () {});
+      }, 300);
+    });
+    function proposal(a) {
+      var row = h("div", { class: "action" }, h("div", { class: "grow" }, h("span", { text: a.summary })));
+      var done = false;
+      row.appendChild(gaArm("Run", "danger", function () {
+        if (done) return;
+        return api(a.action, {}, Object.assign({ guild_id: gid }, a.params)).then(function (x) {
+          done = true; row.textContent = ""; row.appendChild(h("span", { text: "\u2713 " + a.summary })); toast(x.message || "Done.", "ok"); if (onDone) onDone();
+        }).catch(sFail);
+      }));
+      log.appendChild(row); log.scrollTop = log.scrollHeight;
+    }
+    function go() {
+      var text = input.value.trim();
+      if (!text || busy) return Promise.resolve();
+      busy = true; hideMenu();
+      var mentions = Object.keys(picked).filter(function (k) { return (" " + text + " ").indexOf(k + " ") >= 0; }).map(function (k) { return picked[k]; });
+      var shown = text;
+      Object.keys(picked).forEach(function (k) { text = text.split(k + " ").join(k + " (id " + picked[k] + ") "); if (text.slice(-k.length) === k) text += " (id " + picked[k] + ")"; });
+      history.push({ role: "user", content: text }); history = history.slice(-6); line("You", shown); input.value = "";
+      return api("server_ai_chat", null, { guild_id: gid, messages: history, mentions: mentions }).then(function (r) {
+        history.push({ role: "assistant", content: r.reply }); line("AI", r.reply); r.actions.forEach(proposal); usage(r);
+      }).catch(function (e) { history.pop(); input.value = shown; sFail(e); }).then(function () { busy = false; });
+    }
+    api("server_ai_status", { guild_id: gid }).then(usage).catch(function () {});
+    return h("div", { class: "card rv", style: "margin-bottom:16px" }, h("h3", { text: "AI assistant" }), meter, log, input, menu, h("div", { class: "owner-bar" }, send));
+  }
+
   /* Members */
   function renderMemberManager(gid, main) {
     var q = sInp("Search by name or username"), list = h("div", { class: "audit" }), more = gaMore("Load more", function () { return load(false); });
@@ -2828,6 +2887,7 @@
     }
     q.addEventListener("keydown", function (e) { if (e.key === "Enter") load(true); });
     add(main, [sHead("Server", "Member manager", "Search members, open a profile, then change nicknames and roles, warn, time out, kick or ban. You can only act on people ranked below you, and so must I. Everything is logged.", gid),
+      gaAssistant(gid, function () { load(true); panel.hidden = true; }),
       h("div", { class: "card rv" }, h("div", { class: "owner-bar" }, q, sBtn("Search", "primary", function () { return load(true); })), list, h("div", { class: "owner-bar" }, more)), panel]);
     load(true);
   }
