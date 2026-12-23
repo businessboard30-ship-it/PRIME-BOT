@@ -15846,6 +15846,12 @@ class Database:
             row = await conn.fetchrow("SELECT * FROM discord_owner_broadcasts WHERE id = $1", broadcast_id)
             return dict(row) if row else None
 
+    async def list_recent_owner_broadcasts(self, limit: int = 10) -> List[Dict]:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch("SELECT * FROM discord_owner_broadcasts ORDER BY id DESC LIMIT $1", limit)
+            return [dict(r) for r in rows]
+
     async def get_latest_owner_broadcast(self, created_by: int) -> Optional[Dict]:
         """Used by /admin broadcast status when no id is given — the most recent
         broadcast THIS owner queued, so one owner checking status doesn't
