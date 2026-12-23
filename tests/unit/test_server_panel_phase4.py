@@ -50,6 +50,8 @@ def env(monkeypatch):
     cfg = types.ModuleType("config")
     cfg.PREMIUM_GRACE_DAYS = 3
     cfg.PREMIUM_FEE_USD = 2
+    cfg.DASH_PAGES_URL = "https://dash.example"
+    cfg.WEBSITE_URL = "https://site.example"
     cfg.DISCORD_CLONE_ADMIN_IDS = {BOT_OWNER}
     cfg.DISCORD_OWNER_BROADCAST_IDS = {BOT_OWNER}
     monkeypatch.setitem(sys.modules, "database", dbm)

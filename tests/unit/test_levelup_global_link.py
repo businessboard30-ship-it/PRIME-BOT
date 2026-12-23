@@ -24,8 +24,10 @@ class _Chan:
 
 
 class _Resp:
+    status = 200
+
     async def read(self):
-        return b"avatar"
+        return b"\x89PNG\r\n\x1a\navatar"
 
     async def __aenter__(self):
         return self
@@ -43,6 +45,9 @@ class _Session:
 
     async def __aexit__(self, *a):
         return False
+
+    async def close(self):
+        pass
 
 
 class _Avatar:
