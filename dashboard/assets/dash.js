@@ -1536,7 +1536,7 @@
   }
 
   /* ---------- member shell (same sidebar + cards layout as the server dashboard) ---------- */
-  var ME_NAV = [["", "home", "Overview"], ["plans", "star", "Plans & billing"], ["servers", "server", "My servers"], ["rank", "trophy", "My rank"], ["clan", "flag", "My clan"], ["leaderboard", "trophy", "Leaderboard"],
+  var ME_NAV = [["", "home", "Overview"], ["music", "star", "Music"], ["plans", "star", "Plans & billing"], ["servers", "server", "My servers"], ["rank", "trophy", "My rank"], ["clan", "flag", "My clan"], ["leaderboard", "trophy", "Leaderboard"],
     ["card", "trophy", "Level-up card"], ["messages", "mail", "Messages"], ["prefs", "sliders", "Preferences"], ["purchases", "scroll", "Purchases"], ["privacy", "lock", "Privacy & data"]];
   function renderMemberShell(cur) {
     document.body.classList.remove("menu"); S.mod = null;
@@ -1562,10 +1562,34 @@
   function pageHead(crumb, title) { return h("div", { class: "page-head rv" }, h("p", { class: "crumb", text: crumb }), h("h1", { text: title })); }
   function when2(iso) { try { return new Date(iso).toLocaleDateString(); } catch (e) { return ""; } }
 
+  function trackCard(t) {
+    return h("div", { class: "card entry rv" + (t.featured ? " music-featured" : "") },
+      h("div", { class: "entry-top" }, h("b", { text: t.title }), t.featured ? h("span", { class: "tag music-badge", text: "New banger" }) : null, t.genre ? h("span", { class: "tag", text: t.genre }) : null),
+      h("p", { class: "muted", text: t.artist || "" }),
+      h("a", { class: "btn sm primary", href: t.link, target: "_blank", rel: "noopener noreferrer", text: "Stream" }));
+  }
+  // limit: how many tracks to show (the overview shows a few, the Music page shows all).
+  function myMusic(limit) {
+    var list = h("div", { class: "audit" }, h("div", { class: "skel", style: "height:90px" }));
+    api("member_music").then(function (r) {
+      list.textContent = "";
+      var tracks = r.tracks.slice().sort(function (a, b) { return (b.featured === true) - (a.featured === true); });
+      if (!tracks.length) list.appendChild(h("p", { class: "muted", text: "No tracks yet. New music appears here first." }));
+      (limit ? tracks.slice(0, limit) : tracks).forEach(function (t) { list.appendChild(trackCard(t)); });
+      list.appendChild(h("div", { class: "owner-bar" }, limit ? h("a", { class: "btn sm primary", href: "#/me/music", text: "All music" }) : null,
+        h("a", { class: "btn sm ghost", href: r.page, target: "_blank", rel: "noopener noreferrer", text: "Open the Music page" })));
+    }).catch(function (e) { if (e.message !== "401") { list.textContent = ""; fail(list, e); } });
+    return list;
+  }
+  function meMusic(main) {
+    add(main, [pageHead("Music", "Music library"), h("p", { class: "muted", text: "Stream our tracks from the website. In Discord, run /music." }), myMusic()]);
+  }
+
   function meOverview(main) {
     var stats = h("div", { class: "stats" }), quick = h("div", { class: "quick" });
     function stat(v, l) { return h("div", { class: "card stat rv" }, h("b", { text: String(v) }), h("span", { text: l })); }
-    add(main, [pageHead("Overview", "Welcome, " + S.user.username), stats]);
+    add(main, [pageHead("Overview", "Welcome, " + S.user.username), stats,
+      h("h2", { text: "\uD83C\uDFA7 Music" }), myMusic(3)]);
     var go = [["plans", "star", "Plans & billing", "Subscribe, renew and see what is active."], ["servers", "server", "My servers", "Your level, rank and coins in each server."], ["rank", "trophy", "My rank", "Your global rank and best server rank."], ["clan", "flag", "My clan", "Your clan and chief seat in each server."], ["leaderboard", "trophy", "Leaderboard", "See the top players across every server."],
       ["card", "trophy", "Level-up card", "Design the card shown when you level up."], ["prefs", "sliders", "Preferences", "Language, currency, AI character and pings."],
       ["messages", "mail", "Messages", "Message friends from your servers."], ["purchases", "scroll", "Purchases", "Every payment on your account."], ["privacy", "lock", "Privacy & data", "Pricing, what we store, and deleting your data."]];
@@ -1984,7 +2008,7 @@
   }
 
   function renderMe(sec) {
-    var pages = { "": meOverview, plans: mePlans, servers: meServers, rank: meRank, clan: meClan, leaderboard: meBoard, prefs: mePrefs, purchases: mePurchases, card: meCard, messages: meMessages, privacy: mePrivacy };
+    var pages = { "": meOverview, plans: mePlans, servers: meServers, rank: meRank, music: meMusic, clan: meClan, leaderboard: meBoard, prefs: mePrefs, purchases: mePurchases, card: meCard, messages: meMessages, privacy: mePrivacy };
     sec = sec || "";
     if (!pages[sec]) { location.hash = "#/me"; return; }
     pages[sec](renderMemberShell(sec));
