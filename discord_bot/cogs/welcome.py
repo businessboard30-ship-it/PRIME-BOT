@@ -1671,7 +1671,7 @@ class WelcomeCog(GuildOnlyCog):
     @group.command(name="colors", description="Set the welcome card's background and accent colors (hex or name, e.g. #2b2d31 or 'blurple')")
     @app_commands.autocomplete(background=_color_autocomplete, accent=_color_autocomplete)
     async def colors(self, interaction: discord.Interaction, background: str, accent: str):
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True)
         if not _require_perm(interaction, "manage_guild"):
             await _deny(interaction, "Manage Server")
             return
