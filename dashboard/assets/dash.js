@@ -895,7 +895,7 @@
           h("p", { text: it.response, style: "white-space:pre-wrap;word-break:break-word" })), edit, del));
       });
       add(body, [h("div", { class: "card fields" }, h("h2", { text: "Prefix" }),
-        h("div", { class: "field" }, h("div", null, h("label", { text: "Prefix" }), h("p", { class: "help", text: "1 to 5 characters, such as ! or ?" })), pre),
+        h("div", { class: "field" }, h("div", null, h("label", { text: "Prefix" }), h("p", { class: "help", text: "1 to 5 characters, such as ! or ?. Once saved, it also runs help, invite, rank, leaderboard, kick, ban, unban, timeout, untimeout, warn and modlogs." })), pre),
         h("div", { class: "action" }, h("div", { class: "grow" }), savePre)),
         h("div", { class: "card fields" }, h("h2", { text: "New command" }),
           h("div", { class: "field" }, h("div", null, h("label", { text: "Name" }), h("p", { class: "help", text: "Without the prefix. Using an existing name replaces it." })), name),

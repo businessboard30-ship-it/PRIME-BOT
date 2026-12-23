@@ -31,6 +31,10 @@ def _run(monkeypatch, premium):
     monkeypatch.setattr(pc, "is_premium", is_premium)
     monkeypatch.setattr(pc, "get_prefix", get_prefix)
     monkeypatch.setattr(pc, "list_commands", list_commands)
+
+    async def has_saved_prefix(*a):
+        return False
+    monkeypatch.setattr(pc, "has_saved_prefix", has_saved_prefix)
     sent = []
 
     async def send(text, **kw):
