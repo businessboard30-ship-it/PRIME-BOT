@@ -8,6 +8,8 @@ from database import db
 DEFAULT_PREFIX = "!"
 MAX_COMMANDS = 50
 MAX_RESPONSE = 1500
+BUILTINS = frozenset({"help", "invite", "rank", "leaderboard", "kick", "ban", "unban",
+                      "timeout", "untimeout", "warn", "modlogs"})
 _NAME = re.compile(r"^[a-z0-9_-]{1,32}$")
 _MASS_MENTION = re.compile(r"@everyone|@here|<@&\d+>")
 
@@ -27,6 +29,8 @@ def validate_command(name, response):
     name, response = str(name or "").strip().lower(), str(response or "").strip()
     if not _NAME.match(name):
         return None, "Names are 1 to 32 letters, numbers, - or _."
+    if name in BUILTINS:
+        return None, f"'{name}' is a built-in command. Choose another name."
     if not 1 <= len(response) <= MAX_RESPONSE:
         return None, f"The reply must be 1 to {MAX_RESPONSE} characters."
     if _MASS_MENTION.search(response):
@@ -60,6 +64,12 @@ async def get_prefix(guild_id, clone_id=None) -> str:
         "SELECT prefix FROM discord_prefix_settings WHERE guild_id = $1 AND clone_key = $2",
         int(guild_id), clone_id or 0)
     return row["prefix"] if row else DEFAULT_PREFIX
+
+
+async def has_saved_prefix(guild_id, clone_id=None) -> bool:
+    return await db.fetchrow(
+        "SELECT 1 FROM discord_prefix_settings WHERE guild_id = $1 AND clone_key = $2",
+        int(guild_id), clone_id or 0) is not None
 
 
 async def set_prefix(guild_id, clone_id, prefix) -> None:
