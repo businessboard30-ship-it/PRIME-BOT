@@ -24,6 +24,10 @@ _RETIRED_API_URLS = ("dashboard-api-production-03bd3204.up.railway.app",)
 PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", _API_URL).strip().rstrip("/")
 if not PUBLIC_BASE_URL or any(h in PUBLIC_BASE_URL.lower() for h in _RETIRED_API_URLS):
     PUBLIC_BASE_URL = _API_URL
+# Same guard for the data gateway: a retired address answers 404 and every read falls back to the database.
+# Unset stays unset (gateway off).
+if any(h in os.getenv("GATEWAY_URL", "").lower() for h in _RETIRED_API_URLS):
+    os.environ["GATEWAY_URL"] = _API_URL
 _PUBLIC_BASE = PUBLIC_BASE_URL
 
 # Stable, host-independent address = the GitHub Pages redirector (redirector/).
