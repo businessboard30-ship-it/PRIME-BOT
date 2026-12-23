@@ -27,6 +27,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from database import db
+from modules import owner_broadcast
 from discord_clone_service import validate_bot_token, build_invite_url, set_default_install_params
 from utils.crypto import secret_manager
 from payments_manual import (
@@ -1123,122 +1124,17 @@ class CloneAdminCog(commands.Cog):
             attachment_filename=attachment_filename,
         )
 
+        kind, groups, clone_count = await owner_broadcast.collect(
+            db, interaction.user.id, target_value, clone_row if clone_filter_id is not None else None)
+        queued = await owner_broadcast.queue(db, broadcast_id, kind, groups)
+        noun = {"users": "recipient(s)", "admins": "clone admin(s)",
+                "servers": "server owner(s)", "modlogs": "mod-log channel(s)"}[target_value]
         if target_value == "admins":
-            # Clone owners/operators only — every distinct owner_id of a
-            # currently-active clone, plus the fixed DISCORD_CLONE_ADMIN_IDS
-            # allowlist. All of these people are known to the MAIN bot
-            # (they DM'd it to run /registerclone, or are hardcoded admins),
-            # so this always sends via clone_id=None regardless of which
-            # clone(s) a given admin owns — no per-clone token juggling
-            # needed like the "users" path below.
-            admin_ids = set(await db.get_discord_clone_owner_ids())
-            admin_ids.update(DISCORD_CLONE_ADMIN_IDS)
-            admin_ids.discard(interaction.user.id)  # don't DM the sender themselves
-            await db.add_owner_broadcast_recipients(broadcast_id, None, list(admin_ids))
-            recipient_note = f"**{len(admin_ids)}** clone admin(s)"
-        elif target_value == "servers":
-            # Owner (guild.owner_id) of every currently-joined guild across
-            # the main bot and every active clone — distinct from "admins"
-            # above, since a server owner may never have DM'd the main bot
-            # or run /registerclone at all (they may only have invited a
-            # clone to their own server). That means, unlike the "admins"
-            # path, we can't assume everyone is reachable through the main
-            # bot's token — same per-clone token requirement as "users"
-            # below, so this mirrors that loop rather than the "admins" one.
-            #
-            # clone_filter_id, when set, skips the main bot's own owners
-            # entirely and only walks that one clone below — same shape as
-            # the "users" branch's filter.
-            seen_owner_ids = set()
-
-            if clone_filter_id is None:
-                main_owner_ids = await db.get_discord_guild_owner_ids(None)
-                main_owner_ids = [uid for uid in main_owner_ids if uid != interaction.user.id]
-                seen_owner_ids.update(main_owner_ids)
-                await db.add_owner_broadcast_recipients(broadcast_id, None, main_owner_ids)
-
-            clones = [clone_row] if clone_filter_id is not None else await db.list_active_discord_clones()
-            for c in clones:
-                clone_owner_ids = await db.get_discord_guild_owner_ids(c["clone_id"])
-                new_owner_ids = [uid for uid in clone_owner_ids if uid not in seen_owner_ids and uid != interaction.user.id]
-                seen_owner_ids.update(new_owner_ids)
-                await db.add_owner_broadcast_recipients(broadcast_id, c["clone_id"], new_owner_ids)
-
-            recipient_note = (
-                f"**{len(seen_owner_ids)}** server owner(s) in clone `#{clone_filter_id}`"
-                if clone_filter_id is not None else
-                f"**{len(seen_owner_ids)}** server owner(s) across the main bot and {len(clones)} clone(s)"
-            )
-        elif target_value == "modlogs":
-            # Post straight into each server's own configured mod-log
-            # channel instead of DMing anyone — for announcements admins
-            # should see in-context (e.g. "logging categories X/Y changed
-            # behavior"), not buried in a personal DM. Spans the main bot
-            # plus every active clone, same as "servers"/"users" above,
-            # since each clone's guilds have their own independently-set
-            # log channels. clone_filter_id narrows this the same way.
-            total_channels = 0
-
-            if clone_filter_id is None:
-                main_channels = await db.get_discord_modlog_channels(None)
-                if main_channels:
-                    await db.add_owner_broadcast_channel_recipients(
-                        broadcast_id, None, [c["log_channel_id"] for c in main_channels]
-                    )
-                    total_channels += len(main_channels)
-
-            clones = [clone_row] if clone_filter_id is not None else await db.list_active_discord_clones()
-            for c in clones:
-                clone_channels = await db.get_discord_modlog_channels(c["clone_id"])
-                if not clone_channels:
-                    continue
-                await db.add_owner_broadcast_channel_recipients(
-                    broadcast_id, c["clone_id"], [ch["log_channel_id"] for ch in clone_channels]
-                )
-                total_channels += len(clone_channels)
-
-            recipient_note = (
-                f"**{total_channels}** mod-log channel(s) in clone `#{clone_filter_id}`"
-                if clone_filter_id is not None else
-                f"**{total_channels}** mod-log channel(s) across the main bot and {len(clones)} clone(s)"
-            )
+            recipient_note = f"**{queued}** {noun}"
+        elif clone_filter_id is not None:
+            recipient_note = f"**{queued}** {noun} in clone `#{clone_filter_id}` (**{clone_row['bot_username']}**)"
         else:
-            # Main bot's own users (clone_id=None), plus every currently-active
-            # clone's users. An inactive/removed clone is skipped since there's
-            # no live token to DM through even if we queued its users.
-            #
-            # IMPORTANT: get_discord_bot_user_ids only dedupes WITHIN one
-            # clone_id — it does nothing about the same real Discord user
-            # showing up under several clone_ids (e.g. someone who's used the
-            # main bot AND a support-server clone). Without a global dedupe
-            # here, that user gets one recipient row — and therefore one DM —
-            # per bot/clone they've touched. seen_user_ids fixes that: each
-            # user_id is only ever queued once for this broadcast, via
-            # whichever bot we saw them on first (main bot wins ties since
-            # it's resolved before the clone loop).
-            #
-            # clone_filter_id, when set, skips the main bot's users entirely
-            # and queues only that one clone's users — the actual feature
-            # this parameter exists for.
-            seen_user_ids = set()
-
-            if clone_filter_id is None:
-                main_user_ids = await db.get_discord_bot_user_ids(None)
-                seen_user_ids.update(main_user_ids)
-                await db.add_owner_broadcast_recipients(broadcast_id, None, main_user_ids)
-
-            clones = [clone_row] if clone_filter_id is not None else await db.list_active_discord_clones()
-            for c in clones:
-                clone_user_ids = await db.get_discord_bot_user_ids(c["clone_id"])
-                new_user_ids = [uid for uid in clone_user_ids if uid not in seen_user_ids]
-                seen_user_ids.update(new_user_ids)
-                await db.add_owner_broadcast_recipients(broadcast_id, c["clone_id"], new_user_ids)
-
-            recipient_note = (
-                f"**{len(seen_user_ids)}** user(s) of clone `#{clone_filter_id}` (**{clone_row['bot_username']}**)"
-                if clone_filter_id is not None else
-                f"**{len(seen_user_ids)}** recipient(s) across the main bot and {len(clones)} clone(s)"
-            )
+            recipient_note = f"**{queued}** {noun} across the main bot and {clone_count} clone(s)"
 
         broadcast_row = await db.get_owner_broadcast(broadcast_id)
         total = broadcast_row["total_recipients"] if broadcast_row else None

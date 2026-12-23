@@ -619,6 +619,46 @@ async def prep_announce_delete(sess, body) -> dict:
     return {"target": str(mid), "fn": fn}
 
 
+async def broadcast_meta(q) -> dict:
+    db = _db()
+    clones = await db.list_active_discord_clones()
+    recent = []
+    for row in await db.list_recent_owner_broadcasts(10):
+        recent.append({"id": row["id"], "message": str(row.get("message") or "")[:120], "status": row.get("status"),
+                       "total": row.get("total_recipients") or 0, "sent": row.get("sent_count") or 0,
+                       "failed": row.get("failed_count") or 0})
+    return {"clones": [{"id": c["clone_id"], "name": str(c.get("bot_username") or "")[:80]} for c in clones], "recent": recent}
+
+
+async def prep_broadcast(sess, body) -> dict:
+    from modules import owner_broadcast
+    db = _db()
+    message = str(body.get("message") or "").strip()
+    target = str(body.get("target") or "")
+    if not message or len(message) > 2000:
+        return {"_error": (422, "Write a message of 1 to 2000 characters.")}
+    if target not in owner_broadcast.TARGETS:
+        return {"_error": (422, "Choose who receives it.")}
+    clone_row = None
+    raw = str(body.get("clone_id") or "")
+    if raw:
+        if target == "admins":
+            return {"_error": (422, "Admins are always reached through the main bot. Choose all bots.")}
+        clone_row = await db.get_discord_clone(int(raw)) if raw.isdigit() else None
+        if not clone_row or clone_row.get("status") != "active":
+            return {"_error": (422, "That bot is no longer active. Reload and pick another.")}
+    sender = int(sess["user"]["id"])
+
+    async def fn():
+        kind, groups, _ = await owner_broadcast.collect(db, sender, target, clone_row)
+        if not any(ids for _cid, ids in groups):
+            return {"id": None, "recipients": 0}
+        bid = await db.create_owner_broadcast(sender, message)
+        return {"id": bid, "recipients": await owner_broadcast.queue(db, bid, kind, groups)}
+    return {"target": target, "detail": {"clone_id": raw or "all", "chars": len(message)}, "fn": fn,
+            "fresh": True, "confirm": "SEND"}
+
+
 # action -> (section, per-minute limit, prepare). dash.py enforces section, rate, step-up, confirm, audit.
 WRITES = {
     "owner_switch": ("controls", 20, prep_switch),
@@ -639,6 +679,7 @@ WRITES = {
     "owner_pending_clear": ("money", 3, prep_pending_clear),
     "owner_announce": ("broadcast", 5, prep_announce),
     "owner_announce_delete": ("broadcast", 10, prep_announce_delete),
+    "owner_broadcast": ("broadcast", 3, prep_broadcast),
 }
 
 # action -> (section, handler). Read-only; the router rate-limits and serialises.
@@ -658,4 +699,5 @@ ROUTES = {
     "owner_botaudit": ("audit", bot_audit),
     "owner_payment": ("money", payment),
     "owner_coupons": ("money", coupons),
+    "owner_broadcast_meta": ("broadcast", broadcast_meta),
 }

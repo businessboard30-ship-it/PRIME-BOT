@@ -16,7 +16,7 @@
     { id: "premium", label: "Premium", icon: "star", group: "Money", need: "premium", desc: "Give, extend or remove a server's premium." },
     { id: "controls", label: "Kill switches", icon: "sliders", group: "Controls", need: "controls", desc: "Turn features off for everyone, or put the bot in maintenance." },
     { id: "blacklist", label: "Blacklist", icon: "gavel", group: "Controls", need: "blacklist", desc: "Block a user or a whole server." },
-    { id: "announce", label: "Announcements", icon: "mega", group: "Controls", need: "broadcast", desc: "Message every server admin through the Drop box." },
+    { id: "announce", label: "Announcements", icon: "mega", group: "Controls", need: "broadcast", desc: "Broadcast to users or admins through your bots, or post to the Drop box." },
     { id: "feedback", label: "Feedback", icon: "mail", group: "Controls", need: "feedback", desc: "What people are telling you." },
     { id: "watchlist", label: "Abuse watchlist", icon: "siren", group: "Safety", need: "watchlist", desc: "Users and servers that keep getting reported." },
     { id: "reports", label: "Report queue", icon: "flag", group: "Safety", need: "reports", desc: "Reports waiting for a decision." },
@@ -816,6 +816,41 @@
     draw();
   }
 
+  function broadcastCard() {
+    var target = h("select", { "aria-label": "Who receives it" }, [["users", "Users"], ["admins", "Admins (clone owners and operators)"],
+      ["servers", "Server owners"], ["modlogs", "Mod-log channels"]].map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+    var bot = h("select", { "aria-label": "Which bot" }, h("option", { value: "", text: "Main bot and all clones" }));
+    var text = h("textarea", { placeholder: "Message", rows: "5", maxlength: "2000", "aria-label": "Broadcast message" });
+    var send = h("button", { class: "btn", text: "Send\u2026" });
+    var out = h("div", null), armed = false, filled = false;
+    function disarm() { armed = false; send.textContent = "Send\u2026"; }
+    function syncBot() { bot.disabled = target.value === "admins"; if (bot.disabled) bot.value = ""; disarm(); }
+    target.addEventListener("change", syncBot);
+    bot.addEventListener("change", disarm);
+    text.addEventListener("input", disarm);
+    function draw() {
+      loadInto(out, "owner_broadcast_meta", {}, function (j) {
+        if (!filled) { j.clones.forEach(function (c) { bot.appendChild(h("option", { value: String(c.id), text: "Clone #" + c.id + " \u2014 " + c.name })); }); filled = true; }
+        out.appendChild(j.recent.length ? table(["Id", "Message", "Status", "Sent", "Failed", "Total"], j.recent.map(function (r) { return [r.id, r.message, r.status, r.sent, r.failed, r.total]; })) : h("p", { class: "muted", text: "No broadcasts yet." }));
+        out.appendChild(h("button", { class: "btn sm ghost", text: "Refresh", onclick: draw }));
+      });
+    }
+    send.addEventListener("click", function () {
+      if (!text.value.trim()) { toast("Write a message first.", "bad"); return; }
+      if (!armed) { armed = true; send.textContent = "Confirm and send to real people"; return; }
+      disarm(); send.disabled = true;
+      api("owner_broadcast", {}, { message: text.value, target: target.value, clone_id: bot.value, confirm: typed("SEND") })
+        .then(function (j) {
+          if (!j.recipients) { toast("Nobody matches that choice. Nothing was sent.", "bad"); return; }
+          text.value = ""; toast("Broadcast #" + j.id + " queued for " + j.recipients + ".", "ok"); draw();
+        }).catch(fail).then(function () { send.disabled = false; });
+    });
+    draw();
+    return h("div", { class: "card" }, h("h2", { text: "Broadcast" }),
+      h("p", { class: "muted", text: "Sends through your bots, like /admin broadcast. Delivery is gradual." }),
+      h("div", { class: "owner-bar" }, target, bot), text, send, out);
+  }
+
   function announce() {
     var title = h("input", { type: "text", placeholder: "Title", maxlength: "100", "aria-label": "Title" });
     var body = h("textarea", { placeholder: "Message", rows: "5", maxlength: "2000", "aria-label": "Message" });
@@ -831,7 +866,8 @@
         });
       });
     }
-    shell("announce", h("div", null, h("div", { class: "card" },
+    shell("announce", h("div", null, broadcastCard(), h("div", { class: "card" },
+      h("h2", { text: "Dashboard Drop box" }),
       h("p", { class: "muted", text: "Posts to every dashboard admin's inbox. Ticking DM also messages server owners: that needs a step-up and typed SEND." }),
       title, body, h("label", null, push, " Also DM server owners"),
       h("button", { class: "btn", text: "Send", onclick: function () {
