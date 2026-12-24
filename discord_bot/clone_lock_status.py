@@ -12,9 +12,34 @@ Nothing here writes to the database or marks anything unlocked.
 Fail-safe: any error raises to the caller, which must treat it as "keep running".
 """
 import logging
+import time
 from typing import Dict, Iterable, Optional, Set
 
 logger = logging.getLogger("discord_bot.clone_lock_status")
+
+# The supervisor polls every 30s. Only the server list is cached: lock flags, payments and subscriptions are
+# read fresh, so a verified unlock still restarts a parked clone on the next poll.
+GUILD_CACHE_SECONDS = 300
+_guild_cache: Dict[tuple, tuple] = {}   # candidate ids -> (read_at, {clone_id: guild_ids})
+_last_parkable: Set[int] = set()
+_schema_ready = False   # DDL runs once per process; repeating it can make Supabase reload its schema cache
+
+
+def reset_cache() -> None:
+    global _schema_ready
+    _schema_ready = False
+    _guild_cache.clear()
+    _last_parkable.clear()
+
+
+async def _read_guilds(conn, lk) -> Dict[int, Set[int]]:
+    guilds: Dict[int, Set[int]] = {c: set() for c in lk}
+    for r in await conn.fetch(
+            "SELECT DISTINCT clone_id, guild_id FROM discord_guilds "
+            "WHERE clone_id = ANY($1::int[]) AND left_at IS NULL", lk):
+        guilds[r["clone_id"]].add(r["guild_id"])
+    _guild_cache[tuple(lk)] = (time.monotonic(), guilds)
+    return guilds
 
 
 def decide_parkable(clone_id: int, *, locked: bool, owner_id: Optional[int], guild_ids: Set[int],
@@ -40,6 +65,7 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
 
     Cheap by design: one query for lock flags; the rest only run if at least one candidate clone is locked.
     """
+    global _schema_ready
     import config
     from database import get_pool
 
@@ -54,12 +80,21 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
         return set()
     pool = await get_pool()
     async with pool.acquire() as conn:
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
-            "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)")
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS clone_park_setting (clone_id INTEGER PRIMARY KEY, "
-            "enabled BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)")
+        if not _schema_ready:
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS clone_lock_state (clone_id INTEGER PRIMARY KEY, "
+                "locked BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)")
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS clone_park_setting (clone_id INTEGER PRIMARY KEY, "
+                "enabled BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_by BIGINT)")
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                "paid BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (guild_id, clone_id))")
+            await conn.execute(
+                "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))")
+            await conn.execute("ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE")
+            _schema_ready = True
         # Only clones whose dashboard Park switch is ON, and which are locked, can ever be parked.
         locked_ids = {r["clone_id"] for r in await conn.fetch(
             "SELECT l.clone_id FROM clone_lock_state l JOIN clone_park_setting p ON p.clone_id = l.clone_id "
@@ -67,24 +102,15 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
         if not locked_ids:
             return set()
         lk = sorted(locked_ids)
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS clone_moved_guilds (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
-            "paid BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (guild_id, clone_id))")
-        await conn.execute(
-            "CREATE TABLE IF NOT EXISTS clone_lock_notices (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
-            "sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (guild_id, clone_id))")
-        await conn.execute("ALTER TABLE clone_lock_notices ADD COLUMN IF NOT EXISTS linked BOOLEAN NOT NULL DEFAULT FALSE")
         linked: Dict[int, Set[int]] = {c: set() for c in lk}
         for r in await conn.fetch(
                 "SELECT clone_id, guild_id FROM clone_lock_notices WHERE linked AND clone_id = ANY($1::int[])", lk):
             linked[r["clone_id"]].add(r["guild_id"])
         owners = {r["clone_id"]: r["owner_id"] for r in await conn.fetch(
             "SELECT clone_id, owner_id FROM discord_cloned_bots WHERE clone_id = ANY($1::int[])", lk)}
-        guilds: Dict[int, Set[int]] = {c: set() for c in lk}
-        for r in await conn.fetch(
-                "SELECT DISTINCT clone_id, guild_id FROM discord_guilds "
-                "WHERE clone_id = ANY($1::int[]) AND left_at IS NULL", lk):
-            guilds[r["clone_id"]].add(r["guild_id"])
+        hit = _guild_cache.get(tuple(lk))
+        cached = hit is not None and time.monotonic() - hit[0] < GUILD_CACHE_SECONDS
+        guilds = hit[1] if cached else await _read_guilds(conn, lk)
         paid: Dict[int, Set[int]] = {c: set() for c in lk}
         for r in await conn.fetch(
                 "SELECT clone_id, guild_id FROM clone_moved_guilds WHERE paid AND clone_id = ANY($1::int[])", lk):
@@ -98,8 +124,17 @@ async def find_parkable_clones(clone_ids: Iterable[int]) -> Set[int]:
             for c in ([r["clone_id"]] if r["clone_id"] is not None else lk):
                 paid[c].add(r["guild_id"])
 
-    admin_ids = getattr(config, "DISCORD_CLONE_ADMIN_IDS", set())
-    always: Set[int] = set()
-    return {c for c in lk if decide_parkable(
-        c, locked=True, owner_id=owners.get(c), guild_ids=guilds[c], paid_guild_ids=paid[c],
-        admin_ids=admin_ids, always_run=always, linked_guild_ids=linked[c])}
+        admin_ids = getattr(config, "DISCORD_CLONE_ADMIN_IDS", set())
+
+        def verdict(servers):
+            return {c for c in lk if decide_parkable(
+                c, locked=True, owner_id=owners.get(c), guild_ids=servers[c], paid_guild_ids=paid[c],
+                admin_ids=admin_ids, always_run=set(), linked_guild_ids=linked[c])}
+
+        result = verdict(guilds)
+        # Never stop a clone on a stale list: it may have just joined a server that still needs its lock notice.
+        if cached and result - _last_parkable:
+            result = verdict(await _read_guilds(conn, lk))
+    _last_parkable.clear()
+    _last_parkable.update(result)
+    return result
