@@ -293,8 +293,48 @@
     }
     function load() { loadInto(box, "owner_recovery", {}, draw); }
     find.addEventListener("input", list);
-    shell("recovery", box);
+    var pay = h("div", { class: "card" });
+    shell("recovery", h("div", null, box, pay));
     load();
+    if (allowed(pageById("payments"))) payments_(pay);
+  }
+
+  function payments_(card) {
+    var out = h("div", null);
+    function post(name, body) { return api(name, {}, body).then(function (r) { toast(r.message || "Done.", "ok"); show(); }).catch(fail); }
+    function day(s) { return s ? s.slice(0, 10) : "Never"; }
+    function where(p) { return p.guild_id + (p.clone_id ? " (clone " + p.clone_id + ")" : ""); }
+    function picker(r) {
+      var id = h("input", { type: "text", inputmode: "numeric", placeholder: "Server id", "aria-label": "Server id", value: r.target ? r.target.guild_id : "" });
+      var sel = r.choices.length ? h("select", { "aria-label": "Servers this buyer owns" }, h("option", { value: "", text: "Owns " + r.choices.length }),
+        r.choices.map(function (c, i) { return h("option", { value: String(i), text: where(c) }); })) : null;
+      var clone = r.target ? r.target.clone_id : 0;
+      if (sel) sel.addEventListener("change", function () { var c = r.choices[sel.value]; if (c) { id.value = c.guild_id; clone = c.clone_id; } });
+      id.addEventListener("input", function () { clone = 0; });
+      return h("div", { class: "owner-bar" }, sel, id, rowBtn("Save", function () { post("owner_restore_assign", { reference: r.reference, guild_id: id.value.trim(), clone: String(clone) }); }));
+    }
+    var NAMES = { needs_server: "Needs a server", ready: "Ready", by_hand: "Restore by hand", expired: "Expired" };
+    function show() {
+      loadInto(out, "owner_restore_preview", {}, function (j) {
+        if (!j.rows.length) { out.appendChild(h("p", { class: "muted", text: "No purchases loaded yet." })); return; }
+        out.appendChild(table(["Status", "Buyer", "Product", "Last paid", "Payments", "Ends", "Server"], j.rows.map(function (r) {
+          return [NAMES[r.status], r.user_id, r.product.replace(/_/g, " "), day(r.paid_at), r.payments, day(r.expires),
+            r.status === "ready" || r.status === "needs_server" ? picker(r) : ""];
+        })));
+        if (j.unreadable) out.appendChild(h("p", { class: "muted", text: j.unreadable + " sale(s) had no usable reference. Check them in Gumroad." }));
+      });
+    }
+    card.appendChild(h("h3", { text: "Paid purchases" }));
+    card.appendChild(h("p", { class: "muted", text: "Load from Gumroad, check the list, then apply. Only rows marked Ready are restored." }));
+    card.appendChild(h("div", { class: "owner-bar" },
+      rowBtn("Load from Gumroad", function () { post("owner_restore_sync", {}); }),
+      rowBtn("Apply ready purchases", function () {
+        askConfirm({ title: "Restore all ready purchases?", body: "Check the server and end date in each row first.", word: "APPLY", confirmText: "Apply" }).then(function (c) {
+          if (c !== null) post("owner_restore_apply", { confirm: c });
+        });
+      })));
+    card.appendChild(out);
+    show();
   }
 
   function servers() {
