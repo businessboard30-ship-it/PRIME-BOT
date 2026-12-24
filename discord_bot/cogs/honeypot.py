@@ -83,7 +83,7 @@ FREE_DELETE_SECONDS = 86400    # ...and how much history it wipes (24h)
 STAFF_WARNING_SECONDS = 15     # how long the in-channel staff warning stays up
 _STAFF_WARN_COOLDOWN = 30.0    # seconds between warnings for the same staff member
 
-_CACHE_TTL = 60.0
+_CACHE_TTL = 300.0
 _cache: dict = {}        # (guild_id, clone_id) -> (expires_at, config | None)
 _tripping: set = set()   # (guild_id, user_id) currently being actioned
 _warned: dict = {}       # (guild_id, user_id) -> monotonic time of last staff warning

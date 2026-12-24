@@ -72,3 +72,12 @@ def _tests_never_post_to_clone_logs(monkeypatch):
         monkeypatch.setattr("modules.clone_log_report.post", _no_post)
     except Exception:
         pass
+
+
+@pytest.fixture(autouse=True)
+def _fresh_read_cache():
+    """database.py caches some reads per process; tests must not see each other's rows."""
+    yield
+    mod = sys.modules.get("database")
+    if mod is not None and hasattr(mod, "_read_cache"):
+        mod._read_cache.clear()

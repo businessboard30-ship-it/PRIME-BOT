@@ -112,6 +112,10 @@ _VOTE_CACHE_MAX = 5000
 _vote_cache: dict = {}
 
 
+_CHIEF_CHECK_SECONDS = 60
+_chiefs_checked: dict = {}
+
+
 async def _vote_boost_multiplier(user_id: int) -> float:
     now = time.monotonic()
     hit = _vote_cache.get(user_id)
@@ -333,8 +337,6 @@ class LevelingCog(GuildOnlyCog):
         xp_key = (message.guild.id, message.author.id, clone_id)
         if _xp_on_local_cooldown(xp_key):
             return  # the database would reject this message's XP too; skip the reads that precede that check
-        current = await db.get_xp(message.guild.id, message.author.id, clone_id=clone_id)
-        old_level = leveling.compute_level(current["total_xp"])
         config = await db.get_leveling_config(message.guild.id, clone_id=clone_id)
         multiplier = XP_RATE_MULTIPLIERS.get(config.get("xp_rate", "default"), 1.0)
         # Per-user paid XP boost (see leveling-boost-build-prompt.md §2) —
@@ -356,7 +358,7 @@ class LevelingCog(GuildOnlyCog):
         # uncompetitively regardless of how many boosts are layered.
         multiplier = min(multiplier, MAX_XP_MULTIPLIER)
         gained = max(1, round(random.randint(XP_MIN, XP_MAX) * multiplier))
-        new_level_guess = leveling.compute_level(current["total_xp"] + gained)
+        new_level_guess = leveling.compute_level(gained)     # only for a brand-new row; add_xp recomputes the real level
         # cooldown_seconds makes this atomic across processes — see
         # add_xp's docstring. If this call lost the race (already on
         # cooldown, including a duplicate process's call for the same
@@ -370,6 +372,7 @@ class LevelingCog(GuildOnlyCog):
         _note_xp_granted(xp_key)
         new_level = row["level"]
         new_total = row["total_xp"]
+        old_level = leveling.compute_level(max(0, new_total - gained))     # no separate read of the old total
 
         # Godhood trial-1 activity tracking (messages + XP gained) — fires
         # on every XP-earning message, independent of whether this message
@@ -386,7 +389,12 @@ class LevelingCog(GuildOnlyCog):
         # someone next happened to level up — see recompute_clan_chiefs'
         # docstring. Cheap regardless: it's a single top-5 query plus a
         # membership diff, and almost always returns no changes.
-        chief_changes = await db.recompute_clan_chiefs(message.guild.id, clone_id=clone_id)
+        # At most once a minute per server (always on a level-up): the seats don't need to move on every message.
+        chief_changes = []
+        chief_key = (message.guild.id, clone_id)
+        if new_level > old_level or time.monotonic() - _chiefs_checked.get(chief_key, float("-inf")) >= _CHIEF_CHECK_SECONDS:
+            _chiefs_checked[chief_key] = time.monotonic()
+            chief_changes = await db.recompute_clan_chiefs(message.guild.id, clone_id=clone_id)
         pinged: set = set()      # one notification per member for everything this message triggers
         if chief_changes:
             chief_announce_channel = await self._ensure_announce_channel(message.guild, config, clone_id=clone_id)
