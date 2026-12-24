@@ -160,7 +160,7 @@ async def open_spawn(guild_id: int, clone_id) -> Optional[dict]:
         return None
 
 
-async def expire_spawns(clone_id, limit: int = 20) -> list:
+async def expire_spawns(clone_id, limit: int = 20, exclude_guilds: Optional[list] = None) -> list:
     """Closes this bot's unadopted spawns that are older than SPAWN_EXPIRE_HOURS (0 = nobody, like a closed duplicate)
     and returns them so their messages can be updated. A returned runaway whose spawn faded goes back in the queue."""
     pool = await _pool()
@@ -169,8 +169,8 @@ async def expire_spawns(clone_id, limit: int = 20) -> list:
             rows = await conn.fetch(
                 "UPDATE cat_spawns SET adopted_by = 0 WHERE id IN ("
                 " SELECT id FROM cat_spawns WHERE adopted_by IS NULL AND COALESCE(clone_id, -1) = $1 "
-                " AND created_at < NOW() - make_interval(hours => $2) ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) "
-                "RETURNING id, guild_id, channel_id, message_id, pool_id", _key(clone_id), SPAWN_EXPIRE_HOURS, limit)
+                " AND created_at < NOW() - make_interval(hours => $2) AND (guild_id IS NULL OR NOT (guild_id = ANY($4::bigint[]))) ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) "
+                "RETURNING id, guild_id, channel_id, message_id, pool_id", _key(clone_id), SPAWN_EXPIRE_HOURS, limit, list(exclude_guilds or []))
             for r in rows:
                 await conn.execute("UPDATE cat_runaways SET returned_at = NULL WHERE pool_id = $1 AND claimed_at IS NULL",
                                    r["pool_id"])

@@ -29,6 +29,8 @@ from discord_bot.cogs.birthdays import _Fixed, _admin, _clone, _is_premium, _pre
 from modules import meme_store as store
 from modules import memes as mm
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 TICK_MINUTES = 5
@@ -373,7 +375,7 @@ class MemesCog(commands.Cog):
     async def _tick(self):
         try:
             now = datetime.now(timezone.utc)
-            for cfg in await store.enabled_configs(self.clone_id):
+            for cfg in _rest.awake("memes", await store.enabled_configs(self.clone_id)):
                 last = cfg.get("last_post_at")
                 gap = timedelta(hours=mm.valid_interval(cfg.get("interval_hours")))
                 if last is not None and now - last < gap - timedelta(minutes=1):

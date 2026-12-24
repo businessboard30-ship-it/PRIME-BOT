@@ -29,6 +29,8 @@ from database import db
 from discord_bot.cogs._views_premium import PremiumSubscribeButton, send_premium_pitch
 from modules import premium_winback
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -57,7 +59,7 @@ class GuildPremiumCog(commands.Cog):
         except Exception:
             logger.exception("[premium] reminder query failed")
             return
-        for row in rows:
+        for row in _rest.awake("premium_reminder", rows):
             guild = self.bot.get_guild(row["guild_id"])
             if guild is None or not row.get("activated_by"):
                 continue
@@ -88,7 +90,7 @@ class GuildPremiumCog(commands.Cog):
             return 0
         clone_id = getattr(self.bot, "clone_id", None)
         rows = await db.claim_premium_winbacks(clone_id, premium_winback.WINBACK_AFTER_DAYS,
-                                               premium_winback.WINBACK_UNTIL_DAYS, premium_winback.BATCH)
+                                               premium_winback.WINBACK_UNTIL_DAYS, premium_winback.BATCH, **_rest.skip("premium_winback", getattr(self.bot, "guilds", ())))
         sent = 0
         for row in rows:
             guild = self.bot.get_guild(row["guild_id"])

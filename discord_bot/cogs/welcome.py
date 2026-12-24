@@ -37,6 +37,8 @@ from discord_bot.cogs._views_shared import refresh_button
 from discord_bot import perm_check
 from discord_bot.cogs._views_welcome import build_wizard_view, refresh_posted_wizard, fetch_goodbye, open_wizard_message
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHANNEL_NAME_HINTS = ("welcome", "general", "lobby", "entrance")
@@ -851,7 +853,7 @@ class WelcomeCog(GuildOnlyCog):
         built from that server's own name/icon, plus Approve/Deny
         buttons, so turning it on takes one tap instead of a wizard."""
         clone_id = getattr(self.bot, "clone_id", None)
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("welcome_nudges", quiet_rebuild.fresh(self.bot.guilds)):
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
                 continue          # server asleep (no activity for days): promos wait, picked up on the first tick after it wakes
             try:
@@ -884,7 +886,7 @@ class WelcomeCog(GuildOnlyCog):
         announcing. Stays quiet entirely if the guild has no #mod-logs
         channel configured (or it's been deleted) — same as _send_nudge."""
         clone_id = getattr(self.bot, "clone_id", None)
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("welcome_nudges", quiet_rebuild.fresh(self.bot.guilds)):
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
                 continue          # server asleep (no activity for days): promos wait, picked up on the first tick after it wakes
             try:
@@ -967,7 +969,7 @@ class WelcomeCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] spider announce: couldn't load sent list: {e}")
             return
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("welcome_nudges", quiet_rebuild.fresh(self.bot.guilds)):
             if guild.id in done:
                 continue
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
@@ -1104,7 +1106,7 @@ class WelcomeCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] Failed to fetch due card-trial expirations: {e}")
             return
-        for row in due:
+        for row in _rest.awake("welcome_trials", due):
             self.bot.loop.create_task(self._expire_one_card_trial(row, clone_id))
 
     @_expire_card_trials.before_loop
@@ -1171,7 +1173,7 @@ class WelcomeCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] Failed to fetch due ultra-trial expirations: {e}")
             return
-        for row in due:
+        for row in _rest.awake("welcome_trials", due):
             guild_id = row["guild_id"]
             try:
                 await db.mark_ultra_trial_notified(guild_id, clone_id)

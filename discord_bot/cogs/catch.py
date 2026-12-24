@@ -51,6 +51,8 @@ from modules.catch_xp import grant_buddy_catch_xp
 from modules.catch_theme import button_style, state_color
 from modules.catch_throw import choice_label
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -937,7 +939,7 @@ class CatchCog(commands.Cog):
 
     async def _process_scheduler_batch(self) -> int:
         """Returns how much work it found (expired spawns + delivered reminders)."""
-        batch = await run_scheduler_batch()
+        batch = await run_scheduler_batch(**_rest.skip("catch_expiry", getattr(self.bot, "guilds", ())))
         for row in batch.expired_rows:
             try:
                 await self._mark_spawn_expired(row)

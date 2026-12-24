@@ -46,6 +46,13 @@ class GuildActivityCog(commands.Cog):
     def _is_main(self) -> bool:
         return getattr(self.bot, "clone_id", None) is None and se.enabled()
 
+    async def cog_load(self):
+        try:        # before any job asks: a restart must not treat resting servers as new
+            ga.tracker.load(await db.get_global_setting(self._key))
+            self._loaded = True
+        except Exception:
+            logger.warning("[guild-activity] early load failed, the save loop will retry", exc_info=True)
+
     def cog_unload(self):
         ga.tracker.remove_wake_hook(self._on_wake)
         self._flush.cancel()
@@ -103,6 +110,10 @@ class GuildActivityCog(commands.Cog):
                 self._loaded = True
             ids = [g.id for g in self.bot.guilds]
             ga.tracker.seed(ids)
+            for g in self.bot.guilds:      # people sitting in voice send no events, but the server is in use
+                if any(not m.bot for ch in getattr(g, "voice_channels", ()) if ch != getattr(g, "afk_channel", None)
+                       for m in ch.members):
+                    ga.tracker.touch(g.id, "voice")
             ga.tracker.forget_missing(ids)
             self._report_dormancy()
             self._report_sleep()

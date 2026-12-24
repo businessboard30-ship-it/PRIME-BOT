@@ -48,6 +48,8 @@ from modules import scam_vision as sv
 from discord_bot.cogs import _views_scamshield_wizard as wiz
 from discord_bot.cogs import _views_scam_submit as submit
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 def _support_invite() -> str:
@@ -221,11 +223,15 @@ class ScamShieldCog(commands.Cog):
                 return                                # new rules not stored yet: try next start
             cutoff = discord.utils.utcnow() - timedelta(days=ss.BACKFILL_DAYS)
             scanned = caught = channels = guilds = 0
+            rested = False
             already = set() if force else await ss.swept_guilds(clone_id)   # servers finished before a restart cut the sweep short
             for guild in list(self.bot.guilds):
                 if self.bot.is_closed():
                     return                            # shutting down: no marker, so it resumes next start
                 if guild.id in already:
+                    continue
+                if not force and not _rest.allow("scam_backfill", guild.id):
+                    rested = True             # not finished: the next start picks it up
                     continue
                 gs = await ss.guild_settings(guild.id, clone_id)
                 me = guild.me
@@ -252,7 +258,7 @@ class ScamShieldCog(commands.Cog):
                 if not force:
                     await ss.mark_guild_swept(clone_id, guild.id)
                 gc.collect()                          # hand the finished server's messages back before starting the next
-            if not force:
+            if not force and not rested:
                 await ss.mark_backfill_done(clone_id)
             logger.info("[scam-shield] %s sweep done: %s messages in %s channels across %s servers, %s caught",
                         "forced" if force else "history", scanned, channels, guilds, caught)

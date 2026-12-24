@@ -298,7 +298,7 @@ async def get_cat_care(cat_id: int):
 
 # ── the care loop (one tick) ──────────────────────────────────────────────
 
-async def make_hungry(clone_id) -> int:
+async def make_hungry(clone_id, exclude_guilds: Optional[list] = None) -> int:
     """Random hunger for this bot's cats. One statement; returns how many cats just got hungry."""
     pool = await _pool()
     async with pool.acquire() as conn:
@@ -310,8 +310,8 @@ async def make_hungry(clone_id) -> int:
             f" AND {_NOT_FOR_SALE} "
             " AND random() < $3::float8 * (CASE WHEN a.bed_until > NOW() THEN $4::float8 ELSE 1 END) "
             "     * (CASE WHEN a.watered_until > NOW() THEN $4::float8 ELSE 1 END) "
-            " LIMIT $5) RETURNING id",
-            _key(clone_id), GRACE_HOURS, HUNGER_CHANCE, COMFORT_FACTOR, BATCH)
+            "AND (a.adopted_guild_id IS NULL OR NOT (a.adopted_guild_id = ANY($6::bigint[])))  LIMIT $5) RETURNING id",
+            _key(clone_id), GRACE_HOURS, HUNGER_CHANCE, COMFORT_FACTOR, BATCH, list(exclude_guilds or []))
     return len(rows)
 
 
@@ -330,7 +330,7 @@ async def due_warnings(clone_id) -> dict:
     return out
 
 
-async def make_runaways(clone_id) -> List[dict]:
+async def make_runaways(clone_id, exclude_guilds: Optional[list] = None) -> List[dict]:
     """Cats hungry for 48h+ leave home. Each is removed from its owner and queued in cat_runaways, in ONE transaction.
     Returns the facts for the log and the owners' notes."""
     pool = await _pool()
@@ -340,7 +340,7 @@ async def make_runaways(clone_id) -> List[dict]:
             rows = await conn.fetch(
                 "SELECT a.* FROM cat_adoptions a WHERE COALESCE(a.clone_id, -1) = $1 AND a.hungry_since IS NOT NULL "
                 f"AND a.hungry_since <= NOW() - make_interval(hours => $2) AND {_NOT_FOR_SALE} "
-                "ORDER BY a.hungry_since LIMIT $3 FOR UPDATE", _key(clone_id), LEAVE_AFTER_HOURS, BATCH)
+                "AND (a.adopted_guild_id IS NULL OR NOT (a.adopted_guild_id = ANY($4::bigint[]))) ORDER BY a.hungry_since LIMIT $3 FOR UPDATE", _key(clone_id), LEAVE_AFTER_HOURS, BATCH, list(exclude_guilds or []))
             for r in rows:
                 await conn.execute("DELETE FROM cat_adoptions WHERE id = $1", r["id"])
                 await conn.execute(

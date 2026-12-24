@@ -32,6 +32,8 @@ from database import db
 from discord_bot.cogs.setup_channels import scan_missing_channels, build_suggestions_embed, SetupSuggestView
 from utils.guild_owner import resolve_guild_owner
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 QUICKSTART_FOLLOWUP_DAYS = 3
@@ -154,7 +156,7 @@ class QuickstartCog(commands.Cog):
             logger.error(f"[v0] Quickstart follow-up query failed: {e}")
             return
 
-        for guild_id in [g for g in guild_ids if not quiet_rebuild.seen(g)]:
+        for guild_id in _rest.awake("quickstart", [g for g in guild_ids if not quiet_rebuild.seen(g)]):
             guild = self.bot.get_guild(guild_id)
             if guild is None:
                 # Bot isn't in this guild anymore (or it hasn't been

@@ -14,6 +14,8 @@ from database import db
 from modules import bot_builder_pitch as pitch
 from modules import guild_activity
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -56,7 +58,7 @@ class BotBuilderNudgeCog(commands.Cog):
         clone_id = getattr(self.bot, "clone_id", None)
         done = await pitch.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("build_nudge", quiet_rebuild.fresh(self.bot.guilds)):
             if sent >= pitch.MAX_PER_PASS:
                 break
             if guild.id in done or not pitch.old_enough(getattr(guild.me, "joined_at", None)):

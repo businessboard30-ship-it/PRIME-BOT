@@ -52,6 +52,8 @@ from modules import confession as cf
 from modules import confession_images as ci
 from modules import confession_store as store
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 PREMIUM_TTL = 120.0
@@ -1171,7 +1173,7 @@ class ConfessionCog(GuildOnlyCog):
     async def panel_pass(self) -> int:
         """Brings every posted panel up to the current version (new buttons appear on panels that were posted before)."""
         done = 0
-        for cfg in await store.panels_to_refresh(self.clone_id, cf.PANEL_VERSION):
+        for cfg in _rest.awake("confession_panel", await store.panels_to_refresh(self.clone_id, cf.PANEL_VERSION)):
             guild = self.bot.get_guild(cfg["guild_id"])
             if guild is None:
                 continue
@@ -1639,7 +1641,7 @@ class ConfessionCog(GuildOnlyCog):
     async def spawn_pass(self) -> int:
         from modules import guild_activity
         spawned = 0
-        for cfg in await store.due_spawns(self.clone_id):
+        for cfg in _rest.awake("confession_spawn", await store.due_spawns(self.clone_id)):
             if spawned >= SPAWN_PER_PASS:
                 break
             guild = self.bot.get_guild(cfg["guild_id"])
@@ -1677,7 +1679,7 @@ class ConfessionCog(GuildOnlyCog):
         clone_id = self.clone_id
         done = await store.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("confession_nudge", quiet_rebuild.fresh(self.bot.guilds)):
             if sent >= NUDGE_PER_PASS:
                 break
             joined = getattr(guild.me, "joined_at", None)

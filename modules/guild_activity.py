@@ -130,6 +130,18 @@ def setting_key(clone_id: Optional[int]) -> str:
     return f"guild_activity:{'main' if clone_id is None else clone_id}"
 
 
+# INACTIVITY REST: every per-server background job of a quiet server rests, verification included. After each rest the job
+# gets REST_OPEN_SECONDS to catch up, then rests again. Any activity (see the cog) makes the server awake at once.
+# (quiet for at least, rest for) -- longest first. Switch off with GUILD_REST=0.
+REST_TIERS = ((96 * 3600, 34 * 3600), (48 * 3600, 17 * 3600), (6 * 3600, 2 * 3600))
+REST_OPEN_SECONDS = 600
+MAX_REST_SECONDS = max(rest for _, rest in REST_TIERS)
+
+
+def rest_enabled() -> bool:
+    return os.getenv("GUILD_REST", "1") != "0"
+
+
 class ActivityTracker:
     def __init__(self, clock=time.time):
         self._clock = clock
@@ -140,6 +152,7 @@ class ActivityTracker:
         self._gate_next: dict = {}                           # recheck key -> monotonic-ish time of its next allowed run
         self._gate_guilds: dict[int, set] = {}               # guild id -> recheck keys that involve it
         self._wake_hooks: list[Callable] = []
+        self._rest_open: dict = {}                           # (job, guild id) -> (rest cycle, when it opened)
 
     def on_wake(self, hook: Callable) -> None:
         """hook(guild_id, reason, quiet_seconds) runs (synchronously, must be cheap) when a sleeping server wakes."""
@@ -252,6 +265,30 @@ class ActivityTracker:
             logger.debug("swallowed exception in ActivityTracker.gate_due", exc_info=True)
             return True
 
+    def allow(self, job: str, guild_id: Optional[int]) -> bool:
+        """May `job` run for this server now? False while the server rests. Fails open (True)."""
+        try:
+            last = self._last.get(guild_id) if guild_id else None
+            if last is None or not rest_enabled():
+                return True
+            now = self._clock()
+            for start, rest in REST_TIERS:
+                if now - last >= start:
+                    break
+            else:
+                return True
+            cycle = int((now - last - start) // rest)
+            if cycle == 0:
+                return False                                 # still in the first rest of this tier
+            mark = (last, rest, cycle)
+            opened = self._rest_open.get((job, guild_id))
+            if opened is None or opened[0] != mark:
+                opened = self._rest_open[(job, guild_id)] = (mark, now)
+            return now - opened[1] < REST_OPEN_SECONDS
+        except Exception:
+            logger.debug("swallowed exception in ActivityTracker.allow", exc_info=True)
+            return True
+
     def seed(self, guild_ids: Iterable[int]) -> None:
         """Servers seen for the first time start their quiet-clock now."""
         now = self._clock()
@@ -316,6 +353,30 @@ class ActivityTracker:
 
 
 tracker = ActivityTracker()
+
+
+def allow(job: str, guild_id: Optional[int]) -> bool:
+    return tracker.allow(job, guild_id)
+
+
+def _guild_id(row):
+    if isinstance(row, int):
+        return row
+    if hasattr(row, "keys"):
+        return dict(row).get("guild_id")
+    return getattr(row, "guild_id", None) or getattr(row, "id", None)
+
+
+def awake(job: str, rows) -> list:
+    """`rows` (guild ids, guilds, or anything with a guild_id) minus those whose server is resting."""
+    return [r for r in rows if tracker.allow(job, _guild_id(r))]
+
+
+def skip(job: str, guilds) -> dict:
+    """For claim / LIMIT queries: {'exclude_guilds': [...]} of resting servers, or {} when none rest. Filtering in the
+    query means resting servers neither lose claimed rows nor use up the LIMIT."""
+    ids = [g for g in map(_guild_id, guilds) if g is not None and not tracker.allow(job, g)]
+    return {"exclude_guilds": ids} if ids else {}
 
 
 def is_dormant(guild_id: int, member_count: Optional[int] = None) -> bool:

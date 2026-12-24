@@ -9739,7 +9739,7 @@ class Database:
                 guild_id, clone_id, expires_at,
             )
 
-    async def claim_premium_winbacks(self, clone_id: Optional[int], after_days: int, until_days: int, limit: int) -> List[Dict]:
+    async def claim_premium_winbacks(self, clone_id: Optional[int], after_days: int, until_days: int, limit: int, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Servers whose Premium ended between after_days and until_days ago and haven't had their win-back DM for this
         expiry. Claimed atomically (marked in the same statement that returns them), so a repeated or overlapping tick,
         or two processes, can never send it twice. A renewal changes expires_at, which makes the server eligible again
@@ -9754,14 +9754,14 @@ class Database:
                       AND expires_at <= NOW() - make_interval(days => $2)
                       AND expires_at > NOW() - make_interval(days => $3)
                       AND winback_for IS DISTINCT FROM expires_at
-                    ORDER BY expires_at LIMIT $4
+                    AND (guild_id IS NULL OR NOT (guild_id = ANY($5::bigint[]))) ORDER BY expires_at LIMIT $4
                     FOR UPDATE SKIP LOCKED
                 )
                 UPDATE discord_guild_subscriptions s SET winback_for = s.expires_at
                 FROM due WHERE s.guild_id = due.guild_id AND s.clone_id IS NOT DISTINCT FROM $1
                 RETURNING s.*
                 """,
-                clone_id, after_days, until_days, limit,
+                clone_id, after_days, until_days, limit, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -10584,7 +10584,7 @@ class Database:
             )
             return dict(row)
 
-    async def fail_expired_godhood_trials(self) -> List[Dict]:
+    async def fail_expired_godhood_trials(self, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Marks failed_at = NOW() for every active gauntlet whose
         trial_deadline_at has passed. Meant to be polled on a loop (same
         pattern as voice_xp.py's _tick or listing_snapshots.py's poller),
@@ -10600,8 +10600,8 @@ class Database:
                 SET failed_at = NOW()
                 WHERE failed_at IS NULL AND completed_at IS NULL
                   AND trial_deadline_at IS NOT NULL AND trial_deadline_at < NOW()
-                RETURNING *
-                """
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($1::bigint[]))) RETURNING *
+                """, list(exclude_guilds or [])
             )
             return [dict(r) for r in rows]
 
@@ -12512,7 +12512,7 @@ class Database:
             return row is not None
 
     async def claim_verification_passes(self, clone_id: Optional[int], guild_id: Optional[int] = None,
-                                        user_id: Optional[int] = None, max_age_minutes: int = 30) -> List[Dict]:
+                                        user_id: Optional[int] = None, max_age_minutes: int = 30, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Atomically marks matching un-applied passes as applied and returns them,
         so two pollers (or the poller and the 'I've completed it' button) never
         apply the same pass twice. Optional guild_id/user_id narrow the claim."""
@@ -12525,10 +12525,10 @@ class Database:
                   AND clone_id IS NOT DISTINCT FROM $1
                   AND ($2::BIGINT IS NULL OR guild_id = $2)
                   AND ($3::BIGINT IS NULL OR user_id = $3)
-                  AND created_at > NOW() - make_interval(mins => $4)
+                  AND (guild_id IS NULL OR NOT (guild_id = ANY($5::bigint[]))) AND created_at > NOW() - make_interval(mins => $4)
                 RETURNING nonce, guild_id, clone_id, user_id
                 """,
-                clone_id, guild_id, user_id, max_age_minutes,
+                clone_id, guild_id, user_id, max_age_minutes, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -12876,7 +12876,7 @@ class Database:
                 job_id, guild_id, clone_id)
             return self._ai_job_row(row) if row else None
 
-    async def claim_due_ai_jobs(self, clone_id: Optional[int], limit: int, lock_seconds: int) -> List[Dict]:
+    async def claim_due_ai_jobs(self, clone_id: Optional[int], limit: int, lock_seconds: int, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Atomically claims due jobs (status -> 'running', lock set). SKIP LOCKED + the status guard mean two pollers
         (or two bot processes) can never both get the same job: this is what prevents duplicate runs."""
         pool = await get_pool()
@@ -12887,7 +12887,7 @@ class Database:
                     SELECT id FROM ai_scheduled_jobs
                     WHERE enabled = TRUE AND status <> 'running' AND next_run_at <= NOW()
                       AND COALESCE(clone_id, -1) = COALESCE($1, -1)
-                    ORDER BY next_run_at ASC LIMIT $2
+                    AND (guild_id IS NULL OR NOT (guild_id = ANY($4::bigint[]))) ORDER BY next_run_at ASC LIMIT $2
                     FOR UPDATE SKIP LOCKED
                 )
                 UPDATE ai_scheduled_jobs j
@@ -12895,7 +12895,7 @@ class Database:
                 FROM due WHERE j.id = due.id
                 RETURNING j.*
                 """,
-                clone_id, limit, float(lock_seconds))
+                clone_id, limit, float(lock_seconds), list(exclude_guilds or []))
             return [self._ai_job_row(r) for r in rows]
 
     async def get_interrupted_ai_jobs(self, clone_id: Optional[int]) -> List[Dict]:
@@ -14416,7 +14416,7 @@ class Database:
         from gateway import hooks as _gw
         await _gw.invalidate("leveling", guild_id)
 
-    async def get_due_leaderboard_autoposts(self, clone_id: Optional[int], limit: int = 10) -> List[Dict]:
+    async def get_due_leaderboard_autoposts(self, clone_id: Optional[int], limit: int = 10, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Single batched query (not one per guild) for guilds whose daily
         leaderboard auto-post is due — same shape as get_due_discord_
         autoposts. NULL leaderboard_last_posted_at (never posted) counts as
@@ -14442,10 +14442,10 @@ class Database:
                     OR (leaderboard_last_levelup_at > leaderboard_last_posted_at
                         AND NOW() - leaderboard_last_posted_at >= INTERVAL '24 hours')
                 )
-                ORDER BY leaderboard_last_posted_at NULLS FIRST
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($3::bigint[]))) ORDER BY leaderboard_last_posted_at NULLS FIRST
                 LIMIT $2
                 """,
-                clone_id, limit,
+                clone_id, limit, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -14620,7 +14620,7 @@ class Database:
                 guild_id, clone_id, channel_id,
             )
 
-    async def get_due_invite_leaderboard_autoposts(self, clone_id: Optional[int], limit: int = 10) -> list:
+    async def get_due_invite_leaderboard_autoposts(self, clone_id: Optional[int], limit: int = 10, exclude_guilds: Optional[list] = None) -> list:
         """Guilds whose daily invite-leaderboard post is due (never posted, or 24h
         ago). Channel = the picked one; with none picked, the announce channel —
         but only while join announcements are on. -1 = never. One batched query."""
@@ -14639,10 +14639,10 @@ class Database:
                   AND CASE WHEN leaderboard_autopost_channel_id > 0 THEN leaderboard_autopost_channel_id
                            WHEN leaderboard_autopost_channel_id IS NULL AND COALESCE(enabled, TRUE) THEN channel_id
                       END IS NOT NULL
-                ORDER BY leaderboard_last_posted_at NULLS FIRST
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($3::bigint[]))) ORDER BY leaderboard_last_posted_at NULLS FIRST
                 LIMIT $2
                 """,
-                clone_id, limit,
+                clone_id, limit, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -20559,7 +20559,7 @@ class Database:
                 )
             return len(targets)
 
-    async def bump_get_due_queue(self, clone_id: Optional[int], limit: int = 10) -> List[Dict]:
+    async def bump_get_due_queue(self, clone_id: Optional[int], limit: int = 10, exclude_guilds: Optional[list] = None) -> List[Dict]:
         pool = await get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
@@ -20572,10 +20572,10 @@ class Database:
                 WHERE COALESCE(q.clone_id, -1) = COALESCE($1, -1)
                   AND q.sent_at IS NULL
                   AND q.scheduled_at <= NOW()
-                ORDER BY q.scheduled_at
+                AND (q.target_guild_id IS NULL OR NOT (q.target_guild_id = ANY($3::bigint[]))) ORDER BY q.scheduled_at
                 LIMIT $2
                 """,
-                clone_id, limit,
+                clone_id, limit, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -20585,7 +20585,7 @@ class Database:
             await conn.execute("UPDATE bump_queue SET sent_at = NOW() WHERE id = $1", queue_id)
 
     async def bump_get_listings_needing_reminder(self, clone_id: Optional[int], cooldown_seconds: int,
-                                                  limit: int = 25) -> List[Dict]:
+                                                  limit: int = 25, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Listings whose cooldown has expired and haven't been reminded
         since their last bump. reminder_sent_at < last_bump_at (or NULL)
         is what lets exactly one reminder fire per cooldown window — once
@@ -20602,10 +20602,10 @@ class Database:
                   AND last_bump_at IS NOT NULL
                   AND last_bump_at <= NOW() - ($2 * INTERVAL '1 second')
                   AND (reminder_sent_at IS NULL OR reminder_sent_at < last_bump_at)
-                ORDER BY last_bump_at
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($4::bigint[]))) ORDER BY last_bump_at
                 LIMIT $3
                 """,
-                clone_id, cooldown_seconds, limit,
+                clone_id, cooldown_seconds, limit, list(exclude_guilds or []),
             )
             return [dict(r) for r in rows]
 
@@ -20623,7 +20623,7 @@ class Database:
             return dict(row) if row else None
 
     async def bump_get_auto_due(self, clone_id: Optional[int], interval_seconds: int, retry_seconds: int,
-                                limit: int = 5) -> List[Dict]:
+                                limit: int = 5, exclude_guilds: Optional[list] = None) -> List[Dict]:
         """Auto Bump listings that are due: the last bump (manual or automatic) is at least `interval_seconds`
         old, and the last attempt at least `retry_seconds` ago. Spacing from the LAST bump of any kind is what
         keeps this to 4 a day at most and stops it doubling up with a person who just bumped."""
@@ -20638,10 +20638,10 @@ class Database:
                   AND status = 'approved'
                   AND (last_bump_at IS NULL OR last_bump_at <= NOW() - ($2 * INTERVAL '1 second'))
                   AND (auto_bump_checked_at IS NULL OR auto_bump_checked_at <= NOW() - ($3 * INTERVAL '1 second'))
-                ORDER BY last_bump_at NULLS FIRST
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($5::bigint[]))) ORDER BY last_bump_at NULLS FIRST
                 LIMIT $4
                 """,
-                clone_id, interval_seconds, retry_seconds, limit)
+                clone_id, interval_seconds, retry_seconds, limit, list(exclude_guilds or []))
             return [dict(r) for r in rows]
 
     async def bump_mark_auto_checked(self, listing_id: int) -> None:

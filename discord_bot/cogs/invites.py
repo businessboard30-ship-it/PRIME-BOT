@@ -45,6 +45,8 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs._views_invites import check_wizard_access, build_wizard_view, remember_wizard_message
 from config import SITE_NAME
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 # How long after joining a guild the wizard gets posted, instead of
@@ -153,7 +155,7 @@ class InvitesCog(GuildOnlyCog):
         except Exception:
             logger.exception("[invites] scheduler: failed to list due guilds")
             return
-        for guild_id in due_guild_ids:
+        for guild_id in _rest.awake("invite_wizard", due_guild_ids):
             guild = self.bot.get_guild(guild_id)
             if guild is None:
                 continue
@@ -165,7 +167,7 @@ class InvitesCog(GuildOnlyCog):
     async def _run_due_leaderboards(self):
         from discord_bot.cogs._views_invites import post_invite_leaderboard
         clone_id = _clone_id_of(self.bot)
-        due = await db.get_due_invite_leaderboard_autoposts(clone_id, limit=10)
+        due = await db.get_due_invite_leaderboard_autoposts(clone_id, limit=10, **_rest.skip("invite_board", getattr(self.bot, "guilds", ())))
         if due:
             logger.info("[invite-leaderboard] %d guild(s) due", len(due))
         for cfg in due:

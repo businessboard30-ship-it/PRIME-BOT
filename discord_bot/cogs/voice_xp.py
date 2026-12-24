@@ -22,6 +22,8 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 from database import db
 from modules import leveling
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 # Hard cap on voice XP rate regardless of admin setting.
@@ -241,6 +243,8 @@ class VoiceXPCog(GuildOnlyCog):
     async def _tick(self):
         # Snapshot keys since _settle can mutate the dicts it reads from.
         for (guild_id, clone_id, user_id) in list(self._joined_at.keys()):
+            if not _rest.allow("voice_xp", guild_id):
+                continue
             config = await db.get_voice_xp_config(guild_id, clone_id=clone_id)
             if not config["enabled"]:
                 continue

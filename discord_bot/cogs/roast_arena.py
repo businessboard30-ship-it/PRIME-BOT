@@ -72,6 +72,8 @@ from discord_bot.cogs._views_roast_arena_host_wizard import (
     build_review_view,
 )
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 60
@@ -880,9 +882,9 @@ class RoastArenaCog(GuildOnlyCog):
             now = datetime.now(timezone.utc)
 
             # 1. Expire stale pre-battle rows.
-            for challenge in await db.list_roast_arena_challenges_by_status(
+            for challenge in _rest.awake("arena", await db.list_roast_arena_challenges_by_status(
                 ("pending_approval", "awaiting_accept")
-            ):
+            )):
                 expires_at = challenge.get("expires_at")
                 if expires_at and expires_at <= now:
                     await db.update_roast_arena_challenge(
@@ -891,7 +893,7 @@ class RoastArenaCog(GuildOnlyCog):
                     logger.info(f"[arena] challenge={challenge['id']} expired ({challenge['status']})")
 
             # 2. Refresh / resolve active battles.
-            for challenge in await db.list_roast_arena_challenges_by_status(("active",)):
+            for challenge in _rest.awake("arena", await db.list_roast_arena_challenges_by_status(("active",))):
                 ends_at = challenge.get("battle_ends_at")
                 if ends_at and ends_at <= now:
                     await self._resolve_battle(challenge)
