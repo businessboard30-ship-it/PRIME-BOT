@@ -79,6 +79,10 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 # Database — must be a Postgres connection string (Supabase, Neon, or Railway Postgres).
 # SQLite is NOT usable here: this bot runs in a serverless/ephemeral container with
 # no writable, persistent disk.
+# Temporary, for starting on an empty database: nothing automatic is sent or created (modules/quiet_rebuild.py).
+# ON by default; set to "0" here (or QUIET_REBUILD=0 on the host) to turn it off.
+QUIET_REBUILD = os.getenv("QUIET_REBUILD", "1").strip().lower() in ("1", "true", "yes", "on")
+
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if not DATABASE_URL:
     raise RuntimeError(

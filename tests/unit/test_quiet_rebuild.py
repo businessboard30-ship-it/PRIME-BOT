@@ -4,11 +4,12 @@ import types
 import discord
 import pytest
 
+import config
 from modules import quiet_rebuild as q
 
 
 def test_only_user_actions_get_through(monkeypatch):
-    monkeypatch.setenv("QUIET_REBUILD", "1")
+    monkeypatch.setattr(config, "QUIET_REBUILD", True, raising=False)
 
     class Thing:
         async def send(self):
@@ -25,7 +26,7 @@ def test_only_user_actions_get_through(monkeypatch):
     for name in ("discord.py: on_guild_join", "discord.py: on_message", "Task-7"):
         with pytest.raises(discord.Forbidden):
             asyncio.run(run(name))
-    monkeypatch.delenv("QUIET_REBUILD")
+    monkeypatch.setattr(config, "QUIET_REBUILD", False)
     assert asyncio.run(run("Task-8")) == "sent"
 
 

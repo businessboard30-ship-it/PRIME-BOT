@@ -4,6 +4,7 @@ import sys
 os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/testdb")
 os.environ.setdefault("SINOBANED2_BOT_TOKEN", "111111:main-bot-fake-token-for-tests")
 os.environ.setdefault("ADMIN_ID", "999999")
+os.environ.setdefault("QUIET_REBUILD", "0")
 os.environ.setdefault("PUBLIC_BASE_URL", "https://example-deploy.vercel.app")
 os.environ.setdefault("CLONE_BOT_REAL_ENABLED", "true")
 os.environ.setdefault("ENCRYPTION_KEY", "eJgAECfAN2UynnjQcxqPCNjIxqLrS8kLiC_EQ92zNs8=")

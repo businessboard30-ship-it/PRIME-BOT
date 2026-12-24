@@ -1,12 +1,11 @@
 """Starting on an EMPTY database while the bot is already in servers, without greeting anyone again.
 
-QUIET_REBUILD=1 (temporary): nothing is sent or created unless a person used a slash command, button, menu or modal.
+config.QUIET_REBUILD (temporary): nothing is sent or created unless a person used a slash command, button, menu or modal.
 The servers the bot is in are remembered in quiet_baseline, and stay skipped by onboarding, nudge and announcement
 passes after the switch is turned off. Reaction role panels are recovered from the bot's own messages.
 """
 import asyncio
 import logging
-import os
 import types
 
 import discord
@@ -20,7 +19,8 @@ SCAN_LIMIT = 200          # newest messages read per channel when looking for pa
 
 
 def active() -> bool:
-    return os.environ.get("QUIET_REBUILD", "").strip().lower() in ("1", "true", "yes", "on")
+    import config
+    return bool(getattr(config, "QUIET_REBUILD", False))
 
 
 def user_initiated() -> bool:
