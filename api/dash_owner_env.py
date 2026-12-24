@@ -54,6 +54,45 @@ async def prep_env_reset(sess, body):
         return {"message": f"{name} reset to its Railway value.", "name": name}
     return {"target": name, "detail": {"operation": "reset"}, "fn": fn}
 
+async def env_export(q):
+    """Export configured shared variables for the authenticated owner only."""
+    oe = _env()
+    saved = await oe.load_all()
+    variables = {}
+    for name in oe.BY_NAME:
+        value = saved.get(name) if name in saved else os.environ.get(name)
+        if value not in (None, ""):
+            variables[name] = str(value)
+    return {"format": "prime-bot-env", "version": 1, "variables": variables}
+
+
+async def prep_env_import(sess, body):
+    oe = _env()
+    payload = body.get("file") if isinstance(body.get("file"), dict) else body
+    variables = payload.get("variables") if isinstance(payload, dict) else None
+    if payload.get("format") != "prime-bot-env" or payload.get("version") != 1 or not isinstance(variables, dict):
+        return {"_error": (422, "This is not a supported PRIME-BOT variables backup file.")}
+    if len(variables) > len(oe.BY_NAME):
+        return {"_error": (422, "The backup contains too many variables.")}
+    cleaned = {}
+    for name, raw in variables.items():
+        if not isinstance(name, str) or name not in oe.BY_NAME:
+            return {"_error": (422, f"Unsupported variable in backup: {str(name)[:80]}.")}
+        if not isinstance(raw, (str, int, float, bool)):
+            return {"_error": (422, f"{name} has an invalid value.")}
+        ok, value = oe.clean(oe.BY_NAME[name], str(raw))
+        if not ok:
+            return {"_error": (422, f"{name}: {value}.")}
+        cleaned[name] = value
+
+    async def fn():
+        for name, value in cleaned.items():
+            await oe.save(name, value)
+        await oe.refresh_live(force=True)
+        return {"message": f"Imported {len(cleaned)} variable(s).", "imported": len(cleaned)}
+    return {"target": "environment_variables", "detail": {"operation": "bulk_import", "count": len(cleaned)}, "fn": fn}
+
+
 async def env_test(q):
     """Test a saved credential without returning or exposing its value."""
     oe = _env()
@@ -67,6 +106,6 @@ async def env_test(q):
     result, message = await oe.test_key(name, str(value))
     return {"result": result, "message": message}
 
-ROUTES = {"owner_env": ("config", env_list), "owner_env_test": ("config", env_test)}
+ROUTES = {"owner_env": ("config", env_list), "owner_env_test": ("config", env_test), "owner_env_export": ("config", env_export)}
 WRITES = {"owner_env_save": ("config", 20, prep_env_save),
           "owner_env_reset": ("config", 20, prep_env_reset)}
