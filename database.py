@@ -14307,9 +14307,10 @@ class Database:
 
     # --- /setup channels helpers ----------------------------------------
 
-    async def get_leveling_config(self, guild_id: int, clone_id: Optional[int] = None) -> Dict:
+    async def get_leveling_config(self, guild_id: int, clone_id: Optional[int] = None, fresh: bool = False) -> Dict:
+        """fresh=True reads the database itself (no memory or gateway cache): needed before a write."""
         cache_key = (guild_id, clone_id)
-        cached = self._leveling_config_cache.get(cache_key)
+        cached = None if fresh else self._leveling_config_cache.get(cache_key)
         if cached is not None:
             config, fetched_at = cached
             if time.monotonic() - fetched_at < self._LEVELING_CACHE_TTL_SECONDS:
@@ -14317,7 +14318,7 @@ class Database:
 
         from gateway import hooks as _gw
         gw_row = _gw.FALLBACK
-        if _gw.enabled():
+        if not fresh and _gw.enabled() and _gw.is_own_identity(clone_id):
             # Shared cache across clones; the gateway scopes by the caller's own identity, so only use it for that clone.
             gw_row = await _gw.fetch("leveling.config.get", guild_id)
         if gw_row is not _gw.FALLBACK:
@@ -14387,7 +14388,12 @@ class Database:
         Always invalidates the read cache below afterward (same rationale
         as set_automod_config) so a failed/partial write, or a concurrent
         writer, can't leave a stale merged config cached."""
-        current = await self.get_leveling_config(guild_id, clone_id)
+        # fresh: the whole row is written back, so a stale copy would undo another process's save.
+        current = await self.get_leveling_config(guild_id, clone_id, fresh=True)
+        # a row may not carry every column (older schema), so never index a missing one below
+        current = {"announce_channel_id": None, "announce_auto_created": False, "xp_rate": "default",
+                   "card_style": "card", "wizard_channel_id": None, "wizard_message_id": None,
+                   "wizard_invoker_id": None, "leaderboard_autopost_channel_id": None, **current}
         merged = {**current, **fields}
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -15747,7 +15753,7 @@ class Database:
                 return responders
 
         from gateway import hooks as _gw
-        if _gw.enabled():
+        if _gw.enabled() and _gw.is_own_identity(clone_id):
             # Shared across clones; the gateway scopes by the caller's own identity (never by the request body).
             gw_rows = await _gw.fetch("automation.autoresponders.get", guild_id)
             if gw_rows is not _gw.FALLBACK:

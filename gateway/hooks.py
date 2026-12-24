@@ -27,6 +27,12 @@ def get_client() -> GatewayClient:
     return _client
 
 
+def is_own_identity(clone_id) -> bool:
+    """True when clone_id is this process's own bot. The gateway answers only for the caller's identity, so a
+    process acting for another bot (the dashboard API editing a clone) must read the database directly."""
+    return str(getattr(get_client(), "clone_id", "main")) == ("main" if clone_id is None else str(clone_id))
+
+
 async def fetch(op: str, guild_id: int):
     """Returns the gateway's row (dict or None). Raises GatewayUnavailable only in strict mode; returns the
     sentinel FALLBACK when the caller should use the database."""

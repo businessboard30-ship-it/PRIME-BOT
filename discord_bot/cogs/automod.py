@@ -791,6 +791,31 @@ class AutomodCog(GuildOnlyCog):
         await self._send_log(before.guild, config, embed)
 
     @commands.Cog.listener()
+    async def on_raw_message_edit(self, payload: discord.RawMessageUpdateEvent):
+        """on_message_edit only fires for messages still in memory. This logs the rest (sent before a restart,
+        or pushed out of the cache); Discord doesn't send the old text for those."""
+        if payload.cached_message is not None or payload.guild_id is None:
+            return
+        data = payload.data
+        author = data.get("author") or {}
+        # no edited_timestamp = Discord adding a link preview or pinning, not a real edit
+        if not data.get("edited_timestamp") or "content" not in data or not author or author.get("bot"):
+            return
+        guild = self.bot.get_guild(payload.guild_id)
+        if guild is None:
+            return
+        config = await db.get_automod_config(guild.id, clone_id=getattr(self.bot, "clone_id", None))
+        if not config.get("log_channel_id"):
+            return
+        embed = discord.Embed(title="✏️ Message edited", color=discord.Color.gold())
+        embed.set_author(name=author.get("username") or "Unknown")
+        embed.add_field(name="Before", value="*(not available: message is older than the bot's memory)*", inline=False)
+        embed.add_field(name="After", value=(data.get("content") or "*(empty)*")[:500], inline=False)
+        embed.add_field(name="Channel", value=f"<#{payload.channel_id}>")
+        embed.add_field(name="Message", value=f"https://discord.com/channels/{guild.id}/{payload.channel_id}/{payload.message_id}")
+        await self._send_log(guild, config, embed)
+
+    @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
         clone_id = getattr(self.bot, "clone_id", None)
         config = await db.get_automod_config(member.guild.id, clone_id=clone_id)
