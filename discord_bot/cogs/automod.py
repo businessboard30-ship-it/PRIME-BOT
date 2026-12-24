@@ -35,6 +35,7 @@ warn / timeout / kick) rather than a per-filter action, to keep the config
 surface small for this first pass.
 """
 
+from modules import quiet_rebuild
 import asyncio
 import logging
 import time
@@ -570,7 +571,7 @@ class AutomodCog(GuildOnlyCog):
         channel exists again."""
         clone_id = getattr(self.bot, "clone_id", None)
         now = discord.utils.utcnow()
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             # Nag reminders (set up a log channel / turn on the word filter) are pointless in a server nobody has used for days:
             # skip it, no DB read and no post. Counters are untouched, so it is picked up on the first tick after it wakes.
             # Automod ITSELF (filtering, logging, actions) is event-driven and never goes through here.
@@ -1156,7 +1157,7 @@ class AutomodCog(GuildOnlyCog):
         # Best-effort per owner: one owner's DMs being unreachable doesn't
         # stop the rest from being checked.
         checked_owners = set()
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             owner = await self._resolve_owner(guild)
             if owner is None or owner.id in checked_owners:
                 continue

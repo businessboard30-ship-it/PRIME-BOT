@@ -14,6 +14,7 @@ lookups still work fine either order since discord.py fires all listeners
 for the same event.
 """
 
+from modules import quiet_rebuild
 import logging
 import io
 import asyncio
@@ -850,7 +851,7 @@ class WelcomeCog(GuildOnlyCog):
         built from that server's own name/icon, plus Approve/Deny
         buttons, so turning it on takes one tap instead of a wizard."""
         clone_id = getattr(self.bot, "clone_id", None)
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
                 continue          # server asleep (no activity for days): promos wait, picked up on the first tick after it wakes
             try:
@@ -883,7 +884,7 @@ class WelcomeCog(GuildOnlyCog):
         announcing. Stays quiet entirely if the guild has no #mod-logs
         channel configured (or it's been deleted) — same as _send_nudge."""
         clone_id = getattr(self.bot, "clone_id", None)
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):
                 continue          # server asleep (no activity for days): promos wait, picked up on the first tick after it wakes
             try:
@@ -966,7 +967,7 @@ class WelcomeCog(GuildOnlyCog):
         except Exception as e:
             logger.error(f"[v0] spider announce: couldn't load sent list: {e}")
             return
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if guild.id in done:
                 continue
             if guild_activity.is_sleeping(guild.id, getattr(guild, "member_count", None)):

@@ -79,7 +79,7 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 # Database — must be a Postgres connection string (Supabase, Neon, or Railway Postgres).
 # SQLite is NOT usable here: this bot runs in a serverless/ephemeral container with
 # no writable, persistent disk.
-DATABASE_URL = "postgresql://primebot_owner:npg_WOrHLEkAe2U1@ep-dawn-tooth-bms0livj-pooler.c-18.us-east-1.aws.neon.tech/primebot?channel_binding=require&sslmode=require"
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 if not DATABASE_URL:
     raise RuntimeError(
         "DATABASE_URL is not set. Set it to your Postgres connection string "

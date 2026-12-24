@@ -739,9 +739,10 @@ class Database:
                     # SCHEMA_VERSION when you actually add/alter a table so the
                     # next cold start applies it once.
                     try:
-                        current_version = await conn.fetchval(
-                            "SELECT value FROM admin_config WHERE key = 'schema_version'"
-                        )
+                        async with conn.transaction():  # savepoint: on an empty database this fails without aborting the rest
+                            current_version = await conn.fetchval(
+                                "SELECT value FROM admin_config WHERE key = 'schema_version'"
+                            )
                     except asyncpg.exceptions.UndefinedTableError:
                         # Very first run ever against this database — admin_config
                         # itself doesn't exist yet, so the schema is definitely

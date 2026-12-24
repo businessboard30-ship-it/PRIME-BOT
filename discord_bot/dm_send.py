@@ -30,6 +30,9 @@ async def dm_user(user_id: int, content: str, bot_token: str) -> bool:
     token of a bot that shares a server (or a prior DM channel) with
     user_id — for a clone-scoped payment, pass that clone's own decrypted
     token, not the main bot's."""
+    from modules import quiet_rebuild
+    if quiet_rebuild.blocked():
+        return False
     if not bot_token or not user_id:
         logger.warning("[discord] dm_user called with missing bot_token or user_id")
         return False
@@ -79,6 +82,9 @@ async def dm_user_with_buttons(user_id: int, content: str, buttons: list[dict], 
     Each dict in `buttons`: {"label": str, "style": int, "custom_id": str}
     (style 1=primary, 2=secondary, 3=success, 4=danger) or
     {"label": str, "style": 5, "url": str} for a link button."""
+    from modules import quiet_rebuild
+    if quiet_rebuild.blocked():
+        return False
     if not bot_token or not user_id:
         logger.warning("[discord] dm_user_with_buttons called with missing bot_token or user_id")
         return False
@@ -133,6 +139,9 @@ async def post_in_guild_with_buttons(guild_id: int, content: str, buttons: list[
     Buttons are the same dicts dm_user_with_buttons takes. A button like the
     Choose-server one is safe to post publicly because its callback re-checks
     that the clicker is the recorded buyer."""
+    from modules import quiet_rebuild
+    if quiet_rebuild.blocked():
+        return False
     if not bot_token or not guild_id or not buttons:
         logger.warning("[discord] post_in_guild_with_buttons called with missing bot_token, guild_id or buttons")
         return False

@@ -9,6 +9,7 @@ Rules the owner asked for:
   * the link is masked and sits inside an embed, so Discord does not expand it into a preview card.
 Disable entirely with the env var DISABLE_ONE_TIME_ANNOUNCEMENTS=1.
 """
+from modules import quiet_rebuild
 import asyncio
 import logging
 import os
@@ -117,7 +118,7 @@ async def run(bot) -> None:
         for r in logs:
             log_by_guild.setdefault(int(r["guild_id"]), set()).add(int(r["log_channel_id"]))
         sent = 0
-        for guild in list(bot.guilds):
+        for guild in quiet_rebuild.fresh(bot.guilds):
             try:
                 channel = pick_channel(guild, log_by_guild.get(guild.id, ()))
                 if channel is None or not await _claim(guild.id, clone_id):

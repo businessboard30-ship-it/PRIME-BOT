@@ -216,6 +216,9 @@ class AnimeBotDiscord(commands.Bot):
         from database import db
         await db.init()
         logger.info("Database tables verified/created.")
+        from modules import quiet_rebuild
+        quiet_rebuild.install()
+        await quiet_rebuild.load(self.clone_id)
 
         # Catch game roster: data/catch/species.json is the source of truth.
         # A broken roster file must not take the rest of the bot down, so a
@@ -779,6 +782,12 @@ class AnimeBotDiscord(commands.Bot):
         # first on_ready is the only place that join is ever observed.
         # Invite lookup is skipped for already-known guilds, so this stays
         # cheap on every restart after the first.
+        from modules import quiet_rebuild
+        if quiet_rebuild.active():
+            # Every server we're in right now already knows us.
+            await quiet_rebuild.remember(self.clone_id, [g.id for g in self.guilds])
+            if getattr(self, "_panel_scan", None) is None:
+                self._panel_scan = asyncio.create_task(quiet_rebuild.recover_panels(self))
         existing_rows = await db.list_discord_guilds(self.clone_id, include_left=True)
         existing_ids = {g["guild_id"] for g in existing_rows}
         # Removals that happened while we were offline never fire on_guild_remove; start their 14-day clock (and purge overdue ones).
@@ -862,6 +871,11 @@ class AnimeBotDiscord(commands.Bot):
         makes the claim atomic in Postgres instead, so whichever process's
         INSERT actually lands is the only one that proceeds, no matter how
         many processes are momentarily alive."""
+        from modules import quiet_rebuild
+        if quiet_rebuild.seen(guild.id):
+            # Record it so it counts as known; no welcome, no owner DM.
+            await db.upsert_discord_guild(guild.id, guild.name, guild.member_count, self.clone_id, owner_id=guild.owner_id)
+            return
         if not await db.claim_new_guild_handling(guild.id, self.clone_id):
             logger.info(f"[join] duplicate _handle_new_guild suppressed for guild {guild.id} (DB claim lost)")
             return
