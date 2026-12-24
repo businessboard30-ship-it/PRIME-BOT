@@ -26,9 +26,9 @@ _API_URL = "https://dashboard-api-production-480b6183.up.railway.app"
 # Addresses that no longer serve anything. A copy left in bot_global_settings or a Railway variable is ignored,
 # because it breaks Discord sign-in and the owner can't sign in to the dashboard to change it.
 _RETIRED_API_URLS = ("dashboard-api-production-03bd3204.up.railway.app",)
-PUBLIC_BASE_URL = os.getenv("PUBLIC_BASE_URL", _API_URL).strip().rstrip("/")
-if not PUBLIC_BASE_URL or any(h in PUBLIC_BASE_URL.lower() for h in _RETIRED_API_URLS):
-    PUBLIC_BASE_URL = _API_URL
+# Use the production API service URL from config.py; ignore stale environment/database overrides.
+PUBLIC_BASE_URL = _API_URL
+os.environ["PUBLIC_BASE_URL"] = PUBLIC_BASE_URL
 # Same guard for the data gateway: a retired address answers 404 and every read falls back to the database.
 # Unset stays unset (gateway off).
 if any(h in os.getenv("GATEWAY_URL", "").lower() for h in _RETIRED_API_URLS):
