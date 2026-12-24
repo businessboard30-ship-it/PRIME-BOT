@@ -5,6 +5,11 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+# Database — force every legacy os.getenv("DATABASE_URL") reader to use this config value too.
+# This is set BEFORE owner_env.bootstrap() so the bootstrap cannot connect to Railway's old URL.
+DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:h41CyAr6uT4B8xaI@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
+os.environ["DATABASE_URL"] = DATABASE_URL
+
 # Shared settings saved through the owner's DM form (/admin envsetup) live in the database. Copy them into the
 # environment HERE, before anything below reads it, so every process (main bot, clone manager, API, clones) gets them.
 # Never raises; on any problem the Railway values are used. See modules/owner_env.py.
@@ -83,8 +88,6 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 # ON by default; set to "0" here (or QUIET_REBUILD=0 on the host) to turn it off.
 QUIET_REBUILD = os.getenv("QUIET_REBUILD", "1").strip().lower() in ("1", "true", "yes", "on")
 
-# Production database: read directly from this config value, not Railway's DATABASE_URL.
-DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:h41CyAr6uT4B8xaI@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
 
 # API Configuration
 ANILIST_ENDPOINT = "https://graphql.anilist.co"
