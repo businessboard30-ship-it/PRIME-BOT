@@ -19,7 +19,7 @@ class OwnerCloneJobs(commands.Cog):
     def cog_unload(self):
         self._loop.cancel()
 
-    @tasks.loop(seconds=3)
+    @tasks.loop(seconds=30)          # egress: keep below jobs.WAIT_SECONDS
     async def _loop(self):
         clone_id = getattr(self.bot, "clone_id", None)
         if clone_id is None:
