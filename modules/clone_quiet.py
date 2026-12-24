@@ -16,7 +16,7 @@ from modules import clone_takeover as tk
 
 logger = logging.getLogger(__name__)
 
-REFRESH_SECONDS = 5
+REFRESH_SECONDS = 60
 SETTLE_SECONDS = 15        # lets every process notice the quiet state and finish what it was doing
 BYPASS = "SELECT set_config('app.clone_transfer', 'on', true)"      # lasts until the current transaction ends
 _quiet: set = set()
@@ -91,8 +91,8 @@ def _guild_of(arg):
     return gid if gid is not None else getattr(getattr(arg, "guild", None), "id", None)
 
 
-BATCH = 3                      # servers handled per pass; the pass runs every 30 seconds
-ORPHAN_SCAN_TICKS = 720        # hourly: the one wide scan, for old data in servers the old clone has no membership row in
+BATCH = 3                      # servers handled per pass; the pass runs every 60 seconds
+ORPHAN_SCAN_TICKS = 60         # hourly: the one wide scan, for old data in servers the old clone has no membership row in
 RETRY_SECONDS = 600            # a server that could not start (replacement offline, paused...) is not retried for 10 minutes
 _retry_after: dict = {}
 
@@ -248,8 +248,7 @@ async def _loop(bot) -> None:
         try:
             await refresh(bot.clone_id)
             ticks += 1
-            if ticks % 6 == 0:
-                await auto_transfer_once(bot, ticks // 6)
+            await auto_transfer_once(bot, ticks)
         except Exception:
             logger.exception("[clone-quiet] pass failed")
         await asyncio.sleep(REFRESH_SECONDS)

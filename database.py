@@ -625,6 +625,10 @@ class _AutomodFlight:
 
 _ANY_CLONE = object()   # th_* run queries: "any bot's runs" (None means the main bot's, an int means that clone's)
 
+# (user_id, kind) -> (sha256, image bytes), newest last. Small on purpose: bot processes have little RAM.
+_card_asset_cache: "OrderedDict" = OrderedDict()
+_CARD_ASSET_CACHE_MAX = 64
+
 class Database:
     """Database handler backed by Postgres (Supabase / Neon / Railway Postgres)."""
 
@@ -8935,6 +8939,13 @@ class Database:
             panels[mid]["roles"].append(row)
         return list(panels.values())
 
+    async def get_reaction_role_panel_ids(self, clone_id: Optional[int] = None) -> List[int]:
+        pool = await get_pool()
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "SELECT DISTINCT message_id FROM discord_reaction_roles WHERE clone_id IS NOT DISTINCT FROM $1", clone_id)
+        return [r["message_id"] for r in rows]
+
     async def get_all_reaction_role_panels(self, clone_id: Optional[int] = None) -> List[Dict]:
         """Same shape as get_reaction_role_panels_for_guild but across every
         guild this process (main bot or a specific clone) owns panels in —
@@ -15166,7 +15177,7 @@ class Database:
         pool = await get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT * FROM discord_economy_shop_items WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 ORDER BY price ASC",
+                "SELECT item_id, guild_id, clone_id, name, description, price, role_id, created_by, created_at, image_ext FROM discord_economy_shop_items WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 ORDER BY price ASC",
                 guild_id, clone_id
             )
             return [dict(r) for r in rows]
@@ -15175,7 +15186,7 @@ class Database:
         pool = await get_pool()
         async with pool.acquire() as conn:
             row = await conn.fetchrow(
-                "SELECT * FROM discord_economy_shop_items WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND item_id = $3",
+                "SELECT item_id, guild_id, clone_id, name, description, price, role_id, created_by, created_at, image_ext FROM discord_economy_shop_items WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2 AND item_id = $3",
                 guild_id, clone_id, item_id
             )
             return dict(row) if row else None
@@ -17615,11 +17626,29 @@ class Database:
                 str(user_id), week_start, str(source)[:20])
 
     async def card_asset_get(self, user_id: str, kind: str):
+        """The image bytes are only downloaded when this process doesn't already hold that exact version (sha256)."""
         pool = await get_pool()
+        key = (str(user_id), str(kind))
         async with pool.acquire() as conn:
-            r = await conn.fetchrow("SELECT data, sha256, status, reason FROM user_card_assets WHERE user_id = $1 AND kind = $2",
-                                    str(user_id), str(kind))
-        return dict(r) if r else None
+            r = await conn.fetchrow("SELECT sha256, status, reason FROM user_card_assets WHERE user_id = $1 AND kind = $2", *key)
+            if not r:
+                _card_asset_cache.pop(key, None)
+                return None
+            row = dict(r)
+            cached = _card_asset_cache.get(key)
+            if cached and cached[0] == row["sha256"]:
+                _card_asset_cache.move_to_end(key)
+                return {**row, "data": cached[1]}
+            full = await conn.fetchrow(
+                "SELECT data, sha256, status, reason FROM user_card_assets WHERE user_id = $1 AND kind = $2", *key)
+        if not full:
+            return None
+        row = dict(full)
+        _card_asset_cache[key] = (row["sha256"], row["data"])
+        _card_asset_cache.move_to_end(key)
+        while len(_card_asset_cache) > _CARD_ASSET_CACHE_MAX:
+            _card_asset_cache.popitem(last=False)
+        return row
 
     async def card_asset_set(self, user_id: str, kind: str, data: bytes, sha: str, status: str, reason: str) -> None:
         pool = await get_pool()
