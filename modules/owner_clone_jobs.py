@@ -12,7 +12,7 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 KINDS = ("leave", "permissions")
-WAIT_SECONDS = 12.0          # how long the web request waits for the clone to answer
+WAIT_SECONDS = 35.0          # how long the web request waits for the clone to answer
 FRESH_SECONDS = 120          # a job older than this is never picked up (the request has long given up)
 
 
@@ -67,7 +67,7 @@ async def wait_for(job_id: int, timeout: float = WAIT_SECONDS) -> Optional[dict]
                 return {"ok": False, "message": "The clone sent an unreadable answer."}
         if time.monotonic() >= deadline:
             return None
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(2)
 
 
 async def ask(clone_id: int, kind: str, guild_id: int) -> Optional[dict]:
