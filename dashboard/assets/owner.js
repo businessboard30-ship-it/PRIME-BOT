@@ -32,7 +32,7 @@
     { id: "helpers", label: "Helpers", icon: "users", group: "Owner only", need: "access", desc: "Who can use parts of the panel in Discord." },
     { id: "builds", label: "Built bots", icon: "server", group: "Owner only", need: "servers", desc: "Build-your-own-bot orders: status, retry, database switch." },
     { id: "clones", label: "Clone Management", icon: "server", group: "Owner only", need: "servers", desc: "Every clone, the proposed replacement, register, relink or stop." },
-    { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },
+    { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },\n    { id: "global-settings", label: "Global Settings", icon: "sliders", group: "Owner only", need: "database", desc: "Inspect bot-wide settings stored in the database." },
     { id: "config", label: "Config", icon: "code", group: "Owner only", need: "config", desc: "Settings the bot is running with (secrets hidden)." },
     { id: "env", label: "Environment variables", icon: "sliders", group: "Owner only", need: "config", desc: "Edit shared bot keys and URLs from the dashboard." },
     { id: "audit", label: "Audit log", icon: "scroll", group: "Owner only", need: "audit", desc: "Everything done from the panel and Discord." },
@@ -1820,7 +1820,31 @@
   }
 
 
-  /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
+
+  function globalSettingsPage() {
+    var out = h("div", null), query = "";
+    shell("global-settings", out);
+    function draw() {
+      out.textContent = "";
+      var search = h("input", { class: "field", type: "search", placeholder: "Filter setting keys…", "aria-label": "Filter global settings" });
+      search.value = query;
+      var refresh = h("button", { class: "btn sm", type: "button", text: "Refresh" });
+      var body = h("div", null);
+      out.appendChild(h("div", { class: "owner-bar" }, search, refresh)); out.appendChild(body);
+      function load() {
+        query = search.value;
+        loadInto(body, "owner_global_settings", { q: query }, function (j) {
+          body.appendChild(h("p", { class: "muted", text: j.total + " setting(s). Read-only view; credential-like values are masked." }));
+          if (!j.entries.length) { body.appendChild(h("p", { class: "muted", text: "No global settings found." })); return; }
+          body.appendChild(table(["Key", "Value", "Updated"], j.entries.map(function (e) { return [e.key, e.value, e.updated_at ? fmt(e.updated_at) : "—"]; })));
+        });
+      }
+      search.addEventListener("input", function () { query = search.value; load(); });
+      refresh.addEventListener("click", load); load();
+    }
+    draw();
+  }
+\n  /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
   function envPage() {
     var out = h("div", null), data = null, selectedGroup = "", selectedName = "", query = "";
     shell("env", out);
@@ -2103,7 +2127,7 @@
       ({ "": overview, health: health, servers: servers, recovery: recovery, users: users, payments: payments, audit: audit, security: security,
         controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config, env: envPage,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
-        helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();
+        helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage, "global-settings": globalSettingsPage })[page.id]();
     }
   };
 })();
