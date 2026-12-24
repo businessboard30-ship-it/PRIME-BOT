@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 _USER_TASKS = ("CommandTree-invoker", "discord-ui-view-dispatch", "discord-ui-modal-dispatch", "discord-ui-dynamic-item")
 _baseline: set = set()
 SCAN_LIMIT = 200          # newest messages read per channel when looking for panels
+SCAN_WORKERS = 5          # servers scanned at once; kept low to leave Discord's rate limit for normal use
 
 
 def active() -> bool:
@@ -137,10 +138,15 @@ async def recover_panels(bot) -> int:
     guilds = [g for g in bot.guilds if g.id not in skip]
     if not guilds:
         return 0
-    for done, guild in enumerate(guilds, total - len(guilds)):
-        await recovery_log.progress(clone_id, total, done, unreadable)
+    done = total - len(guilds)
+    queue = iter(guilds)
+
+    async def scan(guild):
+        nonlocal found, unreadable
         complete = True
         for channel in guild.text_channels:
+            if channel.last_message_id is None:      # nothing was ever posted, so no panel
+                continue
             perms = channel.permissions_for(guild.me)
             if not (perms.read_messages and perms.read_message_history):
                 unreadable += 1
@@ -164,6 +170,15 @@ async def recover_panels(bot) -> int:
                 logger.exception("[quiet-rebuild] panel scan failed in %s", guild.id)
         if complete:
             await _mark_scanned(guild.id, clone_id)
-    await recovery_log.progress(clone_id, total, total, unreadable)
+
+    async def worker():
+        nonlocal done
+        for guild in queue:          # one shared iterator, so each server is scanned once
+            await scan(guild)
+            done += 1
+            await recovery_log.progress(clone_id, total, done, unreadable)
+
+    await recovery_log.progress(clone_id, total, done, unreadable)
+    await asyncio.gather(*(worker() for _ in range(SCAN_WORKERS)))
     logger.warning("[quiet-rebuild] recovered %d reaction role panel(s)", found)
     return found
