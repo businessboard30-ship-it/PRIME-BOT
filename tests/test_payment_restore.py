@@ -36,3 +36,14 @@ def test_several_servers_wait_for_the_owner():
 
 def test_refunds_are_ignored():
     assert run([sale("a", 1, refunded=True)], [(1, None)]) == []
+
+
+def test_level_pass_gives_the_card_without_a_server_and_the_boost_with_one():
+    items = {i["kind"]: i for i in run([sale("a", 1, "level_pass")], [])}
+    assert items["user"]["status"] == "ready" and items["xp"]["status"] == "needs_server"
+    assert items["user"]["expires"] == NOW + timedelta(days=pr.config.LEVEL_PASS_CARD_DAYS - 1)
+
+
+def test_user_plan_needs_no_server_and_ads_are_listed():
+    assert run([sale("a", 1, "dev_monthly")], [])[0]["status"] == "ready"
+    assert run([sale("a", 1, "bot_builder")], [])[0]["status"] == "follow_up"

@@ -313,13 +313,13 @@
       id.addEventListener("input", function () { clone = 0; });
       return h("div", { class: "owner-bar" }, sel, id, rowBtn("Save", function () { post("owner_restore_assign", { reference: r.reference, guild_id: id.value.trim(), clone: String(clone) }); }));
     }
-    var NAMES = { needs_server: "Needs a server", ready: "Ready", by_hand: "Restore by hand", expired: "Expired" };
+    var NAMES = { needs_server: "Needs a server", ready: "Ready", follow_up: "Ask buyer to resend", by_hand: "Restore by hand", expired: "Expired" };
     function show() {
       loadInto(out, "owner_restore_preview", {}, function (j) {
         if (!j.rows.length) { out.appendChild(h("p", { class: "muted", text: "No purchases loaded yet." })); return; }
         out.appendChild(table(["Status", "Buyer", "Product", "Last paid", "Payments", "Ends", "Server"], j.rows.map(function (r) {
           return [NAMES[r.status], r.user_id, r.product.replace(/_/g, " "), day(r.paid_at), r.payments, day(r.expires),
-            r.status === "ready" || r.status === "needs_server" ? picker(r) : ""];
+            r.server && (r.status === "ready" || r.status === "needs_server") ? picker(r) : r.server ? "" : "Not needed"];
         })));
         if (j.unreadable) out.appendChild(h("p", { class: "muted", text: j.unreadable + " sale(s) had no usable reference. Check them in Gumroad." }));
       });

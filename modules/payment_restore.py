@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import config
 from modules import gumroad_sales_sync as gs
+from modules import user_subs
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +18,28 @@ TIMED = {"premium": ("premium", config.PREMIUM_DAYS), "premium_yearly": ("premiu
          "premium_lifetime": ("premium", config.PREMIUM_LIFETIME_DAYS),
          "premium_plus": ("plus", config.PREMIUM_DAYS), "premium_plus_yearly": ("plus", config.PREMIUM_PLUS_YEARLY_DAYS)}
 ONE_TIME = ("welcome_card_pack", "ultra_welcome_pack", "music_pro", "custom_role")
+FOLLOW_UP = ("ad_placement", "bot_builder")   # what was ordered lived only in the old database
+NO_SERVER = ("user",)
+
+
+def grants(ptype) -> list:
+    """What one payment gives: [(kind, product, days, stacks)]. A Level Pass or boost pack gives two things."""
+    if ptype in TIMED:
+        return [(TIMED[ptype][0], ptype, TIMED[ptype][1], True)]
+    if ptype in ONE_TIME:
+        return [("unlock", ptype, 0, False)]
+    if user_subs.is_plan(ptype):
+        return [("user", ptype, user_subs.PLANS[ptype]["period_days"], True)]
+    card = ("user", "card_plan", config.LEVEL_PASS_CARD_DAYS, True)
+    if ptype == "level_pass":
+        return [card, ("xp", "xp_boost", config.XP_BOOST_DURATION_DAYS, False)]
+    if ptype in config.XP_BOOST_BUNDLES:
+        return [card, ("xp", "xp_boost", config.XP_BOOST_BUNDLES[ptype]["boosts"] * config.XP_BOOST_DURATION_DAYS, True)]
+    if ptype == "xp_boost":
+        return [("xp", "xp_boost", config.XP_BOOST_DURATION_DAYS, False)]
+    if ptype in config.XP_SERVER_BOOST_TIERS:
+        return [("server_xp", ptype, config.XP_SERVER_BOOST_TIERS[ptype]["duration_hours"] / 24, False)]
+    return [("follow_up" if ptype in FOLLOW_UP else "by_hand", ptype, 0, False)]
 
 
 def purchases(sales) -> tuple:
@@ -48,30 +71,34 @@ def purchases(sales) -> tuple:
 
 
 def plan(buys, owned, assigned, now=None) -> list:
-    """One item per (buyer, server, product). `owned`: user_id -> [(guild_id, clone_id)]; `assigned`: reference -> same pair."""
+    """One item per thing owed. `owned`: user_id -> [(guild_id, clone_id)]; `assigned`: reference -> same pair."""
     now = now or datetime.now(timezone.utc)
     items = {}
     for b in sorted(buys, key=lambda x: x["sold_at"]):
         choices = owned.get(b["user_id"], [])
-        target = assigned.get(b["reference"]) or (choices[0] if len(choices) == 1 else None)
-        key = (b["user_id"], target or b["reference"], b["type"] if b["type"] not in TIMED else TIMED[b["type"]][0])
-        it = items.setdefault(key, {"user_id": b["user_id"], "target": target, "choices": choices, "type": b["type"],
-                                    "reference": b["reference"], "paid_at": b["sold_at"], "expires": None,
-                                    "subscription_id": None, "buys": []})
-        it.update(type=b["type"], paid_at=b["sold_at"])
-        it["buys"].append(b)
-        if b["type"] in TIMED:
-            days = TIMED[b["type"]][1]
-            if b["type"] in ("premium", "premium_plus") and b["subscription_id"]:
-                days, it["subscription_id"] = config.PREMIUM_SUB_DAYS, b["subscription_id"]
-            start = max(it["expires"] or b["sold_at"], b["sold_at"])
-            it["expires"] = start + timedelta(days=days)
+        for kind, product, days, stacks in grants(b["type"]):
+            server = kind not in NO_SERVER + ("follow_up", "by_hand")
+            target = (assigned.get(b["reference"]) or (choices[0] if len(choices) == 1 else None)) if server else None
+            slot = kind if kind in ("premium", "plus", "xp", "server_xp") else product
+            where = (target or b["reference"]) if server else (b["reference"] if kind in ("follow_up", "by_hand") else None)
+            it = items.setdefault((b["user_id"], slot, where), {
+                "kind": kind, "type": product, "user_id": b["user_id"], "server": server, "target": target,
+                "choices": choices if server else [], "reference": b["reference"], "paid_at": b["sold_at"],
+                "expires": None, "subscription_id": None, "buys": []})
+            it.update(type=product, paid_at=b["sold_at"])
+            it["buys"].append(b)
+            if days:
+                if b["type"] in ("premium", "premium_plus") and b["subscription_id"]:
+                    days, it["subscription_id"] = config.PREMIUM_SUB_DAYS, b["subscription_id"]
+                start = max(it["expires"] or b["sold_at"], b["sold_at"]) if stacks else b["sold_at"]
+                end = start + timedelta(days=days)
+                it["expires"] = max(it["expires"] or end, end)  # a later, shorter boost never cuts paid time
     for it in items.values():
-        if it["type"] not in TIMED and it["type"] not in ONE_TIME:
-            it["status"] = "by_hand"
+        if it["kind"] in ("follow_up", "by_hand"):
+            it["status"] = it["kind"]
         elif it["expires"] and it["expires"] <= now:
             it["status"] = "expired"
-        elif not it["target"]:
+        elif it["server"] and not it["target"]:
             it["status"] = "needs_server"
         else:
             it["status"] = "ready"
@@ -103,14 +130,14 @@ async def _load() -> tuple:
 def _public(it) -> dict:
     pair = lambda p: {"guild_id": str(p[0]), "clone_id": p[1] or 0}
     return {"user_id": str(it["user_id"]), "product": it["type"], "reference": it["reference"], "status": it["status"],
-            "paid_at": it["paid_at"].isoformat(), "payments": len(it["buys"]),
+            "server": it["server"], "paid_at": it["paid_at"].isoformat(), "payments": len(it["buys"]),
             "expires": it["expires"].isoformat() if it["expires"] else None,
             "target": pair(it["target"]) if it["target"] else None, "choices": [pair(c) for c in it["choices"]]}
 
 
 async def preview() -> dict:
     items, unread = await _load()
-    order = ["needs_server", "ready", "by_hand", "expired"]
+    order = ["needs_server", "ready", "follow_up", "by_hand", "expired"]
     items.sort(key=lambda i: (order.index(i["status"]), i["paid_at"]))
     return {"rows": [_public(i) for i in items], "unreadable": unread}
 
@@ -124,11 +151,12 @@ async def assign(reference: str, guild_id: int, clone_id: int) -> None:
 
 
 async def _grant(conn, it) -> None:
-    guild_id, clone_id = it["target"]
-    uid = it["user_id"]
+    from database import db
+    guild_id, clone_id = it["target"] or (None, None)
+    uid, kind = it["user_id"], it["kind"]
     await conn.execute("INSERT INTO users (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING", uid)  # FK for the rows below
-    if it["type"] in TIMED:
-        plus = it["expires"] if TIMED[it["type"]][0] == "plus" else None
+    if kind in ("premium", "plus"):
+        plus = it["expires"] if kind == "plus" else None
         await conn.execute(
             "INSERT INTO discord_guild_subscriptions (guild_id, clone_id, expires_at, plus_expires_at, activated_by) "
             "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (guild_id, (COALESCE(clone_id, -1))) DO UPDATE SET "
@@ -137,11 +165,33 @@ async def _grant(conn, it) -> None:
             "plus_expires_at = GREATEST(discord_guild_subscriptions.plus_expires_at, $4), "
             "is_trial = FALSE, activated_by = $5, updated_at = NOW()", guild_id, clone_id, it["expires"], plus, uid)
         if it["subscription_id"]:
-            from database import db
             await db.set_guild_subscription_for_type(it["type"], guild_id, clone_id, it["subscription_id"])
-    else:
+    elif kind == "unlock":
         from payments_manual import UNLOCK_HANDLERS
         await UNLOCK_HANDLERS[it["type"]](it["reference"], uid, guild_id, clone_id)
+    elif kind == "user":
+        current = await db.entitlement_get(str(uid), it["type"])
+        have = user_subs._aware((current or {}).get("expires_at"))
+        if not have or have < it["expires"]:
+            await db.entitlement_upsert(str(uid), it["type"], "active", it["expires"], source="restore",
+                                        subscription_id=None, cancel_at_period_end=False)
+        for b in it["buys"]:  # claim the ids a repeated webhook would use, so it can't add the days again
+            prefix = "levelpass" if b["type"] == "level_pass" else "boostpack" if b["type"] in config.XP_BOOST_BUNDLES else "pay"
+            await db.billing_event_claim(f"{prefix}:{b['log_reference']}", str(uid), it["type"], "restore", "charge")
+    elif kind == "xp":
+        await conn.execute(
+            "INSERT INTO discord_xp_boosts (guild_id, user_id, clone_id, multiplier, expires_at, activated_at) "
+            "VALUES ($1, $2, $3, $4, $5, NOW()) ON CONFLICT (guild_id, (COALESCE(clone_id, -1)), user_id) DO UPDATE SET "
+            "expires_at = GREATEST(discord_xp_boosts.expires_at, $5)",
+            guild_id, uid, clone_id, config.XP_BOOST_MULTIPLIER, it["expires"])
+    elif kind == "server_xp":
+        await conn.execute(
+            "INSERT INTO discord_guild_xp_boosts (guild_id, clone_id, multiplier, expires_at, activated_at) "
+            "VALUES ($1, $2, $3, $4, NOW()) ON CONFLICT (guild_id, (COALESCE(clone_id, -1))) DO UPDATE SET "
+            "expires_at = GREATEST(discord_guild_xp_boosts.expires_at, $4)",
+            guild_id, clone_id, config.XP_SERVER_BOOST_TIERS[it["type"]]["multiplier"], it["expires"])
+    else:
+        raise ValueError(f"nothing to grant for {kind}")
     for b in it["buys"]:  # keeps refunds matching and stops a repeated webhook granting again
         await conn.execute(
             "INSERT INTO payment_logs (user_id, amount, status, paystack_reference, payment_type, chat_id, provider, clone_id) "
