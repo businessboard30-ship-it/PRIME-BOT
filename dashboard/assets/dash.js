@@ -1341,7 +1341,7 @@
     if (!ownerLoading) ownerLoading = new Promise(function (ok, bad) {
       window.DashOwnerHost = { loadEl: loadEl, S: S, api: api, h: h, app: app, toast: toast, icon: icon, enterSupport: enterSupport, addMore: addMore };
       var el = document.createElement("script");
-      el.src = "assets/owner.js?v=20261224c"; el.onload = ok; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
+      el.src = "assets/owner.js?v=20261224d"; el.onload = function () { if (window.DashOwner) return ok(); ownerLoading = null; el.remove(); bad(new Error("Couldn't load the owner area. Please refresh and try again.")); }; el.onerror = function () { ownerLoading = null; bad(new Error("Couldn't load the owner area.")); };
       document.head.appendChild(el);
     });
     return ownerLoading;

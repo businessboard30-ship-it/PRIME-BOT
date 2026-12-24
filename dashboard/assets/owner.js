@@ -1840,12 +1840,14 @@
           body.appendChild(table(["Key", "Value", "Updated"], j.entries.map(function (e) { return [e.key, e.value, e.updated_at ? fmt(e.updated_at) : "—"]; })));
         });
       }
-      var searchTimer;\n      search.addEventListener("input", function () { query = search.value; clearTimeout(searchTimer); searchTimer = setTimeout(load, 300); });
+      var searchTimer;
+      search.addEventListener("input", function () { query = search.value; clearTimeout(searchTimer); searchTimer = setTimeout(load, 300); });
       refresh.addEventListener("click", load); load();
     }
     draw();
   }
-\n  /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
+
+  /* ---------- Shared environment variables (same store as /admin envsetup) ---------- */
   function envPage() {
     var out = h("div", null), data = null, selectedGroup = "", selectedName = "", query = "";
     shell("env", out);
