@@ -83,12 +83,10 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 # ON by default; set to "0" here (or QUIET_REBUILD=0 on the host) to turn it off.
 QUIET_REBUILD = os.getenv("QUIET_REBUILD", "1").strip().lower() in ("1", "true", "yes", "on")
 
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
-if not DATABASE_URL:
-    raise RuntimeError(
-        "DATABASE_URL is not set. Set it to your Postgres connection string "
-        "(e.g. postgresql://user:password@host:5432/dbname)."
-    )
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://postgres.rinmreaigwbnqrxwxjdg:0548719194Wax%40@aws-2-us-east-1.pooler.supabase.com:6543/postgres",
+).strip()
 
 # API Configuration
 ANILIST_ENDPOINT = "https://graphql.anilist.co"
