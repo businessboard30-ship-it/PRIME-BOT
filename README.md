@@ -372,3 +372,4 @@ CI also lints the catch files; add any new `_views_catch_*.py` to the `ruff` lin
 behavior) and [`docs/catch/CATCH_GAME_PLAN.md`](docs/catch/CATCH_GAME_PLAN.md) (the full plan).
 
 <!-- Documentation refresh: 2026-12-24. Trigger the configured GitHub deployment. -->
+<!-- Refresh: dashboard API configuration commit 7273827. -->
