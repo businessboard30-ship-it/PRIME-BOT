@@ -1,0 +1,38 @@
+from datetime import datetime, timedelta, timezone
+
+from modules import payment_restore as pr
+
+UID = 123456789012345678
+NOW = datetime(2026, 12, 24, tzinfo=timezone.utc)
+
+
+def sale(sid, days_ago, ptype="premium", sub=None, ref=True, **kw):
+    return {"sale_id": sid, "reference": f"gum_{ptype}_{UID}_0000000a" if ref else None, "subscription_id": sub,
+            "sold_at": NOW - timedelta(days=days_ago), "amount_cents": 299, "verified": True, "is_test": False,
+            "refunded": False, "chargebacked": False, "partially_refunded": False, **kw}
+
+
+def run(sales, owned, assigned=None):
+    return pr.plan(pr.purchases(sales)[0], {UID: owned}, assigned or {}, NOW)
+
+
+def test_expiry_counts_from_the_original_date():
+    item, = run([sale("a", 20)], [(1, None)])
+    assert item["status"] == "ready" and item["expires"] == NOW + timedelta(days=pr.config.PREMIUM_DAYS - 20)
+
+
+def test_renewal_without_reference_extends_and_old_sale_expires():
+    item, = run([sale("a", 40, sub="s"), sale("b", 7, sub="s", ref=False)], [(1, None)])
+    assert item["status"] == "ready" and len(item["buys"]) == 2
+    assert len({b["log_reference"] for b in item["buys"]}) == 2
+    assert run([sale("a", 90)], [(1, None)])[0]["status"] == "expired"
+
+
+def test_several_servers_wait_for_the_owner():
+    assert run([sale("a", 1)], [(1, None), (2, None)])[0]["status"] == "needs_server"
+    ref = sale("a", 1)["reference"]
+    assert run([sale("a", 1)], [(1, None), (2, None)], {ref: (2, None)})[0]["target"] == (2, None)
+
+
+def test_refunds_are_ignored():
+    assert run([sale("a", 1, refunded=True)], [(1, None)]) == []

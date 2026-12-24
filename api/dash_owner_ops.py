@@ -80,6 +80,40 @@ async def recovery(q) -> dict:
     return await recovery_log.report()
 
 
+async def restore_preview(q) -> dict:
+    from modules import payment_restore
+    return await payment_restore.preview()
+
+
+async def prep_restore_sync(sess, body) -> dict:
+    from modules import gumroad_sales_sync as gs
+    import config
+    if not config.GUMROAD_ACCESS_TOKEN:
+        return {"_error": (422, "GUMROAD_ACCESS_TOKEN isn't set on the dashboard service.")}
+    async def fn():
+        r = await gs.sync_sales()
+        return {**r, "message": f"Loaded {r['fetched']} sale(s)" + ("." if r["complete"] else ", but the history is incomplete. Try again.")}
+    return {"target": "gumroad:sales", "fn": fn}
+
+
+async def prep_restore_assign(sess, body) -> dict:
+    from modules import payment_restore
+    ref = str(body.get("reference") or "")
+    gid = _snowflake(str(body.get("guild_id") or ""))
+    clone = _int(body.get("clone") or 0, lo=0)
+    if not ref or len(ref) > 120 or gid is None or clone is None:
+        return {"_error": (422, "Give a full server id.")}
+    async def fn():
+        await payment_restore.assign(ref, gid, clone)
+        return {"message": "Server saved."}
+    return {"target": f"guild:{gid}", "fn": fn}
+
+
+async def prep_restore_apply(sess, body) -> dict:
+    from modules import payment_restore
+    return {"target": "payments:restore", "fn": payment_restore.apply, "fresh": True, "confirm": "APPLY"}
+
+
 # ───────────────────────── helper access ─────────────────────────
 
 async def prep_helper_set(sess, body) -> dict:
@@ -599,6 +633,9 @@ async def prep_db_cleanup_stale(sess, body) -> dict:
 
 
 WRITES = {
+    "owner_restore_sync": ("money", 3, prep_restore_sync),
+    "owner_restore_assign": ("money", 30, prep_restore_assign),
+    "owner_restore_apply": ("money", 3, prep_restore_apply),
     "owner_helper_set": ("access", 10, prep_helper_set),
     "owner_helper_remove": ("access", 10, prep_helper_remove),
     "owner_clone_register": ("servers", 3, prep_clone_register),
@@ -636,6 +673,7 @@ WRITES = {
 ROUTES = {
     "owner_helpers": ("access", helpers),
     "owner_recovery": ("servers", recovery),
+    "owner_restore_preview": ("money", restore_preview),
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
     "owner_clone_overview": ("servers", clone_overview),
