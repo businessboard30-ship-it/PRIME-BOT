@@ -75,6 +75,11 @@ async def database(q) -> dict:
             "stale_payments": info.get("stale_payments", 0), "stale_hours": ops.STALE_HOURS}
 
 
+async def recovery(q) -> dict:
+    from modules import recovery_log
+    return await recovery_log.report()
+
+
 # ───────────────────────── helper access ─────────────────────────
 
 async def prep_helper_set(sess, body) -> dict:
@@ -630,6 +635,7 @@ WRITES = {
 
 ROUTES = {
     "owner_helpers": ("access", helpers),
+    "owner_recovery": ("servers", recovery),
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
     "owner_clone_overview": ("servers", clone_overview),

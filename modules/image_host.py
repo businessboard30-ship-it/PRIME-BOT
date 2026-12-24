@@ -376,12 +376,15 @@ async def recover_backgrounds_from_host(bot, *, limit: int = 5000) -> dict:
         candidates_by_guild[guild_id] = (message, attachment)
 
     from database import db
+    from modules import recovery_log
     clone_id = getattr(bot, "clone_id", None)
     for guild_id, (message, attachment) in candidates_by_guild.items():
         try:
             current = await db.get_welcome_config(guild_id, clone_id=clone_id)
             if current.get("custom_background_url"):
                 result["skipped_existing"] += 1
+                if current.get("custom_bg_message_id") == message.id:  # restored on an earlier start
+                    await recovery_log.record("background", clone_id, guild_id, message.id)
                 continue
             # Download and validate the actual bytes before restoring the pointer.
             data, reason = await _fetch_bytes(attachment.url)
@@ -397,6 +400,7 @@ async def recover_backgrounds_from_host(bot, *, limit: int = 5000) -> dict:
                 use_template=True,
             )
             result["recovered"] += 1
+            await recovery_log.record("background", clone_id, guild_id, message.id)
         except Exception:
             result["errors"] += 1
             logger.warning("[image-host] recovery failed for guild %s", guild_id, exc_info=True)
