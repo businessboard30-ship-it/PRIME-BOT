@@ -311,9 +311,10 @@
       var clone = r.target ? r.target.clone_id : 0;
       if (sel) sel.addEventListener("change", function () { var c = r.choices[sel.value]; if (c) { id.value = c.guild_id; clone = c.clone_id; } });
       id.addEventListener("input", function () { clone = 0; });
-      return h("div", { class: "owner-bar" }, sel, id, rowBtn("Save", function () { post("owner_restore_assign", { reference: r.reference, guild_id: id.value.trim(), clone: String(clone) }); }));
+      return h("div", { class: "owner-bar" }, sel, id, rowBtn("Save", function () { api("owner_restore_assign", {}, { reference: r.reference, guild_id: id.value.trim(), clone: String(clone) })
+        .then(function () { post("owner_restore_apply", { confirm: "APPLY" }); }).catch(fail); }));
     }
-    var NAMES = { needs_server: "Needs a server", ready: "Ready", follow_up: "Ask buyer to resend", by_hand: "Restore by hand", expired: "Expired" };
+    var NAMES = { needs_server: "Needs a server", ready: "Ready", restored: "Restored", follow_up: "Ask buyer to resend", by_hand: "Restore by hand", expired: "Expired" };
     function show() {
       loadInto(out, "owner_restore_preview", {}, function (j) {
         if (!j.rows.length) { out.appendChild(h("p", { class: "muted", text: "No purchases loaded yet." })); return; }
@@ -325,14 +326,9 @@
       });
     }
     card.appendChild(h("h3", { text: "Paid purchases" }));
-    card.appendChild(h("p", { class: "muted", text: "Load from Gumroad, check the list, then apply. Only rows marked Ready are restored." }));
+    card.appendChild(h("p", { class: "muted", text: "Paid, unexpired purchases are restored automatically. Rows marked Needs a server wait for you." }));
     card.appendChild(h("div", { class: "owner-bar" },
-      rowBtn("Load from Gumroad", function () { post("owner_restore_sync", {}); }),
-      rowBtn("Apply ready purchases", function () {
-        askConfirm({ title: "Restore all ready purchases?", body: "Check the server and end date in each row first.", word: "APPLY", confirmText: "Apply" }).then(function (c) {
-          if (c !== null) post("owner_restore_apply", { confirm: c });
-        });
-      })));
+      rowBtn("Load and restore now", function () { post("owner_restore_sync", {}); })));
     card.appendChild(out);
     show();
   }

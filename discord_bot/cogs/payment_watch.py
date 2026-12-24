@@ -47,6 +47,13 @@ class PaymentWatchCog(commands.Cog):
                                    + ", ".join(f"`{r}`" for r in fixed[:10]))
         except Exception:
             logger.exception("[payment-watch] check failed")
+        try:    # paid, unexpired purchases from Gumroad's history are switched on by themselves (no messages sent)
+            from modules import payment_restore
+            restored = await payment_restore.apply()
+            if restored["applied"] or restored["failed"]:
+                logger.warning("[payment-restore] %s", restored["message"])
+        except Exception:
+            logger.exception("[payment-restore] automatic restore failed")
 
     @_loop.before_loop
     async def _before(self):
