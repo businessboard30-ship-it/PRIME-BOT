@@ -677,7 +677,7 @@ ROUTES = {
     "owner_recovery": ("servers", recovery),
     "owner_restore_preview": ("money", restore_preview),
     "owner_clones": ("servers", clones),
-    "owner_database": ("database", database),
+    "owner_database": ("database", database),\n    "owner_global_settings": ("database", global_settings),
     "owner_clone_overview": ("servers", clone_overview),
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
     "owner_clone_timeline": ("servers", clone_timeline),
