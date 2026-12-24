@@ -31,7 +31,7 @@ async def dm_user(user_id: int, content: str, bot_token: str) -> bool:
     user_id — for a clone-scoped payment, pass that clone's own decrypted
     token, not the main bot's."""
     from modules import quiet_rebuild
-    if quiet_rebuild.blocked():
+    if await quiet_rebuild.dm_blocked():
         return False
     if not bot_token or not user_id:
         logger.warning("[discord] dm_user called with missing bot_token or user_id")
@@ -83,7 +83,7 @@ async def dm_user_with_buttons(user_id: int, content: str, buttons: list[dict], 
     (style 1=primary, 2=secondary, 3=success, 4=danger) or
     {"label": str, "style": 5, "url": str} for a link button."""
     from modules import quiet_rebuild
-    if quiet_rebuild.blocked():
+    if await quiet_rebuild.dm_blocked():
         return False
     if not bot_token or not user_id:
         logger.warning("[discord] dm_user_with_buttons called with missing bot_token or user_id")
@@ -140,7 +140,7 @@ async def post_in_guild_with_buttons(guild_id: int, content: str, buttons: list[
     Choose-server one is safe to post publicly because its callback re-checks
     that the clicker is the recorded buyer."""
     from modules import quiet_rebuild
-    if quiet_rebuild.blocked():
+    if await quiet_rebuild.dm_blocked():
         return False
     if not bot_token or not guild_id or not buttons:
         logger.warning("[discord] post_in_guild_with_buttons called with missing bot_token, guild_id or buttons")

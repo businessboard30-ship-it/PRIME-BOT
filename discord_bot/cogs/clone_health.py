@@ -105,6 +105,9 @@ class CloneHealthCog(commands.Cog):
         The main bot creates the channels because clone processes are not members
         of the support server. Each clone receives only its own webhook destination.
         """
+        from modules import quiet_rebuild
+        if quiet_rebuild.active():   # creating channels is blocked for now; trying only logs false permission warnings
+            return
         now = time.time()
         if now - self._join_channels_checked_at < 60:
             return

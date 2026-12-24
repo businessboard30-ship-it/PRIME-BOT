@@ -1,11 +1,14 @@
 """Starting on an EMPTY database while the bot is already in servers, without greeting anyone again.
 
+It switches itself off per bot once that bot's panel scan has finished.
+
 config.QUIET_REBUILD (temporary): nothing is sent or created unless a person used a slash command, button, menu or modal.
 The servers the bot is in are remembered in quiet_baseline, and stay skipped by onboarding, nudge and announcement
 passes after the switch is turned off. Reaction role panels are recovered from the bot's own messages.
 """
 import asyncio
 import logging
+import time
 import types
 
 import discord
@@ -16,11 +19,18 @@ logger = logging.getLogger(__name__)
 _USER_TASKS = ("CommandTree-invoker", "discord-ui-view-dispatch", "discord-ui-modal-dispatch", "discord-ui-dynamic-item")
 _baseline: set = set()
 SCAN_LIMIT = 200          # newest messages read per channel when looking for panels
+_done = False             # this bot's rebuild has finished
+_is_bot = False           # load() ran here, so this process follows its own bot's flag
+_next_check = 0.0
+
+
+def _key(clone_id) -> str:
+    return f"quiet_rebuild_done:{clone_id or 0}"
 
 
 def active() -> bool:
     import config
-    return bool(getattr(config, "QUIET_REBUILD", False))
+    return bool(getattr(config, "QUIET_REBUILD", False)) and not _done
 
 
 def user_initiated() -> bool:
@@ -30,6 +40,29 @@ def user_initiated() -> bool:
 
 def blocked() -> bool:
     return active() and not user_initiated()
+
+
+async def dm_blocked() -> bool:
+    """blocked(), for code that also runs outside a bot (API, payment hooks): those follow the main bot's flag."""
+    global _done, _next_check
+    if not blocked():
+        return False
+    if not _is_bot and time.monotonic() >= _next_check:
+        _next_check = time.monotonic() + 300
+        try:
+            from database import db
+            _done = bool(await db.get_global_setting(_key(None)))
+        except Exception:
+            logger.warning("[quiet-rebuild] couldn't read the finished flag", exc_info=True)
+    return blocked()
+
+
+async def finish(clone_id) -> None:
+    global _done
+    from database import db
+    await db.set_global_setting(_key(clone_id), str(int(time.time())))
+    _done = True
+    logger.warning("[quiet-rebuild] finished: switched OFF, normal messages resume")
 
 
 def seen(guild_id: int) -> bool:
@@ -70,7 +103,11 @@ async def _table(conn) -> None:
 
 
 async def load(clone_id) -> None:
-    from database import get_pool
+    global _done, _is_bot
+    from database import db, get_pool
+    _is_bot = True
+    if await db.get_global_setting(_key(clone_id)):
+        _done = True
     async with (await get_pool()).acquire() as conn:
         await _table(conn)
         rows = await conn.fetch("SELECT guild_id FROM quiet_baseline WHERE clone_id = $1", clone_id or 0)
@@ -129,4 +166,5 @@ async def recover_panels(bot) -> int:
                 logger.exception("[quiet-rebuild] panel scan failed in %s", guild.id)
     await recovery_log.progress(clone_id, len(guilds), len(guilds), unreadable)
     logger.warning("[quiet-rebuild] recovered %d reaction role panel(s)", found)
+    await finish(clone_id)
     return found

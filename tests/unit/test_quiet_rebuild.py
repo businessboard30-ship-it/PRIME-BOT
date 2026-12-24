@@ -40,3 +40,30 @@ def test_panel_buttons_are_recognised():
     other = types.SimpleNamespace(custom_id="shop:buy", label="Buy", emoji=None)
     message = types.SimpleNamespace(components=[types.SimpleNamespace(children=[button, other])])
     assert q.panel_roles(message) == [(55, "Gamer", None)]
+
+
+def test_switches_itself_off_and_stays_off(monkeypatch):
+    from database import db
+    store = {}
+
+    async def get(key):
+        return store.get(key)
+
+    async def put(key, value):
+        store[key] = value
+
+    monkeypatch.setattr(db, "get_global_setting", get)
+    monkeypatch.setattr(db, "set_global_setting", put)
+    monkeypatch.setattr(config, "QUIET_REBUILD", True, raising=False)
+    monkeypatch.setattr(q, "_done", False)
+    monkeypatch.setattr(q, "_is_bot", False)
+    monkeypatch.setattr(q, "_next_check", 0.0)
+
+    async def run():
+        assert q.active()
+        await q.finish(None)
+        assert not q.active() and "quiet_rebuild_done:0" in store
+        q._done = False                      # a different process, e.g. the API
+        assert not await q.dm_blocked()
+
+    asyncio.run(run())
