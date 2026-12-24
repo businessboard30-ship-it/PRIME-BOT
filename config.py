@@ -83,10 +83,8 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 # ON by default; set to "0" here (or QUIET_REBUILD=0 on the host) to turn it off.
 QUIET_REBUILD = os.getenv("QUIET_REBUILD", "1").strip().lower() in ("1", "true", "yes", "on")
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql://postgres.rinmreaigwbnqrxwxjdg:0548719194Wax%40@aws-2-us-east-1.pooler.supabase.com:6543/postgres",
-).strip()
+# Production database: read directly from this config value, not Railway's DATABASE_URL.
+DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:0548719194Wax%40@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
 
 # API Configuration
 ANILIST_ENDPOINT = "https://graphql.anilist.co"
