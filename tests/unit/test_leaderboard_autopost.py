@@ -213,6 +213,7 @@ def sent(i): return i.followup.send.await_args.args[0]
 def test_xp_post_now_success_marks_posted(env, monkeypatch):
     g, ch = make_guild()
     monkeypatch.setattr(env.lb, "post_leaderboard_to_channel", AsyncMock(return_value=(True, "")))
+    env.db.lvl_cfg["leaderboard_autopost_channel_id"] = CHAN
     i = interaction(g)
     run(xp_button(env, monkeypatch).callback(i))
     assert env.db.marked_lvl == [GUILD] and "Posted" in sent(i)
@@ -221,6 +222,7 @@ def test_xp_post_now_success_marks_posted(env, monkeypatch):
 def test_xp_post_now_reports_the_reason_and_does_not_mark(env, monkeypatch):
     g, ch = make_guild()
     monkeypatch.setattr(env.lb, "post_leaderboard_to_channel", AsyncMock(return_value=(False, "I'm missing **Send Messages**")))
+    env.db.lvl_cfg["leaderboard_autopost_channel_id"] = CHAN
     i = interaction(g)
     run(xp_button(env, monkeypatch).callback(i))
     assert env.db.marked_lvl == [] and "Send Messages" in sent(i)
@@ -230,10 +232,10 @@ def test_xp_post_now_when_off_or_no_channel(env, monkeypatch):
     g, _ = make_guild()
     env.db.lvl_cfg["leaderboard_autopost_channel_id"] = -1
     i = interaction(g); run(xp_button(env, monkeypatch).callback(i))
-    assert "turned off" in sent(i)
+    assert "is off" in sent(i)
     env.db.lvl_cfg.update(leaderboard_autopost_channel_id=None, announce_channel_id=None)
     i = interaction(g); run(xp_button(env, monkeypatch).callback(i))
-    assert "no channel" in sent(i).lower()
+    assert "is off" in sent(i)
 
 
 def test_xp_post_now_denied_does_nothing_and_db_error_is_handled(env, monkeypatch):
@@ -248,7 +250,7 @@ def test_xp_post_now_denied_does_nothing_and_db_error_is_handled(env, monkeypatc
 
 
 def test_xp_wizard_has_the_button_within_discord_limits(env):
-    cfg = {"leaderboard_autopost_channel_id": None, "announce_channel_id": CHAN, "xp_rate": "default", "card_style": "card"}
+    cfg = {"leaderboard_autopost_channel_id": CHAN, "announce_channel_id": CHAN, "xp_rate": "default", "card_style": "card"}
     view = env.wz.build_wizard_view(GUILD, None, None, cfg, [])
     labels = {getattr(c, "label", None) for c in view.walk_children() if isinstance(getattr(c, "item", c), discord.ui.Button)}
     labels |= {getattr(getattr(c, "item", c), "label", None) for c in view.walk_children()}
@@ -411,13 +413,10 @@ def test_schema_bumped_and_columns_added_idempotently():
         assert f"ALTER TABLE discord_invite_tracker_config ADD COLUMN IF NOT EXISTS {col}" in src
 
 
-def test_xp_due_query_lets_the_default_null_setting_through():
-    """Regression: the query used COALESCE(col, -1) != -1, which turns the default
-    NULL into -1 and excludes it, so only servers that explicitly picked a channel
-    ever got the daily post. NULL means 'use the announce channel' and must pass."""
+def test_xp_due_query_is_opt_in():
+    """Only a channel the owner picked posts; NULL and -1 are off."""
     from pathlib import Path
     src = (Path(__file__).resolve().parents[2] / "database.py").read_text()
     a = src.index("async def get_due_leaderboard_autoposts")
     body = src[a:src.index("async def mark_leaderboard_posted")]
-    assert "COALESCE(leaderboard_autopost_channel_id, -1) != -1" not in body
-    assert "COALESCE(leaderboard_autopost_channel_id, 0) != -1" in body
+    assert "WHERE leaderboard_autopost_channel_id > 0" in body
