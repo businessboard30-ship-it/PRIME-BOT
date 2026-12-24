@@ -38,14 +38,10 @@ def render_status_lines(config: dict, role_rows: list) -> list:
     announce_id = config.get("announce_channel_id")
     card_label = CARD_STYLE_LABELS.get(config.get("card_style", "card"), CARD_STYLE_LABELS["card"])
     autopost_id = config.get("leaderboard_autopost_channel_id")
-    if autopost_id == -1:
-        autopost_line = "⬜ **Step 5: Daily leaderboard post** — *off*"
-    elif autopost_id:
+    if autopost_id and autopost_id > 0:
         autopost_line = f"✅ **Step 5: Daily leaderboard post** — <#{autopost_id}>, at most once every 24h, and only when someone has levelled up"
-    elif announce_id:
-        autopost_line = f"✅ **Step 5: Daily leaderboard post** — <#{announce_id}> (same as announce channel), at most once every 24h, and only when someone has levelled up"
     else:
-        autopost_line = "✅ **Step 5: Daily leaderboard post** — on automatically once leveling starts posting somewhere"
+        autopost_line = "⬜ **Step 5: Daily leaderboard post** — *off* (pick a channel to turn it on)"
     return [
         f"✅ **Step 1: XP rate** — {rate_label}",
         f"{'✅' if announce_id else '⬜'} **Step 2: Announce channel** — {f'<#{announce_id}>' if announce_id else '*posts in the channel that triggered it*'}",
@@ -123,16 +119,13 @@ def build_wizard_view(guild_id: int, clone_id, invoker_id, config: dict, role_ro
     autopost_select_row = discord.ui.ActionRow()
     autopost_select_row.add_item(LevelingLeaderboardAutopostChannelSelect(guild_id, clone_id, invoker_id, config))
     items.extend([discord.ui.Separator(), autopost_select_row])
-    # Shown whenever it's not already turned off — this is on by default
-    # (posts to the announce channel automatically, no setup required), so
-    # the disable option needs to be visible in the default state too, not
-    # only after a channel has been explicitly picked.
-    if config.get("leaderboard_autopost_channel_id") != -1:
+    # Off until an owner turns it on.
+    if (config.get("leaderboard_autopost_channel_id") or 0) > 0:
         autopost_disable_row = discord.ui.ActionRow()
         autopost_disable_row.add_item(LevelingLeaderboardAutopostDisableButton(guild_id, clone_id, invoker_id))
         autopost_disable_row.add_item(LevelingLeaderboardPostNowButton(guild_id, clone_id, invoker_id))
         items.append(autopost_disable_row)
-    else:
+    elif config.get("announce_channel_id"):
         autopost_enable_row = discord.ui.ActionRow()
         autopost_enable_row.add_item(LevelingLeaderboardAutopostEnableButton(guild_id, clone_id, invoker_id))
         items.append(autopost_enable_row)
@@ -296,8 +289,6 @@ class LevelingLeaderboardAutopostChannelSelect(discord.ui.DynamicItem[discord.ui
         announce_id = config.get("announce_channel_id")
         if current and current != -1:
             placeholder = f"Step 5 — currently <#{current}>, pick to change"
-        elif announce_id:
-            placeholder = f"Step 5 — currently <#{announce_id}> (default), pick to override"
         else:
             placeholder = "Step 5 — post the leaderboard here daily"
         super().__init__(discord.ui.ChannelSelect(
@@ -348,9 +339,7 @@ class LevelingLeaderboardAutopostDisableButton(discord.ui.DynamicItem[discord.ui
     async def callback(self, interaction: discord.Interaction):
         if not await _check_access(interaction, self.invoker_id):
             return
-        # -1 is the explicit "off" sentinel, distinct from NULL/unset (which
-        # means "default on, post to the announce channel automatically").
-        # See get_due_leaderboard_autoposts's docstring in database.py.
+        # -1 = explicitly off. NULL is off too (see get_due_leaderboard_autoposts).
         await db.set_leveling_config(self.guild_id, clone_id=self.clone_id, leaderboard_autopost_channel_id=-1)
         await _rerender(interaction, self.guild_id, self.clone_id, self.invoker_id)
 
@@ -361,7 +350,7 @@ class LevelingLeaderboardAutopostEnableButton(discord.ui.DynamicItem[discord.ui.
         self.clone_id = clone_id
         self.invoker_id = invoker_id
         super().__init__(discord.ui.Button(
-            label="Turn daily leaderboard post back on", style=discord.ButtonStyle.secondary,
+            label="Turn on daily leaderboard post", style=discord.ButtonStyle.secondary,
             custom_id=_encode("lbautoposton", guild_id, clone_id, invoker_id),
         ))
 
@@ -373,11 +362,10 @@ class LevelingLeaderboardAutopostEnableButton(discord.ui.DynamicItem[discord.ui.
     async def callback(self, interaction: discord.Interaction):
         if not await _check_access(interaction, self.invoker_id):
             return
-        # Reset to NULL/unset, i.e. back to the default: auto-post to the
-        # announce channel. Doesn't restore a previously-picked override
-        # channel — if they want a specific channel again they can just
-        # pick it from the select above.
-        await db.set_leveling_config(self.guild_id, clone_id=self.clone_id, leaderboard_autopost_channel_id=None)
+        # Turns it on in the level-up channel; another channel can be picked from the select above.
+        config = await db.get_leveling_config(self.guild_id, clone_id=self.clone_id)
+        await db.set_leveling_config(self.guild_id, clone_id=self.clone_id,
+                                     leaderboard_autopost_channel_id=config.get("announce_channel_id"))
         await _rerender(interaction, self.guild_id, self.clone_id, self.invoker_id)
 
 
@@ -413,15 +401,10 @@ class LevelingLeaderboardPostNowButton(discord.ui.DynamicItem[discord.ui.Button]
             await interaction.followup.send("Couldn't read the settings (database problem). Nothing was posted.", ephemeral=True)
             return
         picked = config.get("leaderboard_autopost_channel_id")
-        if picked == -1:
-            await interaction.followup.send("The daily post is turned off. Turn it back on first.", ephemeral=True)
+        if not picked or picked < 0:
+            await interaction.followup.send("The daily post is off. Pick a channel for it first.", ephemeral=True)
             return
-        channel_id = picked or config.get("announce_channel_id")
-        if not channel_id:
-            await interaction.followup.send(
-                "There's no channel to post in yet. Pick one in the **daily leaderboard** menu above "
-                "(or let leveling create its announce channel first).", ephemeral=True)
-            return
+        channel_id = picked
         ok, reason = await post_leaderboard_to_channel(interaction.client, guild, self.clone_id, channel_id)
         if ok:
             try:

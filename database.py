@@ -11677,7 +11677,7 @@ class Database:
                 d = dict(row)
             else:
                 d = {
-                    "guild_id": guild_id, "clone_id": clone_id, "enabled": True,
+                    "guild_id": guild_id, "clone_id": clone_id, "enabled": False,  # opt-in (database egress)
                     "xp_per_minute": 10, "afk_channel_excluded": True,
                 }
 
@@ -14423,31 +14423,16 @@ class Database:
         due immediately. Scoped to this process's clone_id so the main bot
         and clones don't double-post in a shared guild.
 
-        leaderboard_autopost_channel_id's three states (no setup step
-        needed at all — this is opt-OUT, not opt-in):
-          - NULL (default): post to announce_channel_id automatically, as
-            long as leveling has actually produced one — announce_
-            channel_id gets auto-created the first time anyone levels up
-            (see _ensure_announce_channel), so "leveling is working" and
-            "there's a channel to post the daily leaderboard in" are the
-            same signal. No admin action required.
-          - -1: admin explicitly turned it off via the wizard's disable
-            button — never auto-post here, even though leveling works.
-          - a real channel id: admin picked a different channel via the
-            wizard's ChannelSelect than wherever level-ups themselves post.
+        Opt-in: only a real channel id (> 0) posts. NULL (never chosen) and -1 are off.
         """
         pool = await get_pool()
         async with pool.acquire() as conn:
             rows = await conn.fetch(
                 """
                 SELECT guild_id, clone_id,
-                       COALESCE(NULLIF(leaderboard_autopost_channel_id, -1), announce_channel_id) AS post_channel_id
+                       leaderboard_autopost_channel_id AS post_channel_id
                 FROM discord_leveling_config
-                -- NULL (the default) must pass: it means "use the announce channel".
-                -- The old COALESCE(..., -1) != -1 turned NULL into -1 and then excluded
-                -- it, so only servers that had explicitly PICKED a channel ever got a post.
-                WHERE COALESCE(leaderboard_autopost_channel_id, 0) != -1
-                AND COALESCE(NULLIF(leaderboard_autopost_channel_id, -1), announce_channel_id) IS NOT NULL
+                WHERE leaderboard_autopost_channel_id > 0
                 AND COALESCE(clone_id, -1) = COALESCE($1, -1)
                 -- Only when someone has levelled up since the last post (or since ever, if it never posted):
                 -- a server where nobody levels up for days or weeks gets no repeat posts until someone does.
