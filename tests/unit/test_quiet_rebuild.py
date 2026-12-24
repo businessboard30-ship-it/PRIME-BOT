@@ -40,3 +40,27 @@ def test_panel_buttons_are_recognised():
     other = types.SimpleNamespace(custom_id="shop:buy", label="Buy", emoji=None)
     message = types.SimpleNamespace(components=[types.SimpleNamespace(children=[button, other])])
     assert q.panel_roles(message) == [(55, "Gamer", None)]
+
+
+def test_scanned_servers_are_not_searched_again(monkeypatch):
+    from modules import recovery_log
+    calls = []
+
+    async def scanned(clone_id):
+        return {1}
+
+    async def mark(guild_id, clone_id):
+        calls.append(guild_id)
+
+    async def progress(*a):
+        calls.append(a[1:3])
+
+    monkeypatch.setattr(q, "_scanned", scanned)
+    monkeypatch.setattr(q, "_mark_scanned", mark)
+    monkeypatch.setattr(recovery_log, "progress", progress)
+    guild = lambda i: types.SimpleNamespace(id=i, text_channels=[])
+    asyncio.run(q.recover_panels(types.SimpleNamespace(guilds=[guild(1), guild(2)], clone_id=None)))
+    assert calls == [(2, 1), 2, (2, 2)]
+    calls.clear()
+    asyncio.run(q.recover_panels(types.SimpleNamespace(guilds=[guild(1)], clone_id=None)))
+    assert calls == []
