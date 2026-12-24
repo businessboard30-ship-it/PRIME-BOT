@@ -5,9 +5,10 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Database — force every legacy os.getenv("DATABASE_URL") reader to use this config value too.
-# This is set BEFORE owner_env.bootstrap() so the bootstrap cannot connect to Railway's old URL.
-DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:h41CyAr6uT4B8xaI@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
+# Database: read from SUPABASE_DATABASE_URL, never written in code (this repo is public). A new name, so a stale
+# DATABASE_URL left on the host can't be picked up. Copied into DATABASE_URL for the older readers, and set
+# BEFORE owner_env.bootstrap() so the bootstrap uses the same database.
+DATABASE_URL = os.getenv("SUPABASE_DATABASE_URL", "").strip()
 os.environ["DATABASE_URL"] = DATABASE_URL
 
 # Shared settings saved through the owner's DM form (/admin envsetup) live in the database. Copy them into the

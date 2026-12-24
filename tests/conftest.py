@@ -1,6 +1,7 @@
 import os
 import sys
 
+os.environ.setdefault("SUPABASE_DATABASE_URL", "postgresql://test:test@localhost:5432/testdb")
 os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/testdb")
 os.environ.setdefault("SINOBANED2_BOT_TOKEN", "111111:main-bot-fake-token-for-tests")
 os.environ.setdefault("ADMIN_ID", "999999")
