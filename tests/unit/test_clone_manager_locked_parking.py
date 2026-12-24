@@ -57,6 +57,7 @@ class FakePool:
 
 @pytest.fixture
 def db(monkeypatch):
+    cls.reset_cache()
     state = {"locked": {2}, "owners": {2: 111, 3: 111, 4: OWNER}, "guilds": {2: {10, 11}, 3: {20}, 4: {30}},
              "moved_paid": {}, "subs": [], "down": False, "park": {2, 3, 4},
              "linked": {2: {10, 11}, 3: {20}, 4: {30}}}
@@ -154,6 +155,22 @@ def test_no_gumroad_product_means_never_park(db, monkeypatch):
 def test_pure_decision_ignores_paid_guild_of_other_clone():
     assert cls.decide_parkable(2, locked=True, owner_id=1, guild_ids={1, 2}, paid_guild_ids={9},
                                admin_ids={OWNER}, always_run=set(), linked_guild_ids={1, 2})
+
+
+def test_server_list_cached_but_unlock_is_immediate(db):
+    assert parkable(2) == {2}
+    db["guilds"][2] = {10, 11, 12}                 # served from cache until it expires
+    assert parkable(2) == {2}
+    db["moved_paid"] = {2: {11}}                   # payments are never cached
+    assert parkable(2) == set()
+
+
+def test_newly_parking_clone_rereads_server_list(db):
+    db["linked"] = {2: {10}}
+    assert parkable(2) == set()
+    db["guilds"][2] = {10, 11, 12}                 # joined a server after the list was cached
+    db["linked"] = {2: {10, 11}}
+    assert parkable(2) == set()
 
 
 # ---- supervisor wiring -------------------------------------------------------------------------------------------
