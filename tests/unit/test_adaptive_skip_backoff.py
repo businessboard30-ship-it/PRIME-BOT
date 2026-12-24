@@ -52,7 +52,7 @@ def test_verification_poll_sleeps_only_after_link_window_and_wakes_on_link():
     assert not cog._gate.sleeping and cog._gate.should_run()
 
 
-def test_verification_idle_check_is_never_slower_than_10_seconds():
+def test_verification_idle_check_is_never_slower_than_30_seconds():
     from discord_bot.cogs.verification import VerificationCog
 
     cog = VerificationCog.__new__(VerificationCog)
@@ -60,7 +60,7 @@ def test_verification_idle_check_is_never_slower_than_10_seconds():
     _run(cog._gate, 120)                       # burn the 10-minute link window
     ran = _run(cog._gate, 200)                 # 5 s ticks afterwards
     gaps = {b - a for a, b in zip(ran, ran[1:])}
-    assert gaps == {2}                         # every other tick = every 10 s, forever (no escalation)
+    assert gaps == {6}                         # every 6th tick = every 30 s, forever (no escalation)
 
 
 def test_captcha_button_wakes_the_cog_by_its_real_name():

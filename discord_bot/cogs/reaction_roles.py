@@ -227,7 +227,7 @@ class ReactionRolesCog(GuildOnlyCog):
     async def cog_unload(self):
         self.sync_dashboard_panels.cancel()
 
-    @tasks.loop(seconds=60)
+    @tasks.loop(minutes=5)
     async def sync_dashboard_panels(self):
         """Panels posted from the web dashboard are written to the database by another process, so pick them up here."""
         try:
