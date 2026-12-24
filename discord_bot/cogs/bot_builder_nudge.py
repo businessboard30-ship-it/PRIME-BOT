@@ -3,6 +3,7 @@
 """One Build Bot reminder per server, posted in the mod-log channel (never a DM) with a Build Bot button. No commands.
 The reminder is claimed in the database BEFORE it is sent (modules/bot_builder_pitch.py), so a restart can never post it twice."""
 
+from modules import quiet_rebuild
 import asyncio
 import logging
 
@@ -55,7 +56,7 @@ class BotBuilderNudgeCog(commands.Cog):
         clone_id = getattr(self.bot, "clone_id", None)
         done = await pitch.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if sent >= pitch.MAX_PER_PASS:
                 break
             if guild.id in done or not pitch.old_enough(getattr(guild.me, "joined_at", None)):

@@ -8,6 +8,7 @@ skips sleeping servers, and sends at most a few per pass so a deploy never flood
 """
 from __future__ import annotations
 
+from modules import quiet_rebuild
 import asyncio
 import logging
 
@@ -66,7 +67,7 @@ class RoleNudgeCog(commands.Cog):
         if not candidates:
             return 0
         sent = 0
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if sent >= MAX_PER_PASS:
                 break
             if guild.id not in candidates:

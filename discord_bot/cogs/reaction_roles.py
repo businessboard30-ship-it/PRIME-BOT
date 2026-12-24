@@ -227,12 +227,15 @@ class ReactionRolesCog(GuildOnlyCog):
     async def cog_unload(self):
         self.sync_dashboard_panels.cancel()
 
-    @tasks.loop(seconds=20)
+    @tasks.loop(seconds=60)
     async def sync_dashboard_panels(self):
         """Panels posted from the web dashboard are written to the database by another process, so pick them up here."""
         try:
-            panels = await db.get_all_reaction_role_panels(clone_id=getattr(self.bot, "clone_id", None))
-            for panel in panels:
+            clone_id = getattr(self.bot, "clone_id", None)
+            # Ids only on a quiet pass; the full rows are read only when there is a panel we haven't registered yet.
+            if all(mid in self._registered for mid in await db.get_reaction_role_panel_ids(clone_id=clone_id)):
+                return
+            for panel in await db.get_all_reaction_role_panels(clone_id=clone_id):
                 mid = panel["message_id"]
                 if panel["roles"] and mid not in self._registered:
                     self.bot.add_view(ReactionRoleView(panel["roles"]), message_id=mid)

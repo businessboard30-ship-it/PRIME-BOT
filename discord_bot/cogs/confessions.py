@@ -33,6 +33,7 @@ Rules live in modules/confession.py, storage in modules/confession_store.py.
 
 from __future__ import annotations
 
+from modules import quiet_rebuild
 import asyncio
 import io
 import logging
@@ -1676,7 +1677,7 @@ class ConfessionCog(GuildOnlyCog):
         clone_id = self.clone_id
         done = await store.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if sent >= NUDGE_PER_PASS:
                 break
             joined = getattr(guild.me, "joined_at", None)

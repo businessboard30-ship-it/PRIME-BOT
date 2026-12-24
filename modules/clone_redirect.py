@@ -26,7 +26,7 @@ from modules import clone_takeover as tk
 
 logger = logging.getLogger(__name__)
 
-REFRESH_SECONDS = 20
+REFRESH_SECONDS = 60
 STALE_SECONDS = 120
 OFF: Dict[str, Any] = {"commands": False, "interactions": False, "invite": None, "replacement": None, "locked": False}
 _state: Dict[str, Any] = dict(OFF)

@@ -20,6 +20,7 @@ turning on welcome cards) — this one is a broader "here's what this bot can
 do" pointer covering several unrelated features in one message.
 """
 
+from modules import quiet_rebuild
 import logging
 import config
 
@@ -153,7 +154,7 @@ class QuickstartCog(commands.Cog):
             logger.error(f"[v0] Quickstart follow-up query failed: {e}")
             return
 
-        for guild_id in guild_ids:
+        for guild_id in [g for g in guild_ids if not quiet_rebuild.seen(g)]:
             guild = self.bot.get_guild(guild_id)
             if guild is None:
                 # Bot isn't in this guild anymore (or it hasn't been

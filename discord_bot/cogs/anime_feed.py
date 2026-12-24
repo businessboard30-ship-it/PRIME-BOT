@@ -1,6 +1,7 @@
 """Starts and stops the shared anime feed worker (modules/anime_feed_worker.py) with the bot, and sends the one-time anime setup
 reminder to the mod-log channel of servers that never set the feed up (modules/anime_feed_nudge.py). No commands."""
 
+from modules import quiet_rebuild
 import asyncio
 import logging
 
@@ -46,7 +47,7 @@ class AnimeFeedCog(commands.Cog):
         clone_id = getattr(self.bot, "clone_id", None)
         done = await nudge.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in list(self.bot.guilds):
+        for guild in quiet_rebuild.fresh(self.bot.guilds):
             if sent >= nudge.MAX_PER_PASS:
                 break
             if guild.id in done or not nudge.old_enough(getattr(guild.me, "joined_at", None)):
