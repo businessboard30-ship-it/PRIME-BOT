@@ -371,4 +371,4 @@ CI also lints the catch files; add any new `_views_catch_*.py` to the `ruff` lin
 **More detail:** [`docs/catch/ARCHITECTURE.md`](docs/catch/ARCHITECTURE.md) (module boundaries, restart
 behavior) and [`docs/catch/CATCH_GAME_PLAN.md`](docs/catch/CATCH_GAME_PLAN.md) (the full plan).
 
-<!-- Documentation refresh: trigger the configured Railway GitHub deployment. -->
+<!-- Documentation refresh: 2026-12-24. Trigger the configured GitHub deployment. -->
