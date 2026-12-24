@@ -84,7 +84,7 @@ DATA_DIR = os.getenv("DATA_DIR", "/tmp/data")
 QUIET_REBUILD = os.getenv("QUIET_REBUILD", "1").strip().lower() in ("1", "true", "yes", "on")
 
 # Production database: read directly from this config value, not Railway's DATABASE_URL.
-DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:0548719194Wax%40@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
+DATABASE_URL = "postgresql://postgres.rinmreaigwbnqrxwxjdg:h41CyAr6uT4B8xaI@aws-2-us-east-1.pooler.supabase.com:6543/postgres"
 
 # API Configuration
 ANILIST_ENDPOINT = "https://graphql.anilist.co"
