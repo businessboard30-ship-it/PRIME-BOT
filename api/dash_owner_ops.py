@@ -103,6 +103,33 @@ async def global_settings(q) -> dict:
                          "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None} for r in rows]}
 
 
+async def db_usage(q) -> dict:
+    """What each process's query meter saved (modules/db_meter.py): which queries move the most data."""
+    import time
+    from modules import db_meter
+    now, procs, merged = int(time.time()), [], {}
+    for snap in await db_meter.load_all():
+        try:
+            days = max(snap["at"] - snap["since"], 600) / 86400
+            proc = {"label": snap["label"], "age": max(now - snap["at"], 0), "hours": round(days * 24, 1), "mb_day": 0.0, "calls_day": 0}
+            live = proc["age"] < 1800          # stopped processes stay listed but are left out of the ranking
+            for item in snap["queries"]:
+                mb, calls = item["est_bytes"] / 1e6 / days, item["calls"] / days
+                proc["mb_day"] += mb
+                proc["calls_day"] += calls
+                if live:
+                    m = merged.setdefault(item["sql"], {"sql": item["sql"], "mb_day": 0.0, "calls_day": 0, "procs": 0})
+                    m["mb_day"] += mb
+                    m["calls_day"] += calls
+                    m["procs"] += 1
+            procs.append(proc)
+        except (KeyError, TypeError):
+            continue
+    top = lambda key: sorted(merged.values(), key=lambda m: m[key], reverse=True)[:25]
+    return {"processes": sorted(procs, key=lambda p: p["mb_day"], reverse=True),
+            "by_data": top("mb_day"), "by_calls": top("calls_day"), "enabled": db_meter.enabled()}
+
+
 async def recovery(q) -> dict:
     from modules import recovery_log
     return await recovery_log.report()
@@ -707,6 +734,7 @@ ROUTES = {
     "owner_clones": ("servers", clones),
     "owner_database": ("database", database),
     "owner_global_settings": ("database", global_settings),
+    "owner_db_usage": ("database", db_usage),
     "owner_clone_overview": ("servers", clone_overview),
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
     "owner_clone_timeline": ("servers", clone_timeline),

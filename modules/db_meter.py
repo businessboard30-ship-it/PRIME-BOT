@@ -58,7 +58,8 @@ def label() -> str:
             return f"clone-{a[i + 1]}"
         if t.startswith("--clone-id="):
             return "clone-" + t.split("=", 1)[1]
-    return os.environ.get("RAILWAY_SERVICE_NAME", "main")[:40] or "main"
+    name = "/".join(filter(None, (os.environ.get("RAILWAY_PROJECT_NAME"), os.environ.get("RAILWAY_SERVICE_NAME"))))
+    return name[:60] or "main"
 
 
 def snapshot(top: int = 25) -> dict:

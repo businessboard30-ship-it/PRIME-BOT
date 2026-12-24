@@ -33,6 +33,7 @@
     { id: "builds", label: "Built bots", icon: "server", group: "Owner only", need: "servers", desc: "Build-your-own-bot orders: status, retry, database switch." },
     { id: "clones", label: "Clone Management", icon: "server", group: "Owner only", need: "servers", desc: "Every clone, the proposed replacement, register, relink or stop." },
     { id: "database", label: "Database", icon: "db", group: "Owner only", need: "database", desc: "Table sizes and the one safe cleanup." },
+    { id: "db-usage", label: "DB transfer", icon: "db", group: "Owner only", need: "database", desc: "Which queries and processes use the database transfer quota." },
     { id: "global-settings", label: "Global Settings", icon: "sliders", group: "Owner only", need: "database", desc: "Inspect bot-wide settings stored in the database." },
     { id: "config", label: "Config", icon: "code", group: "Owner only", need: "config", desc: "Settings the bot is running with (secrets hidden)." },
     { id: "env", label: "Environment variables", icon: "sliders", group: "Owner only", need: "config", desc: "Edit shared bot keys and URLs from the dashboard." },
@@ -1822,6 +1823,26 @@
 
 
 
+  function dbUsagePage() {
+    var out = h("div", null);
+    shell("db-usage", out);
+    function n(x) { return Math.round(x).toLocaleString(); }
+    function mb(x) { return x.toFixed(x < 10 ? 2 : 0) + " MB"; }
+    function card(title, head, rows) { out.appendChild(h("div", { class: "card" }, h("h3", { text: title }), table(head, rows))); }
+    function queries(title, list) {
+      card(title, ["Query", "Est. per day", "Calls per day", "Processes"], list.map(function (x) { return [x.sql, mb(x.mb_day), n(x.calls_day), n(x.procs)]; }));
+    }
+    loadInto(out, "owner_db_usage", {}, function (j) {
+      if (!j.processes.length) { out.appendChild(h("p", { class: "muted", text: "No readings yet. Each process saves its first one 10 minutes after it starts." })); return; }
+      out.appendChild(h("p", { class: "muted", text: "Estimates from the built-in query meter, projected to 24 hours. They leave out network overhead, so use Supabase Usage for the real total. Short uptimes give rough figures." }));
+      card("Processes reporting", ["Process", "Est. per day", "Calls per day", "Measured", "Last report"], j.processes.map(function (p) {
+        return [p.label, mb(p.mb_day), n(p.calls_day), p.hours + " h", p.age < 1800 ? n(p.age / 60) + " min ago" : "stopped (" + n(p.age / 3600) + " h ago)"];
+      }));
+      queries("Most data", j.by_data);
+      queries("Most frequent", j.by_calls);
+    });
+  }
+
   function globalSettingsPage() {
     var out = h("div", null), query = "";
     shell("global-settings", out);
@@ -2130,7 +2151,7 @@
       ({ "": overview, health: health, servers: servers, recovery: recovery, users: users, payments: payments, audit: audit, security: security,
         controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config, env: envPage,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
-        helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage, "global-settings": globalSettingsPage })[page.id]();
+        helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage, "global-settings": globalSettingsPage, "db-usage": dbUsagePage })[page.id]();
     }
   };
 })();
