@@ -816,6 +816,10 @@ class AnimeBotDiscord(commands.Bot):
                 #         await offer_auto_listing(self, guild)
                 # except Exception:
                 #     logger.exception(f"[startup] auto-listing offer backfill failed for guild {guild.id}")
+            elif quiet_rebuild.seen(guild.id):
+                # Had the bot before the rebuild: record it, never greet it again (even once quiet mode is off).
+                await db.upsert_discord_guild(guild.id, guild.name, guild.member_count, self.clone_id,
+                                              await self._best_effort_invite(guild), owner_id=guild.owner_id)
             else:
                 await self._handle_new_guild(guild)
 
