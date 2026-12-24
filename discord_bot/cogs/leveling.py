@@ -70,6 +70,8 @@ from discord_bot.cogs._views_leveling_wizard import (
     refresh_posted_wizard as refresh_leveling_wizard,
 )
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 XP_MIN = 15
@@ -1011,7 +1013,7 @@ class LevelingCog(GuildOnlyCog):
     async def _run_due_leaderboard_autoposts(self):
         from discord_bot.cogs._views_leveling_leaderboard import post_leaderboard_to_channel
         clone_id = getattr(self.bot, "clone_id", None)
-        due = await db.get_due_leaderboard_autoposts(clone_id, limit=10)
+        due = await db.get_due_leaderboard_autoposts(clone_id, limit=10, **_rest.skip("level_board", getattr(self.bot, "guilds", ())))
         if due:
             logger.info("[leaderboard-autopost] %d guild(s) due", len(due))
         for cfg in due:
@@ -1062,7 +1064,7 @@ class LevelingCog(GuildOnlyCog):
         longer interval since a 3-day deadline doesn't need minute-level
         precision)."""
         try:
-            failed_rows = await db.fail_expired_godhood_trials()
+            failed_rows = await db.fail_expired_godhood_trials(**_rest.skip("godhood", getattr(self.bot, "guilds", ())))
             for row in failed_rows:
                 await self._announce_godhood_failure(row)
         except Exception as e:

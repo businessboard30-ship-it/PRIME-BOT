@@ -48,6 +48,8 @@ from discord.ext import commands, tasks
 from config import DISCORD_CLONE_ADMIN_IDS
 from modules import archive_adapter as arc
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 REVIEW_EXPIRY_DAYS = 7
@@ -121,7 +123,7 @@ class ArchiveAutomationCog(commands.Cog):
     async def trending_repost_loop(self):
         try:
             guild_ids = await arc.all_guild_ids_with_archive_enabled()
-            for guild_id in guild_ids:
+            for guild_id in _rest.awake("archive", guild_ids):
                 await self._repost_trending(guild_id)
         except Exception:
             logger.exception("[v0] archive automation: trending_repost_loop failed")
@@ -301,7 +303,7 @@ class ArchiveAutomationCog(commands.Cog):
     async def duplicate_cleanup_loop(self):
         try:
             guild_ids = await arc.all_guild_ids_with_archive_enabled()
-            for guild_id in guild_ids:
+            for guild_id in _rest.awake("archive", guild_ids):
                 await self._cleanup_guild_duplicates(guild_id)
         except Exception:
             logger.exception("[v0] archive automation: duplicate_cleanup_loop failed")

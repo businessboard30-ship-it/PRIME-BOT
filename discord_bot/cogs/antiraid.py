@@ -55,6 +55,8 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs import _views_antiraid_pro as pro_ui
 from modules import antiraid_pro as pro
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 # ── settings the wizard offers ────────────────────────────────────────────
@@ -926,7 +928,7 @@ class AntiRaidCog(GuildOnlyCog):
             logger.exception("anti-raid sweep query failed")
             return
         self._sweep_gate.record(found_something=bool(expired))
-        for row in expired:
+        for row in _rest.awake("antiraid", expired):
             guild = self.bot.get_guild(row["guild_id"])
             if guild is None:
                 continue

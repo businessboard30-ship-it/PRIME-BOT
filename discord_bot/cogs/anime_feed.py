@@ -14,6 +14,8 @@ from modules import anime_feed_nudge as nudge
 from modules import guild_activity
 from modules.anime_feed_worker import Worker
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -47,7 +49,7 @@ class AnimeFeedCog(commands.Cog):
         clone_id = getattr(self.bot, "clone_id", None)
         done = await nudge.nudged_guild_ids(clone_id)
         sent = 0
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("anime_nudge", quiet_rebuild.fresh(self.bot.guilds)):
             if sent >= nudge.MAX_PER_PASS:
                 break
             if guild.id in done or not nudge.old_enough(getattr(guild.me, "joined_at", None)):

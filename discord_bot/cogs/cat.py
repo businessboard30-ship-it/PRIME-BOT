@@ -40,6 +40,8 @@ from modules import guild_activity
 import config
 from modules import cat_care, cat_health, cat_log, cat_perms, cat_pool, cat_quality, cat_setup, cat_vision
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 CAT_API_URL = "https://api.thecatapi.com/v1/images/search"
@@ -493,12 +495,12 @@ class CatCog(commands.Cog):
         clone_id = getattr(self.bot, "clone_id", None)
         out = {"hungry": 0, "warned": 0, "left": 0, "faded": 0}
         try:
-            out["hungry"] = await cat_care.make_hungry(clone_id)
+            out["hungry"] = await cat_care.make_hungry(clone_id, **_rest.skip("cat_care", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.warning("[cat] hunger step failed", exc_info=True)
         # No "getting hungry" DM any more: owners see hunger in My cats instead.
         try:
-            gone = await cat_care.make_runaways(clone_id)
+            gone = await cat_care.make_runaways(clone_id, **_rest.skip("cat_care", getattr(self.bot, "guilds", ())))
             out["left"] = len(gone)
             by_owner: dict = {}
             for c in gone:
@@ -523,7 +525,7 @@ class CatCog(commands.Cog):
         says so. A message that can't be edited (deleted, no access) is simply skipped."""
         from modules import cat_adopt
         from discord_bot.cogs._views_cat_adopt import spawn_edit_kwargs
-        rows = await cat_adopt.expire_spawns(clone_id, SPAWN_EXPIRE_PER_TICK)
+        rows = await cat_adopt.expire_spawns(clone_id, SPAWN_EXPIRE_PER_TICK, **_rest.skip("cat_care", getattr(self.bot, "guilds", ())))
         for r in rows:
             guild = self.bot.get_guild(r["guild_id"])
             ch = guild.get_channel(r["channel_id"]) if guild else None
@@ -659,7 +661,7 @@ class CatCog(commands.Cog):
         """Posts the cats that are due for THIS bot (main or one clone). Returns how many were posted."""
         clone_id = getattr(self.bot, "clone_id", None)
         posted = 0
-        for cfg in await cat_setup.due(clone_id, SPAWN_PER_TICK):
+        for cfg in await cat_setup.due(clone_id, SPAWN_PER_TICK, **_rest.skip("cat_spawn", getattr(self.bot, "guilds", ()))):
             guild = self.bot.get_guild(cfg.guild_id)
             if guild is None:
                 continue

@@ -83,6 +83,8 @@ PRESET_BANNED_WORDS_PATH = os.path.join(
 # whole mod team, not personalized per viewer, and per-entry language
 # switching would hurt greppability/searchability of the log.
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 INVITE_RE = re.compile(r"(discord\.gg/|discordapp\.com/invite/|discord\.com/invite/)", re.IGNORECASE)
@@ -571,7 +573,7 @@ class AutomodCog(GuildOnlyCog):
         channel exists again."""
         clone_id = getattr(self.bot, "clone_id", None)
         now = discord.utils.utcnow()
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("automod_reminder", quiet_rebuild.fresh(self.bot.guilds)):
             # Nag reminders (set up a log channel / turn on the word filter) are pointless in a server nobody has used for days:
             # skip it, no DB read and no post. Counters are untouched, so it is picked up on the first tick after it wakes.
             # Automod ITSELF (filtering, logging, actions) is event-driven and never goes through here.
@@ -1182,7 +1184,7 @@ class AutomodCog(GuildOnlyCog):
         # Best-effort per owner: one owner's DMs being unreachable doesn't
         # stop the rest from being checked.
         checked_owners = set()
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("automod_reminder", quiet_rebuild.fresh(self.bot.guilds)):
             owner = await self._resolve_owner(guild)
             if owner is None or owner.id in checked_owners:
                 continue

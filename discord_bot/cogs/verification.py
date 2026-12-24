@@ -71,6 +71,8 @@ async def _ensure_below_bot(guild, role) -> bool:
         pos, bot_pos = await _fresh_role_positions(guild, role)
     return pos is not None and pos < bot_pos
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -854,7 +856,7 @@ class VerificationCog(GuildOnlyCog):
         except Exception:
             logger.exception("verification: couldn't load auto-kick configs")
             return
-        for row in rows:
+        for row in _rest.awake("verification_kick", rows):
             try:
                 await self._kick_stale_in(row, clone_id)
             except Exception:
@@ -905,7 +907,9 @@ class VerificationCog(GuildOnlyCog):
             return
         clone_id = getattr(self.bot, "clone_id", None)
         try:
-            passes = await db.claim_verification_passes(clone_id)
+            passes = await db.claim_verification_passes(
+                clone_id, max_age_minutes=_rest.MAX_REST_SECONDS // 60 + 60,   # a resting server's passes must not expire
+                **_rest.skip("verification_passes", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.exception("verification: couldn't claim turnstile passes")
             return

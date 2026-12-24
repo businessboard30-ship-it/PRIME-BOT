@@ -40,6 +40,8 @@ from config import DISCORD_CLONE_ADMIN_IDS
 from database import db
 from discord_bot.cogs._dm_support import GuildOnlyCog
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 POLL_INTERVAL_SECONDS = 60
@@ -288,7 +290,7 @@ class ShipCog(GuildOnlyCog):
         configs_by_guild = {row["guild_id"]: row for row in config_rows}
         self._gate.record(found_something=any(r["enabled"] and r["channel_id"] for r in config_rows))
 
-        for guild in list(self.bot.guilds):
+        for guild in _rest.awake("ship", list(self.bot.guilds)):
             if guild_activity.is_dormant(guild.id, getattr(guild, "member_count", None)):
                 continue    # nobody has talked here for a while (days scale with server size): nothing to ship
             try:
