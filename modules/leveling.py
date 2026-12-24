@@ -34,3 +34,9 @@ def xp_progress(total_xp: int) -> dict:
         "xp_needed_for_next_level": ceiling - floor,
         "total_xp": total_xp,
     }
+
+
+def has_xp_channel(guild, config: dict) -> bool:
+    """True when the server has a level-up channel that still exists. Without one, no activity XP is tracked."""
+    channel_id = (config or {}).get("announce_channel_id")
+    return bool(channel_id) and guild.get_channel(int(channel_id)) is not None
