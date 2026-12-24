@@ -47,3 +47,15 @@ def test_level_pass_gives_the_card_without_a_server_and_the_boost_with_one():
 def test_user_plan_needs_no_server_and_ads_are_listed():
     assert run([sale("a", 1, "dev_monthly")], [])[0]["status"] == "ready"
     assert run([sale("a", 1, "bot_builder")], [])[0]["status"] == "follow_up"
+
+
+def test_done_payments_are_not_granted_again():
+    s = [sale("a", 1)]
+    ref = s[0]["reference"]
+    assert pr.mark_done(run(s, [(1, None)]), {(ref, "premium")}, {ref})[0]["status"] == "restored"
+    assert pr.mark_done(run(s, [(1, None)]), set(), {ref})[0]["status"] == "restored"   # the webhook handled it
+    assert pr.mark_done(run(s, [(1, None)]), set(), set())[0]["status"] == "ready"
+
+
+def test_same_server_on_main_and_clone_is_not_two_servers():
+    assert run([sale("a", 1)], [(1, 3), (1, None)])[0]["target"] == (1, None)

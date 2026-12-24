@@ -92,7 +92,9 @@ async def prep_restore_sync(sess, body) -> dict:
         return {"_error": (422, "GUMROAD_ACCESS_TOKEN isn't set on the dashboard service.")}
     async def fn():
         r = await gs.sync_sales()
-        return {**r, "message": f"Loaded {r['fetched']} sale(s)" + ("." if r["complete"] else ", but the history is incomplete. Try again.")}
+        from modules import payment_restore
+        done = await payment_restore.apply()
+        return {**r, "message": f"Loaded {r['fetched']} sale(s)" + (". " if r["complete"] else " (history incomplete, try again). ") + done["message"]}
     return {"target": "gumroad:sales", "fn": fn}
 
 

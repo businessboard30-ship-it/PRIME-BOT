@@ -1,6 +1,6 @@
 """Rebuild paid server features from Gumroad's sales history after a database reset.
 
-Preview first, then Apply. Dates are replayed from each sale's ORIGINAL date, and Apply writes absolute expiry dates with
+Runs by itself after each Gumroad sync; only a buyer with several servers or none waits for the owner. Dates are replayed from each sale's ORIGINAL date, and Apply writes absolute expiry dates with
 GREATEST, so running it twice never adds days. No messages are sent. Refunded, charged back and test sales are ignored.
 """
 import logging
@@ -76,6 +76,8 @@ def plan(buys, owned, assigned, now=None) -> list:
     items = {}
     for b in sorted(buys, key=lambda x: x["sold_at"]):
         choices = owned.get(b["user_id"], [])
+        if len({g for g, _ in choices}) == 1:  # one server with the main bot and clones in it: use the main bot
+            choices = [min(choices, key=lambda c: c[1] or 0)]
         for kind, product, days, stacks in grants(b["type"]):
             server = kind not in NO_SERVER + ("follow_up", "by_hand")
             target = (assigned.get(b["reference"]) or (choices[0] if len(choices) == 1 else None)) if server else None
@@ -105,10 +107,24 @@ def plan(buys, owned, assigned, now=None) -> list:
     return list(items.values())
 
 
+def mark_done(items, applied, logged) -> list:
+    """A ready item is already done when every payment in it was restored here, or handled by the normal webhook. So
+    Premium the owner later removes is never granted again."""
+    ours = {ref for ref, _ in applied}
+    for it in items:
+        if it["status"] == "ready" and all(
+                (b["log_reference"], it["kind"]) in applied or (b["log_reference"] in logged and b["log_reference"] not in ours)
+                for b in it["buys"]):
+            it["status"] = "restored"
+    return items
+
+
 async def _tables(conn) -> None:
     await gs.ensure_table(conn)
     await conn.execute("CREATE TABLE IF NOT EXISTS recovery_assign (reference TEXT PRIMARY KEY, guild_id BIGINT NOT NULL, "
                        "clone_id INTEGER NOT NULL DEFAULT 0)")
+    await conn.execute("CREATE TABLE IF NOT EXISTS recovery_applied (log_reference TEXT NOT NULL, kind TEXT NOT NULL, "
+                       "PRIMARY KEY (log_reference, kind))")
 
 
 async def _load() -> tuple:
@@ -121,10 +137,13 @@ async def _load() -> tuple:
                                 "AND owner_id = ANY($1::bigint[])", list({b["user_id"] for b in buys}))
         assigned = {r["reference"]: (r["guild_id"], r["clone_id"] or None)
                     for r in await conn.fetch("SELECT * FROM recovery_assign")}
+        applied = {(r["log_reference"], r["kind"]) for r in await conn.fetch("SELECT * FROM recovery_applied")}
+        logged = {r["paystack_reference"] for r in await conn.fetch(
+            "SELECT paystack_reference FROM payment_logs WHERE provider = 'gumroad' AND status = 'completed'")}
     owned = {}
     for r in rows:
         owned.setdefault(r["owner_id"], []).append((r["guild_id"], r["clone_id"]))
-    return plan(buys, owned, assigned), unread
+    return mark_done(plan(buys, owned, assigned), applied, logged), unread
 
 
 def _public(it) -> dict:
@@ -137,7 +156,7 @@ def _public(it) -> dict:
 
 async def preview() -> dict:
     items, unread = await _load()
-    order = ["needs_server", "ready", "follow_up", "by_hand", "expired"]
+    order = ["needs_server", "ready", "restored", "follow_up", "by_hand", "expired"]
     items.sort(key=lambda i: (order.index(i["status"]), i["paid_at"]))
     return {"rows": [_public(i) for i in items], "unreadable": unread}
 
@@ -197,6 +216,8 @@ async def _grant(conn, it) -> None:
             "INSERT INTO payment_logs (user_id, amount, status, paystack_reference, payment_type, chat_id, provider, clone_id) "
             "VALUES ($1, $2, 'completed', $3, $4, $5, 'gumroad', $6) ON CONFLICT (paystack_reference) DO NOTHING",
             uid, b["amount"], b["log_reference"], b["type"], guild_id, clone_id)
+        await conn.execute("INSERT INTO recovery_applied (log_reference, kind) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                           b["log_reference"], kind)
 
 
 async def apply() -> dict:
