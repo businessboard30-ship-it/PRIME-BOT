@@ -4,6 +4,8 @@
 
 # path: database.py
 
+import inspect
+import functools
 import asyncio
 import json
 import logging
@@ -485,6 +487,50 @@ def _pool_limits(is_using_pooler: bool, argv=None, env=None) -> Tuple[int, int]:
     mx = max(1, _int("DB_POOL_MAX", default_max))
     mn = min(_int("DB_POOL_MIN", 1), mx)
     return mn, mx
+
+
+_read_cache: dict = {}   # (name, args) -> (expires_at, value); per process, cuts repeat reads (egress)
+_READ_CACHE_MAX = 20000
+
+
+def forget_reads(name: str) -> None:
+    for key in [k for k in _read_cache if k[0] == name]:
+        _read_cache.pop(key, None)
+
+
+def _cached_read(name: str, ttl: int, only_empty: bool = False):
+    """Cache a read for `ttl` seconds. only_empty keeps just "nothing there" answers, so live rows stay fresh."""
+    def wrap(fn):
+        sig = inspect.signature(fn)
+
+        @functools.wraps(fn)
+        async def inner(*args, **kwargs):
+            bound = sig.bind(*args, **kwargs)
+            bound.apply_defaults()
+            key = (name, tuple(bound.arguments.values())[1:])      # [1:] drops self
+            hit = _read_cache.get(key)
+            if hit and hit[0] > time.monotonic():
+                return dict(hit[1]) if hit[1] is not None else None
+            value = await fn(*args, **kwargs)
+            if value is None or not only_empty:
+                if len(_read_cache) >= _READ_CACHE_MAX:
+                    _read_cache.clear()
+                _read_cache[key] = (time.monotonic() + ttl, value)
+            return dict(value) if value is not None else None
+        return inner
+    return wrap
+
+
+def _forgets(name: str):
+    def wrap(fn):
+        @functools.wraps(fn)
+        async def inner(*args, **kwargs):
+            try:
+                return await fn(*args, **kwargs)
+            finally:
+                forget_reads(name)
+        return inner
+    return wrap
 
 
 async def get_pool():
@@ -10063,6 +10109,7 @@ class Database:
                 guild_id, user_id, clone_id
             )
 
+    @_cached_read("xp_boost", 120, only_empty=True)
     async def get_active_xp_boost(self, guild_id: int, user_id: int, clone_id: Optional[int] = None) -> Optional[Dict]:
         """Returns the member's active discord_xp_boosts row (multiplier +
         expires_at) if one exists and hasn't expired yet, else None. Checked
@@ -10077,6 +10124,7 @@ class Database:
             )
             return dict(row) if row else None
 
+    @_forgets("xp_boost")
     async def activate_xp_boost(self, guild_id: int, user_id: int, multiplier: float,
                                  duration_days: int, clone_id: Optional[int] = None,
                                  stack: bool = False) -> Dict:
@@ -10193,6 +10241,8 @@ class Database:
         modules.clan_cards.CLAN_CARDS's 5 clans in that fixed order.
         Idempotent (ON CONFLICT DO NOTHING) — safe to call every time
         recompute_clan_chiefs runs, not just once."""
+        if ("seats", (guild_id, clone_id)) in _read_cache:
+            return
         from modules.clan_cards import CLAN_CARDS
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -10205,6 +10255,7 @@ class Database:
                     """,
                     guild_id, clone_id, seat_rank, clan_label,
                 )
+        _read_cache[("seats", (guild_id, clone_id))] = (float("inf"), None)
 
     async def get_clan_seats(self, guild_id: int, clone_id: Optional[int] = None) -> List[Dict]:
         """All 5 seats for this guild, ordered by seat_rank. Used by /rank,
@@ -10403,6 +10454,7 @@ class Database:
     # on_message level-up hook — see _maybe_advance_godhood there.
     # ─────────────────────────────────────────────────────────────────
 
+    @_cached_read("godhood", 120, only_empty=True)
     async def get_active_godhood_trial(self, guild_id: int, user_id: int,
                                         clone_id: Optional[int] = None) -> Optional[Dict]:
         """The member's current in-progress gauntlet row (not failed, not
@@ -10421,6 +10473,7 @@ class Database:
             )
             return dict(row) if row else None
 
+    @_forgets("godhood")
     async def get_or_assign_godhood_trial(self, guild_id: int, user_id: int, new_level: int,
                                            clone_id: Optional[int] = None) -> Optional[Dict]:
         """Called from leveling.py's on_message ONLY when new_level is one
@@ -10752,6 +10805,7 @@ class Database:
     # guild-scoped instead of user-scoped.
     # ─────────────────────────────────────────────────────────────────
 
+    @_cached_read("guild_boost", 120, only_empty=True)
     async def get_active_guild_xp_boost(self, guild_id: int, clone_id: Optional[int] = None) -> Optional[Dict]:
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -10762,6 +10816,7 @@ class Database:
             )
             return dict(row) if row else None
 
+    @_forgets("guild_boost")
     async def activate_guild_xp_boost(self, guild_id: int, multiplier: float, duration_hours: int,
                                        clone_id: Optional[int] = None) -> Dict:
         """Called from payments_manual.py's UNLOCK_HANDLERS["xp_server_boost"]
@@ -11975,6 +12030,7 @@ class Database:
                 "UPDATE discord_antinuke_config SET triggered_count = triggered_count + 1, last_triggered_at = NOW() "
                 "WHERE guild_id = $1 AND clone_id IS NOT DISTINCT FROM $2", guild_id, clone_id)
 
+    @_cached_read("antiraid", 60)
     async def get_antiraid_config(self, guild_id: int, clone_id: Optional[int] = None) -> Dict:
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -11994,6 +12050,7 @@ class Database:
                 "filter_suspicious_name": False, "filter_action": "flag",
             }
 
+    @_forgets("antiraid")
     async def set_antiraid_config(self, guild_id: int, clone_id: Optional[int] = None, **fields) -> Dict:
         """Upsert-merge: any key in _ANTIRAID_FIELDS that is omitted keeps its
         current value; pass None explicitly to clear a nullable one."""
@@ -12025,6 +12082,7 @@ class Database:
             )
             return dict(row)
 
+    @_forgets("antiraid")
     async def bump_antiraid_triggers(self, guild_id: int, clone_id: Optional[int] = None) -> None:
         pool = await get_pool()
         async with pool.acquire() as conn:
@@ -12045,6 +12103,7 @@ class Database:
             )
         return [dict(r) for r in rows]
 
+    @_forgets("antiraid")
     async def delete_antiraid_config(self, guild_id: int, clone_id: Optional[int] = None) -> None:
         pool = await get_pool()
         async with pool.acquire() as conn:

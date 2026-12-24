@@ -182,7 +182,7 @@ class ScamShieldCog(commands.Cog):
     # ── owner "force scan" from the admin panel ──────────────────────────
     # The panel button writes a request token to the database (ss.request_force_scan). Every bot, the main one and
     # each clone (separate processes), polls for it here and re-runs the sweep over its own servers right away.
-    @tasks.loop(seconds=15)
+    @tasks.loop(seconds=60)
     async def _force_poll(self):
         if not self._force_gate.should_run():
             return

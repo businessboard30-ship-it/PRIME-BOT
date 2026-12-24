@@ -915,7 +915,7 @@ class AntiRaidCog(GuildOnlyCog):
         except Exception:
             logger.exception("anti-raid join handling failed for guild %s", member.guild.id)
 
-    @tasks.loop(seconds=30)
+    @tasks.loop(seconds=60)
     async def sweeper(self):
         """Ends raid modes whose quiet timer ran out (also recovers after a restart)."""
         if not self._sweep_gate.should_run():

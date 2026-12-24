@@ -56,7 +56,7 @@ def test_second_message_inside_cooldown_makes_no_database_calls(monkeypatch):
     loop = asyncio.new_event_loop()
     loop.run_until_complete(cog.on_message(_msg()))
     first = list(fake.calls)
-    assert "add_xp" in first and "get_xp" in first
+    assert "add_xp" in first and "get_xp" not in first      # add_xp returns the total, no separate read
     fake.calls.clear()
     loop.run_until_complete(cog.on_message(_msg()))
     assert fake.calls == []  # nothing hit the database
