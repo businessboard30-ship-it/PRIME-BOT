@@ -10,6 +10,7 @@
     { id: "", label: "Overview", icon: "home", group: "", need: null, desc: "Your bot at a glance." },
     { id: "health", label: "Health", icon: "pulse", group: "Monitor", need: "health", desc: "Is the bot up, how fast, and are any clones quiet." },
     { id: "servers", label: "Servers", icon: "server", group: "Monitor", need: "servers", desc: "Every server the bot and its clones are in." },
+    { id: "recovery", label: "Recovery", icon: "db", group: "Monitor", need: "servers", desc: "What came back from Discord after the database reset." },
     { id: "users", label: "Users", icon: "users", group: "Monitor", need: "inspect", desc: "Look up one person by their Discord id." },
     { id: "logs", label: "Logs", icon: "scroll", group: "Monitor", need: "logs", desc: "Recent warnings and errors, with secrets hidden." },
     { id: "payments", label: "Payments", icon: "coins", group: "Money", need: "money", desc: "Look up, reverse and review payments, coupons and failures." },
@@ -258,6 +259,42 @@
       api("owner_health").then(function (j) { if (box.isConnected) { var keep = live.checked; draw(j); live.checked = keep; } }).catch(function () {});
     }
     first(); every(15000, tick);
+  }
+
+  function recovery() {
+    var box = h("div", null), out = h("div", null);
+    var find = h("input", { type: "search", placeholder: "Server, id, channel or role", "aria-label": "Search recovered items" });
+    var data = null;
+    function stat(v, l) { return h("div", { class: "card stat" }, h("b", { text: String(v) }), h("span", { text: l })); }
+    function bot(id) { return id ? "clone " + id : "main"; }
+    function list() {
+      var term = find.value.trim().toLowerCase();
+      var rows = data.rows.filter(function (r) { return !term || JSON.stringify(r).toLowerCase().indexOf(term) > -1; });
+      out.textContent = "";
+      if (!rows.length) { out.appendChild(h("p", { class: "muted", text: data.rows.length ? "No match." : "Nothing recorded yet. Refresh after the bot has started." })); return; }
+      out.appendChild(table(["Server", "Id", "Bot", "Background", "Panels", "Recovered panels"], rows.map(function (r) {
+        var panels = r.panels.length ? h("details", null, h("summary", { text: "Show " + r.panels.length }),
+          r.panels.map(function (p) { return h("div", { text: "#" + (p.channel || "unknown") + ": " + p.roles.join(", ") }); })) : "None found";
+        return [r.name || "Unknown", r.guild_id, bot(r.clone_id), r.background ? "Restored" : "None found", r.panels.length, panels];
+      })));
+    }
+    function draw(j) {
+      data = j; box.textContent = "";
+      box.appendChild(h("div", { class: "stats" }, stat(j.totals.servers, "Servers identified"), stat(j.totals.panels, "Reaction role panels"),
+        stat(j.totals.roles, "Role buttons"), stat(j.totals.backgrounds, "Custom backgrounds")));
+      j.scans.forEach(function (s) {
+        box.appendChild(h("p", { class: "muted", text: "Panel scan (" + bot(s.clone_id) + "): " + s.done + " of " + s.total + " servers" +
+          (s.done < s.total ? ", still running" : ", finished") + ". " + s.unreadable + " channels could not be read. Updated " + fmt(s.updated_at) + "." }));
+      });
+      box.appendChild(h("div", { class: "owner-bar" }, find, rowBtn("Refresh", load)));
+      box.appendChild(out);
+      list();
+      box.appendChild(h("p", { class: "muted", text: "Not recoverable from Discord: XP, economy, warnings, settings, Premium records and other panel types. The panel scan reads only the newest 200 messages in each channel." }));
+    }
+    function load() { loadInto(box, "owner_recovery", {}, draw); }
+    find.addEventListener("input", list);
+    shell("recovery", box);
+    load();
   }
 
   function servers() {
@@ -2027,7 +2064,7 @@
     render: function (sub) {
       var page = PAGES.filter(function (p) { return p.id === (sub || "") && allowed(p); })[0];
       if (!page) { location.hash = "#/owner"; return; }
-      ({ "": overview, health: health, servers: servers, users: users, payments: payments, audit: audit, security: security,
+      ({ "": overview, health: health, servers: servers, recovery: recovery, users: users, payments: payments, audit: audit, security: security,
         controls: controls, blacklist: blacklist, premium: premium, announce: announce, feedback: feedback, logs: logs, config: config, env: envPage,
         ads: ads, bump: bump, watchlist: watchlist, reports: reports, msgreports: msgReports, status: statusPage, honeypot: honeypot, scamshield: scamshield,
         helpers: helpersPage, support: supportPage, visitors: visitorsPage, clones: clonesPage, builds: buildsPage, database: databasePage })[page.id]();

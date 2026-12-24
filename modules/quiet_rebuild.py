@@ -101,12 +101,16 @@ def panel_roles(message) -> list:
 
 async def recover_panels(bot) -> int:
     from database import db
-    found = 0
+    from modules import recovery_log
+    found = unreadable = 0
     clone_id = getattr(bot, "clone_id", None)
-    for guild in bot.guilds:
+    guilds = list(bot.guilds)
+    for done, guild in enumerate(guilds):
+        await recovery_log.progress(clone_id, len(guilds), done, unreadable)
         for channel in guild.text_channels:
             perms = channel.permissions_for(guild.me)
             if not (perms.read_messages and perms.read_message_history):
+                unreadable += 1
                 continue
             try:
                 async for message in channel.history(limit=SCAN_LIMIT):
@@ -114,12 +118,15 @@ async def recover_panels(bot) -> int:
                         continue
                     roles = panel_roles(message)
                     for role_id, label, emoji in roles:
-                        await db.add_reaction_role(guild.id, channel.id, message.id, role_id, label, emoji,
-                                                   guild.owner_id or bot.user.id, clone_id=clone_id)
+                        if await db.add_reaction_role(guild.id, channel.id, message.id, role_id, label, emoji,
+                                                      guild.owner_id or bot.user.id, clone_id=clone_id):
+                            await recovery_log.record("panel", clone_id, guild.id, message.id, role_id, channel.name, label)
                     found += bool(roles)
             except discord.HTTPException:
+                unreadable += 1
                 logger.info("[quiet-rebuild] couldn't read #%s in %s", channel.id, guild.id)
             except Exception:
                 logger.exception("[quiet-rebuild] panel scan failed in %s", guild.id)
+    await recovery_log.progress(clone_id, len(guilds), len(guilds), unreadable)
     logger.warning("[quiet-rebuild] recovered %d reaction role panel(s)", found)
     return found

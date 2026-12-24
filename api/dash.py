@@ -68,7 +68,7 @@ Routes (all on /api/dash):
   GET  ?action=owner_search|owner_alerts|owner_growth -> OWNER (inspect / health / servers): global search, alerts (notifications), server growth series (api/dash_owner_insights.py)
   POST {action: owner_ad_approve|owner_ad_reject|owner_ad_deactivate|owner_ad_reactivate|owner_listing_remove|owner_bump_cooldown, ...} -> OWNER (ads / bump)
   POST {action: owner_report_resolve|owner_status_add|owner_status_remove|owner_presence_set|owner_status_reset|owner_scam_toggle|owner_scam_add|owner_scam_remove, ...} -> OWNER (safety)
-  GET  ?action=owner_helpers|owner_clones|owner_database|owner_clone_overview -> OWNER (access / servers / database): helpers, clones (never the token), table counts (api/dash_owner_ops.py)
+  GET  ?action=owner_helpers|owner_clones|owner_database|owner_clone_overview|owner_recovery -> OWNER (access / servers / database): helpers, clones (never the token), table counts (api/dash_owner_ops.py)
   GET  ?action=member_plans -> any signed-in user: the plan list with server prices and the user's own state
   GET  ?action=member_card -> own saved custom level-up card design, editor options, plan access, weekly AI chat meter (B4)
   POST ?action=member_card_preview {design} -> data-URL PNG on a placeholder avatar; open to every signed-in user, stores nothing
