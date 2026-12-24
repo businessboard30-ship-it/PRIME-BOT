@@ -75,6 +75,34 @@ async def database(q) -> dict:
             "stale_payments": info.get("stale_payments", 0), "stale_hours": ops.STALE_HOURS}
 
 
+# Read-only view of bot_global_settings. That table also holds the shared environment variables, so mask server-side.
+SETTINGS_LIMIT = 500
+_SECRET_FIELD_RE = re.compile(r"(?i)(token|secret|passw|api_?key|authorization|credential|cookie|licen[cs]e)[\w-]*[\"']\s*:")
+
+
+def _setting_value(key: str, value) -> str:
+    from modules import admin_ops as ops
+    text = "" if value is None else str(value)
+    if (key.startswith(("env:", "envprev:")) or text.startswith("enc:") or ops._is_secret_name(key)
+            or _SECRET_FIELD_RE.search(text) or ops._looks_secret_value(text)):
+        return "*** (hidden)"
+    return text if len(text) <= 200 else text[:200] + "\u2026"
+
+
+async def global_settings(q) -> dict:
+    from database import get_pool
+    query = str(q("q") or "").strip()[:100]
+    where = "WHERE strpos(lower(key), lower($1)) > 0"
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        total = await conn.fetchval(f"SELECT COUNT(*) FROM bot_global_settings {where}", query)
+        rows = await conn.fetch(
+            f"SELECT key, value, updated_at FROM bot_global_settings {where} ORDER BY key LIMIT {SETTINGS_LIMIT}", query)
+    return {"total": int(total or 0),
+            "entries": [{"key": r["key"], "value": _setting_value(r["key"], r["value"]),
+                         "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None} for r in rows]}
+
+
 async def recovery(q) -> dict:
     from modules import recovery_log
     return await recovery_log.report()
@@ -677,7 +705,8 @@ ROUTES = {
     "owner_recovery": ("servers", recovery),
     "owner_restore_preview": ("money", restore_preview),
     "owner_clones": ("servers", clones),
-    "owner_database": ("database", database),\n    "owner_global_settings": ("database", global_settings),
+    "owner_database": ("database", database),
+    "owner_global_settings": ("database", global_settings),
     "owner_clone_overview": ("servers", clone_overview),
     "owner_clone_transfer_monitor": ("servers", clone_transfer_monitor),
     "owner_clone_timeline": ("servers", clone_timeline),
