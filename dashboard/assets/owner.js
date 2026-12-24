@@ -1767,9 +1767,41 @@
         var list = h("div", { class: "owner-env-list" });
         var editor = h("div", { class: "card owner-env-editor" });
         var count = h("p", { class: "muted" });
+        var backupInput = h("input", { type: "file", accept: ".json,application/json", hidden: true, "aria-label": "Choose variables backup file" });
+        var exportBtn = h("button", { class: "btn sm", type: "button", text: "Export variables" });
+        var importBtn = h("button", { class: "btn sm ghost", type: "button", text: "Import variables" });
+        exportBtn.addEventListener("click", function () {
+          exportBtn.disabled = true; exportBtn.textContent = "Preparing…";
+          api("owner_env_export").then(function (backup) {
+            var blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+            var url = URL.createObjectURL(blob), link = h("a", { href: url, download: "prime-bot-variables-backup.json" });
+            document.body.appendChild(link); link.click(); link.remove();
+            setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+            toast("Variables backup downloaded. Keep it private: it contains secrets.", "ok");
+          }).catch(fail).then(function () { exportBtn.disabled = false; exportBtn.textContent = "Export variables"; });
+        });
+        importBtn.addEventListener("click", function () { backupInput.click(); });
+        backupInput.addEventListener("change", function () {
+          var file = backupInput.files && backupInput.files[0]; backupInput.value = "";
+          if (!file) return;
+          file.text().then(function (raw) {
+            var backup;
+            try { backup = JSON.parse(raw); } catch (e) { throw new Error("That file is not valid JSON."); }
+            var variables = backup && backup.variables;
+            var count = variables && typeof variables === "object" && !Array.isArray(variables) ? Object.keys(variables).length : 0;
+            if (!count) throw new Error("The backup contains no variables.");
+            if (!window.confirm("Import " + count + " variables? Matching saved values will be replaced. This cannot be undone.")) return;
+            importBtn.disabled = true; importBtn.textContent = "Importing…";
+            return api("owner_env_import", {}, { file: backup }).then(function (r) {
+              toast(r.message || "Variables imported.", "ok"); draw();
+            }).catch(fail).finally(function () { importBtn.disabled = false; importBtn.textContent = "Import variables"; });
+          }).catch(fail);
+        });
         var intro = h("div", { class: "card" },
           h("h2", { text: "Shared environment settings" }),
           h("p", { class: "muted", text: "Manage the same shared settings used by /admin envsetup. Changes are saved centrally and shared by the bot, API and clones. Railway-only infrastructure credentials stay protected." }),
+          h("div", { class: "owner-bar" }, exportBtn, importBtn, backupInput),
+          h("p", { class: "muted", text: "Backups include configured secret values. Store the downloaded file securely and never share it." }),
           h("div", { class: "form-grid" }, field("Category", groupSel), field("Find a variable", search)));
         out.appendChild(intro);
         out.appendChild(h("div", { class: "card" },
