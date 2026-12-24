@@ -1839,7 +1839,7 @@
           body.appendChild(table(["Key", "Value", "Updated"], j.entries.map(function (e) { return [e.key, e.value, e.updated_at ? fmt(e.updated_at) : "—"]; })));
         });
       }
-      search.addEventListener("input", function () { query = search.value; load(); });
+      var searchTimer;\n      search.addEventListener("input", function () { query = search.value; clearTimeout(searchTimer); searchTimer = setTimeout(load, 300); });
       refresh.addEventListener("click", load); load();
     }
     draw();
