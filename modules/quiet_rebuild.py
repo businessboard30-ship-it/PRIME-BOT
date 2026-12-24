@@ -99,14 +99,47 @@ def panel_roles(message) -> list:
     return out
 
 
+async def _scanned(clone_id) -> set:
+    """Servers already searched for panels, so a redeploy carries on instead of starting over."""
+    from database import get_pool
+    async with (await get_pool()).acquire() as conn:
+        await conn.execute("CREATE TABLE IF NOT EXISTS quiet_scanned (guild_id BIGINT NOT NULL, clone_id INTEGER NOT NULL, "
+                           "PRIMARY KEY (guild_id, clone_id))")
+        ids = {r["guild_id"] for r in await conn.fetch("SELECT guild_id FROM quiet_scanned WHERE clone_id = $1", clone_id or 0)}
+        if ids:
+            return ids
+        # A scan that finished before this table existed counts too.
+        try:
+            old = await conn.fetchrow("SELECT total, done FROM recovery_scan WHERE clone_id = $1", clone_id or 0)
+        except Exception:
+            return ids
+        if old and old["total"] and old["done"] >= old["total"]:
+            ids = set(_baseline)
+            await conn.executemany("INSERT INTO quiet_scanned (guild_id, clone_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                                   [(g, clone_id or 0) for g in ids])
+    return ids
+
+
+async def _mark_scanned(guild_id, clone_id) -> None:
+    from database import get_pool
+    async with (await get_pool()).acquire() as conn:
+        await conn.execute("INSERT INTO quiet_scanned (guild_id, clone_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+                           guild_id, clone_id or 0)
+
+
 async def recover_panels(bot) -> int:
     from database import db
     from modules import recovery_log
     found = unreadable = 0
     clone_id = getattr(bot, "clone_id", None)
-    guilds = list(bot.guilds)
-    for done, guild in enumerate(guilds):
-        await recovery_log.progress(clone_id, len(guilds), done, unreadable)
+    skip = await _scanned(clone_id)
+    total = len(bot.guilds)
+    guilds = [g for g in bot.guilds if g.id not in skip]
+    if not guilds:
+        return 0
+    for done, guild in enumerate(guilds, total - len(guilds)):
+        await recovery_log.progress(clone_id, total, done, unreadable)
+        complete = True
         for channel in guild.text_channels:
             perms = channel.permissions_for(guild.me)
             if not (perms.read_messages and perms.read_message_history):
@@ -122,11 +155,15 @@ async def recover_panels(bot) -> int:
                                                       guild.owner_id or bot.user.id, clone_id=clone_id):
                             await recovery_log.record("panel", clone_id, guild.id, message.id, role_id, channel.name, label)
                     found += bool(roles)
-            except discord.HTTPException:
+            except discord.HTTPException as error:
+                complete = complete and isinstance(error, discord.Forbidden)
                 unreadable += 1
                 logger.info("[quiet-rebuild] couldn't read #%s in %s", channel.id, guild.id)
             except Exception:
+                complete = False
                 logger.exception("[quiet-rebuild] panel scan failed in %s", guild.id)
-    await recovery_log.progress(clone_id, len(guilds), len(guilds), unreadable)
+        if complete:
+            await _mark_scanned(guild.id, clone_id)
+    await recovery_log.progress(clone_id, total, total, unreadable)
     logger.warning("[quiet-rebuild] recovered %d reaction role panel(s)", found)
     return found
