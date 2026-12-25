@@ -16,8 +16,8 @@ def test_a_saved_retired_address_is_ignored():
     assert _redirect("https://dashboard-api-production-03bd3204.up.railway.app/") == NEW + "/api/dash"
 
 
-def test_another_custom_address_still_wins():
-    assert _redirect("https://api.example.com") == "https://api.example.com/api/dash"
+def test_the_address_is_pinned_in_config():
+    assert _redirect("https://api.example.com") == NEW + "/api/dash"      # saved and Railway values are ignored
 
 
 def _gateway(saved):

@@ -6,6 +6,7 @@ spawn, and restart recovery comes from querying the persisted rows again.
 """
 from __future__ import annotations
 
+from typing import Optional
 from dataclasses import dataclass
 
 from modules.catch_db import transaction

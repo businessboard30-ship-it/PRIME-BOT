@@ -17,13 +17,15 @@ import asyncpg
 import pytest
 import pytest_asyncio
 
-MIGRATION_PATH = pathlib.Path(__file__).resolve().parent.parent / "database" / "migrations" / "001_heist_wars.sql"
+_MIGRATIONS = pathlib.Path(__file__).resolve().parent.parent / "database" / "migrations"
+MIGRATIONS = [_MIGRATIONS / "001_heist_wars.sql", _MIGRATIONS / "002_heist_items.sql"]
 
-TEST_DB_URL = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL", "")
+# Never DATABASE_URL: config.py overwrites it with the live database, and these tests TRUNCATE tables.
+TEST_DB_URL = os.environ.get("TEST_DATABASE_URL") or os.environ.get("TEST_PG_URL", "")
 
 
 def _db_available() -> bool:
-    return bool(TEST_DB_URL) and "test:test@localhost" not in TEST_DB_URL
+    return bool(TEST_DB_URL)
 
 
 requires_db = pytest.mark.skipif(not _db_available(), reason="requires a real TEST_DATABASE_URL Postgres instance")
@@ -33,7 +35,8 @@ requires_db = pytest.mark.skipif(not _db_available(), reason="requires a real TE
 async def db_pool():
     pool = await asyncpg.create_pool(TEST_DB_URL, min_size=1, max_size=5)
     async with pool.acquire() as conn:
-        await conn.execute(MIGRATION_PATH.read_text())
+        for migration in MIGRATIONS:
+            await conn.execute(migration.read_text())
         # Seed a fake economy row set so heist_service._grant_cash has a
         # table to write to even in a bare test database.
         await conn.execute("""
@@ -70,4 +73,6 @@ async def patched_pool(db_pool, monkeypatch):
     monkeypatch.setattr(database, "get_pool", _get_pool)
     from game import heist_service
     monkeypatch.setattr(heist_service, "get_pool", _get_pool)
+    from game import item_service
+    monkeypatch.setattr(item_service, "get_pool", _get_pool)
     return db_pool

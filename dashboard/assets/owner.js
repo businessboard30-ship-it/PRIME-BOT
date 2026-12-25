@@ -1911,7 +1911,6 @@
             var variables = backup && backup.variables;
             var count = variables && typeof variables === "object" && !Array.isArray(variables) ? Object.keys(variables).length : 0;
             if (!count) throw new Error("The backup contains no variables.");
-            if (!window.confirm("Import " + count + " variables? Matching saved values will be replaced. This cannot be undone.")) return;
             importBtn.disabled = true; importBtn.textContent = "Importing…";
             return api("owner_env_import", {}, { file: backup }).then(function (r) {
               toast(r.message || "Variables imported.", "ok"); draw();
