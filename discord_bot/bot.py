@@ -141,6 +141,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+from modules import channel_resolve
+channel_resolve.install()   # uncached channel options are fetched instead of failing
 from modules import guild_activity as _rest
 
 logger = logging.getLogger("discord_bot")
