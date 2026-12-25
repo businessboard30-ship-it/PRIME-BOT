@@ -141,6 +141,9 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+from modules import channel_resolve
+channel_resolve.install()   # uncached channel options are fetched instead of failing
+
 logger = logging.getLogger("discord_bot")
 from modules.log_throttle import install as _install_log_throttle
 _install_log_throttle()  # repeated identical WARNING/ERROR lines print once a minute
