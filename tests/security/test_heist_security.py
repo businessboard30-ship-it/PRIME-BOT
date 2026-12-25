@@ -4,7 +4,7 @@ import pytest
 
 from game import heist_service
 from game.models import HeistState
-from tests.heist_db_fixtures import requires_db
+from tests.heist_db_fixtures import db_pool, patched_pool, requires_db  # noqa: F401  (fixtures)
 
 pytestmark = [pytest.mark.asyncio, requires_db]
 
@@ -67,9 +67,15 @@ class TestDuplicateCompletion:
 
 
 class TestSimultaneousCompletion:
-    async def test_concurrent_completion_pays_exactly_once(self, patched_pool):
+    async def test_concurrent_completion_pays_exactly_once(self, patched_pool, monkeypatch):
         run = await heist_service.start_heist(GUILD, None, USER, "convenience_store", "stealth")
-        run = await _drive_to_escape(run)
+
+        async def hold_at_escape(*args, _conn=None):    # choose_event completes the run itself; hold it at ESCAPE
+            return dict(await heist_service._get_run_or_raise(_conn, args[3]))
+
+        with monkeypatch.context() as m:
+            m.setattr(heist_service, "complete_heist", hold_at_escape)
+            run = await _drive_to_escape(run)
         assert HeistState(run["status"]) == HeistState.ESCAPE
 
         results = await asyncio.gather(

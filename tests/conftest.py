@@ -1,5 +1,6 @@
 import os
 import sys
+from urllib.parse import urlparse
 
 os.environ.setdefault("DATABASE_URL", "postgresql://test:test@localhost:5432/testdb")
 os.environ.setdefault("SINOBANED2_BOT_TOKEN", "111111:main-bot-fake-token-for-tests")
@@ -17,7 +18,25 @@ if API_DIR not in sys.path:
     sys.path.insert(0, API_DIR)
 
 
+
+import asyncpg  # noqa: E402
 import pytest  # noqa: E402
+
+# config.py hardcodes the live database URL, so without this a test with a missed mock would connect to production.
+_LOCAL_HOSTS = {None, "", "localhost", "127.0.0.1", "::1"}
+
+
+def _local_only(original):
+    def guarded(dsn=None, *args, **kwargs):
+        host = kwargs.get("host") or (urlparse(dsn).hostname if dsn else None)
+        if host not in _LOCAL_HOSTS and not str(host).startswith("/"):
+            raise RuntimeError("tests may only connect to a local database")
+        return original(dsn, *args, **kwargs)
+    return guarded
+
+
+asyncpg.connect = _local_only(asyncpg.connect)
+asyncpg.create_pool = _local_only(asyncpg.create_pool)
 
 
 @pytest.fixture(autouse=True)

@@ -2,7 +2,7 @@ import pytest
 
 from game import heist_service
 from game.models import HeistState
-from tests.heist_db_fixtures import requires_db
+from tests.heist_db_fixtures import db_pool, patched_pool, requires_db  # noqa: F401  (fixtures)
 
 pytestmark = [pytest.mark.asyncio, requires_db]
 

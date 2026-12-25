@@ -222,13 +222,12 @@ async def unequip_item(guild_id: int, clone_id: Optional[int], user_id: int, slo
             return await _get_loadout_row(conn, guild_id, clone_id, user_id)
 
 
-async def equipped_gameplay_item_keys(guild_id: int, clone_id: Optional[int], user_id: int) -> list[str]:
+async def equipped_gameplay_item_keys(guild_id: int, clone_id: Optional[int], user_id: int, conn=None) -> list[str]:
     """Tool/equipment keys currently equipped — what heist_service feeds
     into item_engine.calculate_phase_item_modifier. Re-validates ownership
     here too (not just at equip time) so an item removed/refunded after
     being equipped can never silently keep contributing a bonus."""
-    pool = await get_pool()
-    async with pool.acquire() as conn:
+    async def _read(conn):
         loadout = await _get_loadout_row(conn, guild_id, clone_id, user_id)
         keys = [loadout[s] for s in TOOL_SLOTS if loadout.get(s)]
         owned = []
@@ -236,3 +235,9 @@ async def equipped_gameplay_item_keys(guild_id: int, clone_id: Optional[int], us
             if await owns_item(conn, guild_id, clone_id, user_id, k):
                 owned.append(k)
         return owned
+
+    if conn is not None:    # a caller inside a transaction passes its own: taking a second one can deadlock the pool
+        return await _read(conn)
+    pool = await get_pool()
+    async with pool.acquire() as conn:
+        return await _read(conn)

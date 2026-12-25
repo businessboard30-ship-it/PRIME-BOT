@@ -19,6 +19,14 @@ def _bg():
     return out.getvalue()
 
 
+@pytest.fixture(autouse=True)
+def _local_card_art(monkeypatch, tmp_path):
+    """The real artwork is downloaded from Cloudinary; these tests only need some background."""
+    art = tmp_path / "bg.png"
+    Image.new("RGB", (wc.TEMPLATE_WIDTH, wc.TEMPLATE_HEIGHT), (30, 60, 90)).save(art)
+    monkeypatch.setattr(wc, "resolve_art", lambda *_a: str(art))
+
+
 def _render(opts=None, custom=False, theme="wolf"):
     data, fmt = wc.render_welcome_card(
         _avatar(), "Tester", "Member #5", guild_name="My Server", use_template=True, theme=theme,

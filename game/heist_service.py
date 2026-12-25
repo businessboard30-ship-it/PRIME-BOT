@@ -365,7 +365,7 @@ async def complete_heist(
         # (already individually capped by item_engine), then re-clamp the
         # combined total — belt-and-braces so no equipped combination can
         # ever push the run's item contribution past ITEM_MODIFIER_CAP.
-        equipped = await item_service.equipped_gameplay_item_keys(guild_id, clone_id, user_id)
+        equipped = await item_service.equipped_gameplay_item_keys(guild_id, clone_id, user_id, conn=conn)
         item_modifier_total = 0
         for phase in EVENT_PHASES:
             item_modifier_total += item_engine.calculate_phase_item_modifier(equipped, phase).capped_total
