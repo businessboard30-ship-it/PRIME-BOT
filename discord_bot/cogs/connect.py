@@ -24,6 +24,8 @@ from modules import connections_api as api
 from modules import guild_activity as ga
 from modules.connections_api import ConnectError
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 POLL_MINUTES = 30
@@ -118,7 +120,7 @@ class ConnectCog(commands.Cog):
     @tasks.loop(minutes=POLL_MINUTES)
     async def _poll_youtube(self):
         try:
-            feeds = await core.feeds_of_kind("yt", self._clone_id)
+            feeds = _rest.awake("youtube", await core.feeds_of_kind("yt", self._clone_id))
         except Exception:
             logger.exception("[connect] couldn't load YouTube feeds")
             return
@@ -178,7 +180,7 @@ class ConnectCog(commands.Cog):
     @tasks.loop(minutes=POLL_MINUTES)
     async def _poll_roblox(self):
         try:
-            feeds = await core.feeds_of_kind("rbx_game", self._clone_id)
+            feeds = _rest.awake("roblox", await core.feeds_of_kind("rbx_game", self._clone_id))
         except Exception:
             logger.exception("[connect] couldn't load Roblox feeds")
             return

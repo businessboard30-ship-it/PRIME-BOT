@@ -31,6 +31,8 @@ from discord.ext import commands, tasks
 from config import DISCORD_CLONE_ADMIN_IDS
 from database import db
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_MINUTES = 15  # how often the loop wakes up to check for due guilds
@@ -196,7 +198,7 @@ class AutopostCog(commands.Cog):
             logger.error(f"[autopost] Could not load due configs: {e}")
             return
 
-        for cfg in due:
+        for cfg in _rest.awake("autopost", due):
             channel = self.bot.get_channel(cfg["channel_id"])
             if channel is None:
                 try:

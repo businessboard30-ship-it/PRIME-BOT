@@ -19,6 +19,8 @@ from database import db
 from modules import guild_activity
 from modules import role_helper as rh
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 MIN_SERVER_AGE_HOURS = 24
@@ -67,7 +69,7 @@ class RoleNudgeCog(commands.Cog):
         if not candidates:
             return 0
         sent = 0
-        for guild in quiet_rebuild.fresh(self.bot.guilds):
+        for guild in _rest.awake("role_nudge", quiet_rebuild.fresh(self.bot.guilds)):
             if sent >= MAX_PER_PASS:
                 break
             if guild.id not in candidates:

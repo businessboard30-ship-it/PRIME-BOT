@@ -22,6 +22,8 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 from database import db
 from modules import leveling
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 # Hard cap on voice XP rate regardless of admin setting.
@@ -148,6 +150,10 @@ class VoiceXPCog(GuildOnlyCog):
         owed_minutes = elapsed_minutes - already_paid
         if owed_minutes <= 0:
             return
+        guild = self.bot.get_guild(guild_id)
+        if guild is None or not leveling.has_xp_channel(guild, await db.get_leveling_config(guild_id, clone_id=clone_id)):
+            self._minutes_paid[key] = elapsed_minutes      # not tracked, and never back-paid once a channel is set
+            return
         # Apply rate cap before multipliers so boosted servers can't bypass it.
         effective_rate = min(config["xp_per_minute"], VOICE_XP_RATE_CAP)
         gained = owed_minutes * effective_rate
@@ -169,8 +175,7 @@ class VoiceXPCog(GuildOnlyCog):
         # old_level below, since most voice ticks award XP without also
         # crossing a level boundary, and trial 1 needs to accrue on those
         # ticks too, not just on the ticks that happen to level someone up.
-        guild = self.bot.get_guild(guild_id)
-        member = guild.get_member(user_id) if guild else None
+        member = guild.get_member(user_id)
         leveling_cog = self.bot.get_cog("LevelingCog")
         if member and isinstance(member, discord.Member) and leveling_cog:
             await leveling_cog._track_godhood_activity(member, gained, clone_id=clone_id)
@@ -241,6 +246,8 @@ class VoiceXPCog(GuildOnlyCog):
     async def _tick(self):
         # Snapshot keys since _settle can mutate the dicts it reads from.
         for (guild_id, clone_id, user_id) in list(self._joined_at.keys()):
+            if not _rest.allow("voice_xp", guild_id):
+                continue
             config = await db.get_voice_xp_config(guild_id, clone_id=clone_id)
             if not config["enabled"]:
                 continue

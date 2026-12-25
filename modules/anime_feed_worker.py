@@ -25,6 +25,8 @@ from modules import anime_feed as af
 from modules import anime_feed_alerts as alerts
 from modules import anime_feed_spawn as spawn
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 STOPPED, SLEEPING, RUNNING, BACKOFF = "STOPPED", "SLEEPING", "RUNNING", "BACKOFF"
@@ -201,6 +203,8 @@ class Worker:
         for cfg in guilds:
             if not af.spawn_is_due(cfg, now):
                 continue
+            if not _rest.allow("anime_spawn", cfg.guild_id):
+                continue
             stats.due += 1
             if posted >= MAX_POSTS_PER_CYCLE:
                 break
@@ -218,7 +222,7 @@ class Worker:
                 logger.exception("[anime-feed] DM pass crashed")
         self.dms_total += dms
         self._set(SLEEPING)
-        wait = MIN_SLEEP if backlog else spawn_wait(guilds, items if dm_work else [], now)   # a capped DM queue is finished on the next short pass
+        wait = MIN_SLEEP if backlog else spawn_wait(_rest.awake("anime_spawn", guilds), items if dm_work else [], now)   # a capped DM queue is finished on the next short pass
         stats.posted, stats.dms, stats.dm_backlog = posted, dms, backlog
         stats.ms = int((time.monotonic() - started) * 1000)
         self.last_pass = stats

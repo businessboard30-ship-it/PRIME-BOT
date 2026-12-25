@@ -28,6 +28,8 @@ from discord_bot.cogs._adaptive_skip import AdaptiveSkip
 from database import db
 from modules import guildatlas as ga
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 NO_MENTIONS = discord.AllowedMentions.none()
 
@@ -218,7 +220,7 @@ class GuildAtlasCog(commands.Cog):
             listed = await self.client.listed_servers()
             if not listed:
                 return
-            entries = ga.guild_stats_entries(self.bot.guilds, listed)
+            entries = ga.guild_stats_entries(_rest.awake("atlas_members", self.bot.guilds), listed)
             for part in ga.chunked(entries, ga.GUILD_STATS_CHUNK):
                 if not await self.client.push_guild_stats(part):
                     logger.warning("guildatlas member counts were not accepted; will retry")
@@ -234,7 +236,7 @@ class GuildAtlasCog(commands.Cog):
         try:
             pending = await self.client.pending_invites()
             self._invite_gate.record(found_something=bool(pending))
-            for gid in pending[:20]:
+            for gid in _rest.awake("atlas_invite", pending)[:20]:
                 if self.bot.get_guild(gid) is not None:
                     await self._handle_invite_request(gid)
         except Exception:

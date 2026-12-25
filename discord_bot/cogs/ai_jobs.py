@@ -22,6 +22,8 @@ from discord_bot.cogs._adaptive_skip import AdaptiveSkip
 from discord_bot.cogs.schedule import _parse_duration, _parse_time_of_day
 from modules import ai_jobs, ai_plan
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_SECONDS = 60
@@ -57,7 +59,7 @@ class AIJobsCog(commands.Cog):
             for job in await db.get_interrupted_ai_jobs(clone_id):
                 await self._finish(job, ai_jobs.INTERRUPTED,
                                    "The bot restarted while this job was running; it was not repeated automatically.")
-            due = await db.claim_due_ai_jobs(clone_id, MAX_JOBS_PER_TICK, ai_jobs.CLAIM_LOCK_SECONDS)
+            due = await db.claim_due_ai_jobs(clone_id, MAX_JOBS_PER_TICK, ai_jobs.CLAIM_LOCK_SECONDS, **_rest.skip("ai_jobs", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.exception("[ai_jobs] poll failed")
             return

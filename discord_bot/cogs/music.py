@@ -63,6 +63,8 @@ from discord_bot.cogs._views_music_panel import (
     refresh_posted_panel,
 )
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 SOLO_GRACE_SECONDS = 60
@@ -807,7 +809,7 @@ class MusicCog(GuildOnlyCog):
         # nothing at all instead of a no-op pass over every guild.
         for voice_client in list(self.bot.voice_clients):
             guild = voice_client.guild
-            if guild is None or voice_client.channel is None:
+            if guild is None or voice_client.channel is None or not _rest.allow("music_solo", guild.id):
                 continue
             state = self._state(guild.id)
             non_bot_members = [m for m in voice_client.channel.members if not m.bot]

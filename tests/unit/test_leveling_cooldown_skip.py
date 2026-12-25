@@ -20,7 +20,7 @@ class _Db:
 
     async def get_leveling_config(self, *a, **k):
         self.calls.append("cfg")
-        return {"xp_rate": "default", "card_style": "off"}
+        return {"xp_rate": "default", "card_style": "off", "announce_channel_id": 7}
 
     async def get_active_xp_boost(self, *a, **k):
         self.calls.append("boost")
@@ -37,7 +37,7 @@ class _Db:
 
 
 def _msg():
-    return types.SimpleNamespace(author=types.SimpleNamespace(bot=False, id=5), guild=types.SimpleNamespace(id=9), channel=None)
+    return types.SimpleNamespace(author=types.SimpleNamespace(bot=False, id=5), guild=types.SimpleNamespace(id=9, get_channel=lambda _c: object()), channel=None)
 
 
 def test_second_message_inside_cooldown_makes_no_database_calls(monkeypatch):

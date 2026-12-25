@@ -227,14 +227,14 @@ async def save_config(cfg: CatConfig, updated_by: Optional[int] = None) -> None:
             bool(cfg.fights_cross_server), bool(cfg.fights_show_server))
 
 
-async def due(clone_id: Optional[int], limit: int = 10) -> List[CatConfig]:
+async def due(clone_id: Optional[int], limit: int = 10, exclude_guilds: Optional[list] = None) -> List[CatConfig]:
     """Servers (of THIS bot: main or one clone) whose next cat is due."""
     pool = await _pool()
     async with pool.acquire() as conn:
         rows = await conn.fetch(
             "SELECT * FROM cat_guild_config WHERE enabled AND COALESCE(clone_id, -1) = $1 "
-            "AND (next_at IS NULL OR next_at <= NOW()) ORDER BY next_at NULLS FIRST LIMIT $2",
-            _key(clone_id), limit)
+            "AND (next_at IS NULL OR next_at <= NOW()) AND (guild_id IS NULL OR NOT (guild_id = ANY($3::bigint[]))) ORDER BY next_at NULLS FIRST LIMIT $2",
+            _key(clone_id), limit, list(exclude_guilds or []))
     return [CatConfig.from_row(r) for r in rows]
 
 

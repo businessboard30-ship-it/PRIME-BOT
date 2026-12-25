@@ -143,6 +143,7 @@ logging.basicConfig(
 )
 from modules import channel_resolve
 channel_resolve.install()   # uncached channel options are fetched instead of failing
+from modules import guild_activity as _rest
 
 logger = logging.getLogger("discord_bot")
 from modules.log_throttle import install as _install_log_throttle
@@ -1152,7 +1153,7 @@ class AnimeBotDiscord(commands.Bot):
         except Exception:
             logger.exception("[join-dm] reminder loop: failed to list due reminders")
             return
-        for guild_id in guild_ids:
+        for guild_id in _rest.awake("join_dm", guild_ids):
             guild = self.get_guild(guild_id)
             try:
                 if guild is not None:

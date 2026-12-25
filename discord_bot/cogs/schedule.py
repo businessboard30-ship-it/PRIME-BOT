@@ -27,6 +27,8 @@ from discord.ext import commands, tasks
 from database import db
 from discord_bot.cogs._adaptive_skip import AdaptiveSkip
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 CHECK_INTERVAL_SECONDS = 60
@@ -87,7 +89,7 @@ class ScheduleCog(commands.Cog):
             return
         self._gate.record(found_something=bool(due))
 
-        for job in due:
+        for job in _rest.awake("schedule", due):
             channel = self.bot.get_channel(job["channel_id"])
             if channel is None:
                 try:

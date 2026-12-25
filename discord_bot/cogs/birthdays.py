@@ -34,6 +34,8 @@ from modules import birthday_store as store
 from modules import birthdays as bd
 from modules import goodbye_style as gs
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 async def _is_premium(guild_id: int, clone_id) -> bool:
@@ -645,7 +647,7 @@ class BirthdayCog(commands.Cog):
         except Exception:
             logger.exception("[birthdays] couldn't read configs")
             return True              # transient problem: keep going and retry next time
-        for cfg in configs:
+        for cfg in _rest.awake("birthdays", configs):
             guild = self.bot.get_guild(cfg["guild_id"])
             if guild is None:
                 continue          # this server isn't on this bot process (e.g. another clone)
@@ -706,6 +708,9 @@ class BirthdayCog(commands.Cog):
         for g in grants:
             guild = self.bot.get_guild(g["guild_id"])
             if guild is None:
+                continue
+            if not _rest.allow("birthday_roles", guild.id):
+                remaining = True      # keep the worker alive until the server's next pass
                 continue
             try:
                 if guild.id not in offsets:

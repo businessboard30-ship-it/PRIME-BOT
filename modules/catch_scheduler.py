@@ -18,7 +18,7 @@ class SchedulerBatch:
     purged_ids: tuple[int, ...] = ()
 
 
-async def claim_expired_spawns(*, limit: int = 100, conn=None) -> tuple[dict, ...]:
+async def claim_expired_spawns(*, limit: int = 100, conn=None, exclude_guilds: Optional[list] = None) -> tuple[dict, ...]:
     """Claim live expired spawns and return them for message cleanup."""
     if limit <= 0:
         return ()
@@ -27,14 +27,14 @@ async def claim_expired_spawns(*, limit: int = 100, conn=None) -> tuple[dict, ..
             """WITH due AS (
                 SELECT id FROM catch_spawns
                 WHERE caught_by IS NULL AND NOT fled AND expires_at <= now()
-                ORDER BY expires_at, id
+                AND (guild_id IS NULL OR NOT (guild_id = ANY($2::bigint[]))) ORDER BY expires_at, id
                 FOR UPDATE SKIP LOCKED LIMIT $1
             )
             UPDATE catch_spawns AS s SET fled = TRUE
             FROM due WHERE s.id = due.id
             RETURNING s.id, s.guild_id, s.clone_id, s.channel_id, s.message_id,
                       s.species_id, s.expires_at""",
-            limit,
+            limit, list(exclude_guilds or []),
         )
         return tuple(dict(row) for row in rows)
 
@@ -61,8 +61,9 @@ async def purge_spawn_history(*, retention_days: int = 30, limit: int = 1000, co
         return tuple(int(row["id"]) for row in rows)
 
 
-async def run_scheduler_batch(*, expire_limit: int = 100, purge_limit: int = 1000, retention_days: int = 30, conn=None) -> SchedulerBatch:
-    expired = await claim_expired_spawns(limit=expire_limit, conn=conn)
+async def run_scheduler_batch(*, expire_limit: int = 100, purge_limit: int = 1000, retention_days: int = 30, conn=None, exclude_guilds=None) -> SchedulerBatch:
+    expired = await claim_expired_spawns(limit=expire_limit, conn=conn,
+                                         **({"exclude_guilds": exclude_guilds} if exclude_guilds else {}))
     purged = await purge_spawn_history(retention_days=retention_days, limit=purge_limit, conn=conn)
     return SchedulerBatch(
         expired_rows=expired,

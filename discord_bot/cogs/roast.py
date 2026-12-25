@@ -63,6 +63,8 @@ from database import db
 from discord_bot.cogs._dm_support import GuildOnlyCog
 from discord_bot.cogs._adaptive_skip import AdaptiveSkip
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 
@@ -1614,7 +1616,7 @@ class RoastCog(GuildOnlyCog):
             rows = await db.fetch(
                 "SELECT * FROM discord_hardcore_roast_pending WHERE status = 'awaiting_consent'"
             )
-            for row in rows:
+            for row in _rest.awake("roast_paid", rows):
                 try:
                     await self.hardcore_payment_confirmed(row["id"])
                 except Exception:
@@ -1972,12 +1974,12 @@ class RoastCog(GuildOnlyCog):
     async def _quit_idle_active_battles(self):
         rows = await db.fetch(
             """
-            SELECT id, channel_id FROM discord_roast_battles
+            SELECT id, channel_id, guild_id FROM discord_roast_battles
             WHERE status = 'active' AND last_activity_at <= NOW() - ($1 || ' minutes')::interval
             """,
             str(ACTIVE_BATTLE_IDLE_MINUTES),
         )
-        for row in rows:
+        for row in _rest.awake("roast_idle", rows):
             battle_id, channel_id = row["id"], row["channel_id"]
             await self.end_battle(battle_id)
             logger.info(
@@ -2001,7 +2003,7 @@ class RoastCog(GuildOnlyCog):
             "SELECT * FROM discord_roast_battles WHERE status IN ('pending', 'awaiting_approval', 'approving') AND expires_at <= NOW()"
         )
         self._expire_gate.record(found_something=bool(rows))
-        for battle in rows:
+        for battle in _rest.awake("roast_expiry", rows):
             await db.execute(
                 "UPDATE discord_roast_battles SET status = 'expired', resolved_at = NOW() WHERE id = $1",
                 battle["id"],
@@ -2057,7 +2059,7 @@ class RoastCog(GuildOnlyCog):
             )
         }
 
-        for guild in self.bot.guilds:
+        for guild in _rest.awake("roast_trigger", self.bot.guilds):
             if getattr(guild, "unavailable", False):
                 continue
             config = configs_by_guild.get(guild.id) or {

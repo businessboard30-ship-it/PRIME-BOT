@@ -51,6 +51,8 @@ from discord_bot.cogs._views_bump_link import (
     list_server_listings_missing_link, post_flag_in_channel, set_listing_invite,
 )
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 # Free tier: fixed cooldown/intensity, matching the "free = fixed default,
@@ -2004,7 +2006,7 @@ class BumpCog(commands.Cog):
             if "bump" in await admin_controls.current_switches():
                 return                                  # owner kill switch: bump is paused everywhere
             due = await db.bump_get_auto_due(clone_id, AUTO_BUMP_INTERVAL_SECONDS, AUTO_BUMP_RETRY_SECONDS,
-                                             MAX_AUTO_BUMPS_PER_TICK)
+                                             MAX_AUTO_BUMPS_PER_TICK, **_rest.skip("auto_bump", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.exception("[bump] failed to fetch Auto Bump listings")
             return
@@ -2123,7 +2125,7 @@ class BumpCog(commands.Cog):
             return
         clone_id = _clone_id_of(self.bot)
         try:
-            due = await db.bump_get_due_queue(clone_id, limit=MAX_SENDS_PER_TICK)
+            due = await db.bump_get_due_queue(clone_id, limit=MAX_SENDS_PER_TICK, **_rest.skip("bump_queue", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.exception("[bump] failed to fetch due queue")
             return
@@ -2172,7 +2174,7 @@ class BumpCog(commands.Cog):
         clone_id = _clone_id_of(self.bot)
         cooldown_seconds = await self._cooldown_seconds()
         try:
-            due = await db.bump_get_listings_needing_reminder(clone_id, cooldown_seconds, limit=MAX_REMINDERS_PER_TICK)
+            due = await db.bump_get_listings_needing_reminder(clone_id, cooldown_seconds, limit=MAX_REMINDERS_PER_TICK, **_rest.skip("bump_reminder", getattr(self.bot, "guilds", ())))
         except Exception:
             logger.exception("[bump] failed to fetch listings needing a reminder")
             return

@@ -26,6 +26,8 @@ from discord_bot.cogs._dm_support import GuildOnlyCog
 from database import db
 from discord_bot.cogs._views_giveaway_wizard import build_wizard_view as build_giveaway_wizard_view
 
+from modules import guild_activity as _rest
+
 logger = logging.getLogger(__name__)
 
 from modules.giveaway_rules import DURATION_RE, UNIT_SECONDS, parse_duration as _parse_duration  # noqa: E402,F401
@@ -197,7 +199,7 @@ class GiveawayCog(GuildOnlyCog):
             return
         self._gate.record(found_something=bool(active))
         now = datetime.now(timezone.utc)
-        for giveaway in active:
+        for giveaway in _rest.awake("giveaways", active):
             ends_at = giveaway["ends_at"]
             if ends_at.tzinfo is None:
                 ends_at = ends_at.replace(tzinfo=timezone.utc)
