@@ -1158,12 +1158,17 @@ def _channel_perms(c, ch, uid, role_ids, base):
 
 
 async def invite_create(D, sess, gid, src):
-    if sess.get("support"):
-        D._fail(403, "Invite links can't be made in a support session.")    # it would let the owner join the server
     age = _int(D, 86400 if _get(src, "max_age") in (None, "") else _get(src, "max_age"), 0, 604800, "Expiry")
     uses = _int(D, _get(src, "max_uses") or 0, 0, 100, "Max uses")
     if age not in INVITE_AGES or uses not in INVITE_USES:
         D._fail(422, "Pick one of the listed expiry and use limits.")
+    sup = sess.get("support")
+    if sup:    # it lets the owner join the server: needs the customer's own yes, and only ever a 1-use, 1-hour link
+        from modules import support_access_store as store
+        req = await store.get_request(int(sup["request_id"]))
+        if not req or not req.get("invite_allowed") or store.consent_state(req) != "active":
+            D._fail(403, "The server admin hasn't allowed support to create an invite. They can tick that box in Setup help.")
+        age, uses = 3600, 1
     c = await _ctx(D, sess, gid)
     ch = await _channel_or_fail(D, gid, _get(src, "channel_id"), kinds=INVITE_CHANNEL_TYPES)
     need = VIEW_CHANNEL | CREATE_INVITE

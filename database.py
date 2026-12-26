@@ -162,7 +162,8 @@ _pool_loop = None  # the asyncio event loop _pool's connections belong to
 # Do NOT bump it for unrelated changes — an unnecessary bump forces every
 # bot/clone's next cold start to run the full DDL pass again, which is
 # exactly the schema-reload storm this version check exists to avoid.
-SCHEMA_VERSION = "165"
+# "165" -> "166" adds 110_support_invites.sql (support_requests.invite_allowed). ADD COLUMN IF NOT EXISTS only.
+SCHEMA_VERSION = "166"
 # "161" -> "162" reorders the giveaway-draft columns and 035_cat_wallet.sql so an empty database can be built. No new objects.
 # "162" -> "163" adds 105_owner_clone_jobs.sql (owner_clone_jobs: owner dashboard asks a clone to leave a server / report its permissions). CREATE TABLE / CREATE INDEX IF NOT EXISTS only. Bump-or-it-never-runs trap: tests/unit/test_schema_version_guard.py
 # "164" -> "165" adds discord_prefix_settings and discord_prefix_commands (Premium custom commands).
@@ -6228,6 +6229,9 @@ class Database:
         support_access_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "109_owner_support_access.sql"
         if support_access_migration.exists():
             await conn.execute(support_access_migration.read_text())
+        support_invites_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "110_support_invites.sql"
+        if support_invites_migration.exists():
+            await conn.execute(support_invites_migration.read_text())
 
         # Website leaderboard Terms acceptance (user + Terms version). Additive/idempotent.
         bot_instances_migration = pathlib.Path(__file__).parent / "database" / "migrations" / "108_bot_instances.sql"

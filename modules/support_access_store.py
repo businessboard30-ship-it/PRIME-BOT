@@ -136,14 +136,14 @@ async def list_requests(status: Optional[str] = None, q: Optional[str] = None, c
         return [_row(r) for r in rows]
 
 
-async def grant_consent(request_id: int, hours: float) -> Optional[Dict]:
+async def grant_consent(request_id: int, hours: float, invite_allowed: bool = False) -> Optional[Dict]:
     pool = await _pool()
     async with pool.acquire() as c:
         return _row(await c.fetchrow(
             """UPDATE support_requests SET consent_granted_at = NOW(), consent_revoked_at = NULL,
-                      consent_expires_at = NOW() + make_interval(secs => $2), updated_at = NOW(), last_activity_at = NOW()
+                      consent_expires_at = NOW() + make_interval(secs => $2), invite_allowed = $3, updated_at = NOW(), last_activity_at = NOW()
                WHERE id = $1 AND status IN ('open', 'in_progress') RETURNING *""",
-            int(request_id), float(hours) * 3600.0))
+            int(request_id), float(hours) * 3600.0, bool(invite_allowed)))
 
 
 async def revoke_consent(request_id: int, close: bool = False) -> Optional[Dict]:
