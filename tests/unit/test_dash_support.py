@@ -121,8 +121,7 @@ def test_guild_admin_routes_are_allowed_in_support_mode_exactly_and_with_the_rig
     from api import dash_guild_admin
     got = {a for a, (m, _n, _f) in dash_guild_admin.HANDLERS.items() if m == "GET"}
     post = {a for a, (m, _n, _f) in dash_guild_admin.HANDLERS.items() if m == "POST"}
-    assert got == set(ds.GUILD_ADMIN_GET) and post == set(ds.GUILD_ADMIN_POST) | {"invite_create"}   # a new admin route must be decided here
-    assert "invite_create" in ds.SUPPORT_REVIEWED_DENIED and "invite_create" not in ds.SUPPORT_POST
+    assert got == set(ds.GUILD_ADMIN_GET) and post == set(ds.GUILD_ADMIN_POST)        # a new admin route must be decided here
     assert ds.GUILD_ADMIN_GET <= ds.SUPPORT_GET and ds.GUILD_ADMIN_POST <= ds.SUPPORT_POST
     assert not (ds.GUILD_ADMIN_GET & ds.SUPPORT_POST) and not (ds.GUILD_ADMIN_POST & ds.SUPPORT_GET)
 

@@ -59,7 +59,8 @@ GUILD_ADMIN_GET = frozenset({"members_list", "member_profile", "bans_list", "tim
                              "channel_overwrites", "mod_warns", "mod_messages"})
 GUILD_ADMIN_POST = frozenset({"member_kick", "member_ban", "member_unban", "member_nick", "member_role", "member_timeout",
                               "member_untimeout", "role_create", "role_edit", "role_delete", "channel_create", "channel_edit",
-                              "channel_delete", "channel_lock", "channel_unlock", "channel_overwrite_set", "mod_delete_messages"})
+                              "channel_delete", "channel_lock", "channel_unlock", "channel_overwrite_set", "mod_delete_messages",
+                              "invite_create"})      # also needs the customer's separate invite permission (checked in the route)
 SUPPORT_GET = SUPPORT_GET | GUILD_ADMIN_GET
 SUPPORT_POST = SUPPORT_POST | GUILD_ADMIN_POST
 # Reviewed and refused in support mode (member data, punishing members, money, private conversations). Listed so a test can
@@ -68,8 +69,7 @@ SUPPORT_REVIEWED_DENIED = frozenset({
     "raid_review", "raid_action", "warn_remove", "warn_add", "warns_clear", "timeout_set", "applications",
     "application_submissions", "tickets", "ticket_messages", "giveaway_start", "giveaways", "moderation", "analytics",
     "checkout", "dropbox", "dropbox_delivery", "dropbox_read", "dropbox_send", "dropbox_delete", "xp_member", "xp_board",
-    "xp_change", "xp_reset_server", "audit", "billing",
-    "invite_create"})       # an invite link would let the owner join the server
+    "xp_change", "xp_reset_server", "audit", "billing"})
 CUSTOMER_ACTIONS = frozenset({"support_status", "support_request", "support_consent", "support_revoke"})
 OWNER_GET = frozenset({"owner_support_requests", "owner_support_request", "owner_support_audit"})
 OWNER_POST = frozenset({"owner_support_start", "owner_support_end", "owner_support_status", "owner_support_test_start"})
@@ -359,13 +359,14 @@ async def customer_consent(D, sess, gid, body) -> dict:
         D._fail(422, f"Access can be allowed for 1 to {config.SUPPORT_CONSENT_MAX_HOURS} hours.")
     if body.get("confirm") is not True:
         D._fail(422, "Please confirm that you allow the bot owner to change this server's bot settings.")
-    updated = await store.grant_consent(req["id"], hours)
+    invite = body.get("invite") is True        # its own tick box: never implied by the general consent
+    updated = await store.grant_consent(req["id"], hours, invite)
     if not updated:
         D._fail(409, "This request is closed. Open a new one if you still need help.")
     try:
         await store.audit_add(f"request-{req['id']}", "consent_granted", request_id=req["id"], customer_id=str(sess["user"]["id"]),
                               owner_name=sess["user"].get("username") or "", guild_id=gid, clone_id=D._cid(), result="ok",
-                              detail={"hours": hours, "by": str(sess["user"]["id"])})
+                              detail={"hours": hours, "invite": invite, "by": str(sess["user"]["id"])})
     except Exception:
         logger.exception("support: consent_granted audit failed")
     return {"ok": True, "request": view(updated)}
