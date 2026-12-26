@@ -1163,11 +1163,7 @@ async def invite_create(D, sess, gid, src):
     if age not in INVITE_AGES or uses not in INVITE_USES:
         D._fail(422, "Pick one of the listed expiry and use limits.")
     sup = sess.get("support")
-    if sup:    # it lets the owner join the server: needs the customer's own yes, and only ever a 1-use, 1-hour link
-        from modules import support_access_store as store
-        req = await store.get_request(int(sup["request_id"]))
-        if not req or not req.get("invite_allowed") or store.consent_state(req) != "active":
-            D._fail(403, "The server admin hasn't allowed support to create an invite. They can tick that box in Setup help.")
+    if sup:    # active support consent is checked on every request; support-created links stay short-lived and one-use
         age, uses = 3600, 1
     c = await _ctx(D, sess, gid)
     ch = await _channel_or_fail(D, gid, _get(src, "channel_id"), kinds=INVITE_CHANNEL_TYPES)

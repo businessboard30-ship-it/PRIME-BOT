@@ -3197,13 +3197,12 @@
             h("div", { class: "row-actions" }, act("Revoke access now", "danger", function () { return api("support_revoke", {}, { guild_id: gid, request_id: q.id }).then(function () { toast("Access revoked."); }); }))));
         } else {
           var hrs = h("select", { "aria-label": "How long to allow access" }, [1, 6, 24, 72].filter(function (n) { return n <= r.limits.consent_max_hours; }).map(function (n) { return h("option", { value: String(n), text: n === 1 ? "1 hour" : n + " hours", selected: n === r.limits.consent_default_hours }); }));
-          var ok = h("input", { type: "checkbox", id: "sup-ok" }), inviteOk = h("input", { type: "checkbox", id: "sup-invite" });
-          var btn = act("Allow access", "", function () { return api("support_consent", {}, { guild_id: gid, request_id: q.id, hours: Number(hrs.value), confirm: ok.checked, invite: inviteOk.checked }).then(function () { toast("Access allowed.", "ok"); }); });
+          var ok = h("input", { type: "checkbox", id: "sup-ok" });
+          var btn = act("Allow access", "", function () { return api("support_consent", {}, { guild_id: gid, request_id: q.id, hours: Number(hrs.value), confirm: ok.checked }).then(function () { toast("Access allowed.", "ok"); }); });
           body.appendChild(h("div", { class: "card rv" }, h("h3", { text: "Allow the owner to help?" }),
             state === "revoked" || state === "expired" ? h("p", { class: "muted", text: "Your earlier permission " + (state === "revoked" ? "was revoked." : "ran out.") }) : null,
             h("p", { class: "muted", text: "The owner can change this server's bot settings (welcome, roles, verification, anti-raid, logging, leveling and more) AND manage the server through the dashboard: view the member list and member profiles, change nicknames and roles, warn, time out, kick or ban members (except you), manage bans, create, edit and delete roles and channels, and delete messages. They act with the bot's permissions only, every action is recorded in your audit log, and you can revoke access at any time. They cannot see your password, payment details or Discord login, cannot read tickets, applications or private messages, and cannot do anything in your other servers." }),
             h("label", { class: "check" }, ok, " I allow the bot owner to change this server's bot settings and manage its members, roles and channels (including kick, ban and delete actions) while support access is on."),
-            h("label", { class: "check" }, inviteOk, " Optional: they may also create a one-use invite and join my server to check the setup. They would see the channels their membership allows, and stay a member after access ends until I remove them."),
             h("label", null, "Allow for ", hrs), h("div", { class: "row-actions" }, btn)));
         }
         body.appendChild(h("div", { class: "row-actions rv" }, act("Withdraw request", "ghost", function () { return api("support_revoke", {}, { guild_id: gid, request_id: q.id, close: true }).then(function () { toast("Request withdrawn."); }); })));
