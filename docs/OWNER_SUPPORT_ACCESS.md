@@ -8,8 +8,9 @@ One system that lets the bot owner configure a server for an administrator who c
 2. The request appears in **Owner → Customer Support** (customer, server, bot/clone, date, text, status, consent, last activity; search + status filter).
 3. The administrator **explicitly allows access** for 1..72 hours (`support_consent`, requires an explicit confirmation). Nothing works before this.
 4. The owner clicks **Access Dashboard** (`owner_support_start`, needs a recent Discord re-sign-in / step-up). The dashboard opens that server, on that bot, with a permanent red **OWNER SUPPORT MODE ACTIVE** banner (server, bot, customer, countdown, *Exit Support Mode*).
-5. Changes use the **same save path a customer's save uses** (`_write_values` -> `db.set_*(guild, clone_id, ...)`), so the right bot's rows are written and whatever refresh/invalidation a customer save triggers is triggered identically. The customer sees the change in their own Audit log, labelled "(owner support)".
-6. Exit, expiry, consent expiry, customer revocation, the owner ending it, or closing the request all end the session.
+5. The owner can create an invite link directly from Channels without an extra invite checkbox. In support mode it is restricted to one use and one hour; normal channel and bot permissions still apply.
+6. Changes use the **same save path a customer's save uses** (`_write_values` -> `db.set_*(guild, clone_id, ...)`), so the right bot's rows are written and whatever refresh/invalidation a customer save triggers is triggered identically. The customer sees the change in their own Audit log, labelled "(owner support)".
+7. Exit, expiry, consent expiry, customer revocation, the owner ending it, or closing the request all end the session.
 
 ## Security model
 
@@ -17,7 +18,7 @@ One system that lets the bot owner configure a server for an administrator who c
 |---|---|
 | Only the real owner | `dash_support.is_support_owner`: Discord id from the server-side session must be in `config.DISCORD_CLONE_ADMIN_IDS` (NOT the wider `DASH_OWNER_IDS`), plus the existing owner section/session-age rules, plus step-up to start. Nothing the browser sends is trusted. A support session itself is never an owner session (`_is_owner`/`_owner_sections` return nothing for it). |
 | No owner token in the browser | The browser receives a **separate support session id** valid for one server. The owner's own session id and Discord tokens never leave the server. The support id is kept in `sessionStorage` (this tab only), the owner's own session stays untouched in `localStorage`. |
-| Explicit consent, expiring, revocable | Consent is stored on the request with an expiry; the session is created by a single SQL statement that requires active consent and caps `expires_at` at the consent expiry. Customer can revoke or withdraw at any time. |
+| Explicit consent, expiring, revocable | Consent is stored on the request with an expiry; the session is created by a single SQL statement that requires active consent and caps `expires_at` at the consent expiry. Customer can revoke or withdraw at any time. Invite creation does not require a separate checkbox; support-created invites are one-use and expire after one hour. |
 | Checked on every request | `dash_support.guard` re-reads the session row + consent on each call. Revocation/expiry take effect on the very next request and delete the login session. |
 | One server, one bot | Guild and clone come from the database row; the browser's `clone_id` is ignored in support mode; `_authorised_guild` rejects any other guild. |
 | No IDOR | Customer routes require Manage Server for that guild via Discord, and the request must belong to that (guild, bot). Owner routes are owner-only. |
