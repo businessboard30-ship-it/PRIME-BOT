@@ -171,7 +171,8 @@ def test_support_actor_acts_with_the_bots_authority_and_cannot_touch_the_custome
     assert c.my_top == c.bot_top
     assert c.uid == c.bot_id == 900                  # support actions are performed as the bot, not the remote owner
     assert ga._target_problem(c, 900, [], "act on")[0] == 403  # the bot cannot target itself
-    assert ga._target_problem(c, 42, [], "act on")[0] == 403                  # the customer who asked for help is protected
+    assert ga._target_problem(c, 42, [], "act on")[0] == 403
+    assert ga._target_problem(c, 42, [], "remove timeout", allow_protected=True) is None                  # the customer who asked for help is protected
     assert ga._target_problem(c, 5, [], "act on")[0] == 403                   # so is the server owner
     assert ga._target_problem(c, 1234, [], "act on") is None                  # an ordinary member is fine
     assert ga._target_problem(c, 1234, [20], "act on")[0] in (403, 422)       # not someone ranked at or above the bot

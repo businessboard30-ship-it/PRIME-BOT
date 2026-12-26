@@ -345,7 +345,7 @@ def _role_list(c):
             for r in sorted(c.info.get("roles", []), key=lambda r: -int(r.get("position") or 0)) if int(r["id"]) != c.gid]
 
 
-def _target_problem(c, target_id, role_ids, what="act on"):
+def _target_problem(c, target_id, role_ids, what="act on", *, allow_protected=False):
     """None, or (status, text): the actor, then the bot, must outrank the target."""
     if target_id == c.owner_id:
         return 403, "Nobody can do that to the server owner."
@@ -353,7 +353,7 @@ def _target_problem(c, target_id, role_ids, what="act on"):
         return 403, "You can't do this to yourself."
     if target_id == c.bot_id:
         return 403, "I can't do that to myself."
-    if target_id in c.protected:
+    if target_id in c.protected and not allow_protected:
         return 403, "That's the person who asked for support, so this isn't available on them."
     top = S.top_position(role_ids, c.pos)
     if not c.is_owner and top >= c.my_top:
@@ -626,7 +626,7 @@ async def member_untimeout(D, sess, gid, src):
     _need(c, MODERATE_MEMBERS, "Timeout Members")
     _need_bot(c, MODERATE_MEMBERS, "Timeout Members")
     m = await _member_required(D, gid, target)
-    bad = _target_problem(c, target, [int(x) for x in m.get("roles", [])])
+    bad = _target_problem(c, target, [int(x) for x in m.get("roles", [])], allow_protected=bool(sess.get("support")))
     if bad:
         D._fail(*bad)
     if _until(m) is None:
