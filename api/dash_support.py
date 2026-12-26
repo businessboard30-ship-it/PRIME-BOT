@@ -7,7 +7,7 @@ Routes (all on /api/dash, wired in api/dash.py):
   Customer (a normal dashboard session with Manage Server in that server; never reachable from a support session):
     GET  ?action=support_status&guild_id            -> their request, consent state, sessions and what the owner did
     POST {action: support_request, guild_id, description}
-    POST {action: support_consent, guild_id, request_id, hours}   -> EXPLICIT consent, 1..SUPPORT_CONSENT_MAX_HOURS
+    POST {action: support_consent, guild_id, request_id, hours}   -> EXPLICIT support consent, 1..SUPPORT_CONSENT_MAX_HOURS; no separate invite checkbox
     POST {action: support_revoke, guild_id, request_id, close?}   -> withdraws consent and ends live sessions now
   Owner (DISCORD_CLONE_ADMIN_IDS only, owner session, section "access"):
     GET  ?action=owner_support_requests[&status=live|open|in_progress|resolved|closed&q&before]
@@ -359,14 +359,15 @@ async def customer_consent(D, sess, gid, body) -> dict:
         D._fail(422, f"Access can be allowed for 1 to {config.SUPPORT_CONSENT_MAX_HOURS} hours.")
     if body.get("confirm") is not True:
         D._fail(422, "Please confirm that you allow the bot owner to change this server's bot settings.")
-    invite = body.get("invite") is True        # its own tick box: never implied by the general consent
-    updated = await store.grant_consent(req["id"], hours, invite)
+    # Invite creation is a normal server-admin tool, not a separate consent checkbox.
+    # Keep the legacy flag false; active support-session consent is still required for all actions.
+    updated = await store.grant_consent(req["id"], hours, False)
     if not updated:
         D._fail(409, "This request is closed. Open a new one if you still need help.")
     try:
         await store.audit_add(f"request-{req['id']}", "consent_granted", request_id=req["id"], customer_id=str(sess["user"]["id"]),
                               owner_name=sess["user"].get("username") or "", guild_id=gid, clone_id=D._cid(), result="ok",
-                              detail={"hours": hours, "invite": invite, "by": str(sess["user"]["id"])})
+                              detail={"hours": hours, "by": str(sess["user"]["id"])})
     except Exception:
         logger.exception("support: consent_granted audit failed")
     return {"ok": True, "request": view(updated)}
