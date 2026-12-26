@@ -311,7 +311,7 @@ async def _ctx(D, sess, gid):
             bot_roles = [int(x) for x in bot_member.get("roles", [])]
             role_perms = {int(r["id"]): int(r.get("permissions") or 0) for r in info.get("roles", [])}
             pos = {int(r["id"]): int(r.get("position") or 0) for r in info.get("roles", [])}
-            return Ctx(D, gid, uid, int(info["owner_id"]), bot_roles, role_perms, pos, bot_id, bot_roles, info,
+            return Ctx(D, gid, bot_id, int(info["owner_id"]), bot_roles, role_perms, pos, bot_id, bot_roles, info,
                        protected=[sup.get("customer_id")] if sup.get("customer_id") else [])
         (owner_id, my_roles, role_perms, pos), bot_member = await asyncio.gather(
             D._actor_perms(gid, uid), D._bot_get(f"/guilds/{gid}/members/{bot_id}"))
