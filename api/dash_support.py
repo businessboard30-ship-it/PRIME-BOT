@@ -68,7 +68,8 @@ SUPPORT_REVIEWED_DENIED = frozenset({
     "raid_review", "raid_action", "warn_remove", "warn_add", "warns_clear", "timeout_set", "applications",
     "application_submissions", "tickets", "ticket_messages", "giveaway_start", "giveaways", "moderation", "analytics",
     "checkout", "dropbox", "dropbox_delivery", "dropbox_read", "dropbox_send", "dropbox_delete", "xp_member", "xp_board",
-    "xp_change", "xp_reset_server", "audit", "billing"})
+    "xp_change", "xp_reset_server", "audit", "billing",
+    "invite_create"})       # an invite link would let the owner join the server
 CUSTOMER_ACTIONS = frozenset({"support_status", "support_request", "support_consent", "support_revoke"})
 OWNER_GET = frozenset({"owner_support_requests", "owner_support_request", "owner_support_audit"})
 OWNER_POST = frozenset({"owner_support_start", "owner_support_end", "owner_support_status", "owner_support_test_start"})
