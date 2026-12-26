@@ -288,3 +288,43 @@ def test_counting_is_in_the_join_dm_guide_and_opens_its_panel(monkeypatch):
     assert out == (None, None)                                    # never flips to "On:"
     ch.send.assert_awaited_once()
     i.followup.send.assert_awaited_once()
+
+
+def test_setup_buttons_acknowledge_before_touching_the_database(monkeypatch):
+    """Discord fails a click that isn't answered in 3 seconds, so a slow database must come after the defer."""
+    import asyncio
+    from types import SimpleNamespace
+    from discord_bot.cogs import counting as cog
+
+    order = []
+
+    async def db_call(*a, **k):
+        order.append("db")
+        return {"enabled": False, "channel_id": None}
+
+    async def not_premium(*a):
+        return False
+
+    async def admin(i):
+        return True
+
+    async def defer(**k):
+        order.append("defer")
+
+    async def noop(*a, **k):
+        pass
+
+    for name in ("get_config", "set_config", "reset_run"):
+        monkeypatch.setattr(cog.store, name, db_call)
+    monkeypatch.setattr(cog, "_is_premium", not_premium)
+    monkeypatch.setattr(cog, "_admin", admin)
+    monkeypatch.setattr(cog, "_pitch", noop)
+    monkeypatch.setattr(cog, "build_setup_view", lambda *a, **k: None)
+    for item in (cog.ToggleButton(), cog.ResetButton(), cog.MathButton(), cog.SavesButton()):
+        order.clear()
+        interaction = SimpleNamespace(
+            guild=SimpleNamespace(id=1), client=SimpleNamespace(clone_id=None, get_cog=lambda n: None),
+            response=SimpleNamespace(is_done=lambda: "defer" in order, defer=defer),
+            followup=SimpleNamespace(send=noop), edit_original_response=noop)
+        asyncio.run(item.callback(interaction))
+        assert order[0] == "defer", type(item).__name__
