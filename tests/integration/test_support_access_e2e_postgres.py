@@ -15,6 +15,7 @@ DSN = os.environ.get("CLONE_TEST_DSN")
 pytestmark = pytest.mark.skipif(not DSN, reason="CLONE_TEST_DSN not set")
 
 MIGRATION = Path(__file__).resolve().parents[2] / "database" / "migrations" / "109_owner_support_access.sql"
+INVITES_MIGRATION = MIGRATION.parent / "110_support_invites.sql"
 OWNER, EXTRA_OWNER, CUST, CUST2 = 77, 88, 6, 9
 G1, G2 = 111, 222
 CLONE = 7
@@ -189,6 +190,7 @@ def w(request, monkeypatch):
             await c.execute("DROP TABLE IF EXISTS support_audit, support_sessions, support_requests, discord_login_sessions CASCADE")
             await c.execute("CREATE TABLE discord_login_sessions (session_id TEXT PRIMARY KEY, payload JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
             await c.execute(MIGRATION.read_text())
+            await c.execute(INVITES_MIGRATION.read_text())
         finally:
             await c.close()
     asyncio.run(prep())

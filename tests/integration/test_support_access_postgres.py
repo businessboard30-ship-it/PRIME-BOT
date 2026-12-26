@@ -13,6 +13,7 @@ DSN = os.environ.get("CLONE_TEST_DSN")
 pytestmark = pytest.mark.skipif(not DSN, reason="CLONE_TEST_DSN not set")
 
 MIGRATION = Path(__file__).resolve().parents[2] / "database" / "migrations" / "109_owner_support_access.sql"
+INVITES_MIGRATION = MIGRATION.parent / "110_support_invites.sql"
 OWNER = "1534574875274903562"
 
 
@@ -32,7 +33,9 @@ def _run(coro_fn, monkeypatch):
                 await c.execute("CREATE TABLE discord_login_sessions (session_id TEXT PRIMARY KEY, payload JSONB NOT NULL, "
                                 "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
                 await c.execute(MIGRATION.read_text())
+                await c.execute(INVITES_MIGRATION.read_text())
                 await c.execute(MIGRATION.read_text())          # idempotent: a second run must change nothing and not fail
+                await c.execute(INVITES_MIGRATION.read_text())
             await coro_fn(pool)
         finally:
             await pool.close()
