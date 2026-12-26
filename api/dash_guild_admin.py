@@ -32,6 +32,10 @@ KICK_MEMBERS, BAN_MEMBERS, ADMINISTRATOR = 1 << 1, 1 << 2, 1 << 3
 MANAGE_CHANNELS, MANAGE_GUILD, MANAGE_MESSAGES = 1 << 4, 1 << 5, 1 << 13
 MANAGE_NICKNAMES, MANAGE_ROLES, MODERATE_MEMBERS = 1 << 27, 1 << 28, 1 << 40
 SEND_MESSAGES, CONNECT = 1 << 11, 1 << 20
+CREATE_INVITE, VIEW_CHANNEL = 1 << 0, 1 << 10
+INVITE_AGES = (1800, 3600, 21600, 43200, 86400, 604800, 0)     # seconds Discord's own picker offers; 0 = never expires
+INVITE_USES = (0, 1, 5, 10, 25, 50, 100)                       # 0 = no limit
+INVITE_CHANNEL_TYPES = (0, 2, 5, 13, 15, 16)
 ALL_PERMS = (1 << 53) - 1
 
 # (name, bit, label). Order is the order the dashboard shows them in.
@@ -1137,7 +1141,48 @@ async def mod_delete_messages(D, sess, gid, src):
     return {"ok": True, "message": f"Deleted {done} message(s).{note}", "deleted": done}
 
 
+def _channel_perms(c, ch, uid, role_ids, base):
+    """`base` guild permissions with this channel's overwrites applied, in Discord's order."""
+    if uid == c.owner_id or base & ADMINISTRATOR:
+        return ALL_PERMS
+    rows = {int(o["id"]): (int(o.get("allow") or 0), int(o.get("deny") or 0)) for o in ch.get("permission_overwrites") or []}
+    allow, deny = rows.get(c.gid, (0, 0))
+    perms = (base & ~deny) | allow
+    allow = deny = 0
+    for rid in role_ids:
+        if rid != c.gid and rid in rows:
+            allow, deny = allow | rows[rid][0], deny | rows[rid][1]
+    perms = (perms & ~deny) | allow
+    allow, deny = rows.get(uid, (0, 0))
+    return (perms & ~deny) | allow
+
+
+async def invite_create(D, sess, gid, src):
+    if sess.get("support"):
+        D._fail(403, "Invite links can't be made in a support session.")    # it would let the owner join the server
+    age = _int(D, 86400 if _get(src, "max_age") in (None, "") else _get(src, "max_age"), 0, 604800, "Expiry")
+    uses = _int(D, _get(src, "max_uses") or 0, 0, 100, "Max uses")
+    if age not in INVITE_AGES or uses not in INVITE_USES:
+        D._fail(422, "Pick one of the listed expiry and use limits.")
+    c = await _ctx(D, sess, gid)
+    ch = await _channel_or_fail(D, gid, _get(src, "channel_id"), kinds=INVITE_CHANNEL_TYPES)
+    need = VIEW_CHANNEL | CREATE_INVITE
+    if _channel_perms(c, ch, c.uid, c.my_roles, c.perms) & need != need:
+        D._fail(403, "You need View Channel and Create Invite in that channel.")
+    bot_member = await D._bot_get(f"/guilds/{gid}/members/{c.bot_id}")
+    if _channel_perms(c, ch, c.bot_id, [int(x) for x in bot_member.get("roles", [])], c.bot_perms) & need != need:
+        D._fail(422, "I need View Channel and Create Invite in that channel.")
+    st, data = await _dc(D, "POST", f"/channels/{ch['id']}/invites", reason=_why(sess, "invite create", ch.get("name", "")),
+                         body={"max_age": age, "max_uses": uses, "unique": True})
+    if not _ok(st) or not isinstance(data, dict) or not data.get("code"):
+        _problem(D, st, data, "that invite")
+    # the link itself is not written to the audit log: anyone reading the log could join with it
+    await _record(D, sess, gid, "channels", "Invite link created", None, f"#{ch.get('name', '')}")
+    return {"ok": True, "message": "Invite link created.", "url": f"https://discord.gg/{data['code']}"}
+
+
 HANDLERS = {
+    "invite_create": ("POST", 10, invite_create),
     "members_list": ("GET", 60, members_list),
     "member_profile": ("GET", 60, member_profile),
     "bans_list": ("GET", 30, bans_list),

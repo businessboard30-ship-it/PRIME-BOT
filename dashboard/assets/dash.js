@@ -3030,6 +3030,10 @@
   function renderChannels(gid, main) {
     var tree = h("div", { class: "audit" }), panel = h("div", { class: "card rv", hidden: true }), chans = [];
     var nm = sInp("New channel name"), kind = gaSel([["text", "Text"], ["voice", "Voice"], ["category", "Category"]]), parent = gaSel([["", "No category"]]);
+    var invCh = gaSel([]), invAge = gaSel([["1800", "30 minutes"], ["3600", "1 hour"], ["21600", "6 hours"], ["43200", "12 hours"], ["86400", "1 day"], ["604800", "7 days"], ["0", "Never expires"]], "86400");
+    var invUses = gaSel([["0", "No use limit"], ["1", "1 use"], ["5", "5 uses"], ["10", "10 uses"], ["25", "25 uses"], ["50", "50 uses"], ["100", "100 uses"]]), invLink = sInp("Your invite link appears here");
+    invLink.readOnly = true;
+    invLink.addEventListener("focus", function () { invLink.select(); });
     function cats() { return chans.filter(function (c) { return c.kind === "category"; }); }
     function glyph(c) { return c.kind === "category" ? "\u25be " : c.kind === "voice" || c.kind === "stage" ? "\ud83d\udd0a " : "# "; }
     function rowFor(c) {
@@ -3050,6 +3054,10 @@
       parent.textContent = ""; parent.appendChild(h("option", { value: "", text: "No category" }));
       cats().forEach(function (c) { parent.appendChild(h("option", { value: c.id, text: c.name })); });
       if (!chans.length) tree.appendChild(h("p", { class: "muted", text: "No channels." }));
+      var keep = invCh.value;
+      invCh.textContent = "";
+      chans.forEach(function (c) { if (c.kind !== "category" && c.kind !== "other") invCh.appendChild(h("option", { value: c.id, text: glyph(c) + c.name })); });
+      if (keep) invCh.value = keep;
     }
     function load() { return api("channels_list", { guild_id: gid }).then(function (r) { chans = r.channels; draw(); }).catch(sFail); }
     function editChannel(c) {
@@ -3106,6 +3114,11 @@
     add(main, [sHead("Server", "Channels", "Create, edit, delete and lock channels, set slowmode and fine-tune who can see or speak in each one.", gid),
       h("div", { class: "card rv" }, h("h2", { text: "New channel" }), h("div", { class: "owner-bar" }, nm, kind, parent, sBtn("Create", "primary", function () {
         return api("channel_create", {}, { guild_id: gid, name: nm.value.trim(), kind: kind.value, parent_id: kind.value === "category" ? "" : parent.value }).then(function (x) { toast(x.message, "ok"); nm.value = ""; return load(); }).catch(sFail); }))),
+      h("div", { class: "card rv" }, h("h2", { text: "Invite link" }), h("div", { class: "owner-bar" }, invCh, invAge, invUses, sBtn("Create invite", "primary", function () {
+        return api("invite_create", {}, { guild_id: gid, channel_id: invCh.value, max_age: invAge.value, max_uses: invUses.value }).then(function (x) { invLink.value = x.url; toast(x.message, "ok"); }).catch(sFail); })),
+        h("div", { class: "owner-bar" }, invLink, sBtn("Copy", "ghost", function () {
+          if (!invLink.value) { toast("Create an invite first.", "bad"); return Promise.resolve(); }
+          return navigator.clipboard.writeText(invLink.value).then(function () { toast("Copied.", "ok"); }, function () { invLink.select(); toast("Select the link and copy it.", "bad"); }); }))),
       h("div", { class: "card rv" }, tree), panel]);
     load();
   }
