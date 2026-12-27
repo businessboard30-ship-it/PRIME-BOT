@@ -33,6 +33,7 @@ class GuildActivityCog(commands.Cog):
         self._dormant_prev = None       # None until the first pass: that one is silent
         self._sleep_prev = None         # same, for servers whose nonessential jobs are asleep
         self._stage_prev: dict = {}     # guild id -> deepest sleep stage already logged
+        self._rest_prev = None          # guild id -> rest hours already logged; None until the silent first pass
         ga.tracker.on_wake(self._on_wake)
         self._channel_id = 0
         self._digest_started = False
@@ -117,6 +118,7 @@ class GuildActivityCog(commands.Cog):
             ga.tracker.forget_missing(ids)
             self._report_dormancy()
             self._report_sleep()
+            self._report_rest()
             if ga.tracker.dirty:
                 ga.tracker.dirty = False
                 await db.set_global_setting(self._key, ga.tracker.dump())
@@ -161,6 +163,21 @@ class GuildActivityCog(commands.Cog):
                         "moderation/verification/welcome/gateway unaffected", gid, quiet / 86400, ga.sleep_days())
             se.emit("guild_sleep", str(gid), f"😴 **{g.name if g else gid}** fell asleep: no activity for {quiet / 86400:.1f} days. "
                                               "Promos, reminders and slow feed polls pause there; moderation, verification and welcome stay on.")
+
+    def _report_rest(self) -> None:
+        """One entry each time a server moves to a longer rest (2h, 17h, 34h); never repeated while it stays there. The
+        first pass after a start only records where each server is, so a redeploy doesn't announce them all again."""
+        now = {g.id: ga.tracker.rest_hours(g.id) for g in self.bot.guilds}
+        prev, self._rest_prev = self._rest_prev, now
+        if prev is None:
+            return
+        for gid, hours in now.items():
+            if hours > prev.get(gid, 0):
+                g = self.bot.get_guild(gid)
+                quiet = (ga.tracker.quiet_seconds(gid) or 0) / 3600
+                logger.info("[guild-rest] guild=%s REST %dh: quiet for %.0fh", gid, hours, quiet)
+                se.emit("guild_rest", f"{gid}:{hours}", f"💤 **{g.name if g else gid}** (`{gid}`) is now on **{hours}h rest**: "
+                                                        f"quiet for {quiet:.0f}h.")
 
     async def _log_channel(self):
         """The private log channel in the support server: saved id, then by name, else created. None when not possible."""

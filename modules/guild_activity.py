@@ -289,6 +289,13 @@ class ActivityTracker:
             logger.debug("swallowed exception in ActivityTracker.allow", exc_info=True)
             return True
 
+    def rest_hours(self, guild_id: int) -> int:
+        """The rest level a server is on now: 0 (awake), 2, 17 or 34 hours."""
+        quiet = self.quiet_seconds(guild_id)
+        if quiet is None or not rest_enabled():
+            return 0
+        return next((rest // 3600 for start, rest in REST_TIERS if quiet >= start), 0)
+
     def seed(self, guild_ids: Iterable[int]) -> None:
         """Servers seen for the first time start their quiet-clock now."""
         now = self._clock()
