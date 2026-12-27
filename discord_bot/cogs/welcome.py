@@ -430,6 +430,8 @@ def _suggested_channel(guild: discord.Guild) -> discord.TextChannel | None:
     blind. Prefers the guild's configured system channel (where Discord's
     own join messages go), then falls back to a name match, then the
     first channel the bot can actually post in."""
+    if guild.me is None:      # permissions_for(None) raises; without our own member nothing can be checked
+        return None
     if guild.system_channel and guild.system_channel.permissions_for(guild.me).send_messages:
         return guild.system_channel
     for hint in DEFAULT_CHANNEL_NAME_HINTS:
@@ -1331,6 +1333,9 @@ class WelcomeCog(GuildOnlyCog):
         personal inbox instead of a channel mods/admins can actually see
         together. Now it's a single post, mod-logs-channel only."""
         try:
+            if guild.me is None:    # not loaded yet, or we were just removed: try again on the next daily pass
+                logger.info(f"[v0] welcome nudge skipped, bot member unavailable guild={guild.id}")
+                return
             automod_config = await db.get_automod_config(guild.id, clone_id=clone_id)
             log_channel_id = automod_config.get("log_channel_id")
             log_channel = guild.get_channel(int(log_channel_id)) if log_channel_id else None
