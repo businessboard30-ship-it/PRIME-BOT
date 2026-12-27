@@ -297,6 +297,21 @@ def test_missing_keys_uses_saved_then_environment(monkeypatch):
     assert "GROQ_API_KEY" in oe.missing_keys({"GROQ_API_KEY": None})   # reset in the form: empty after restart
 
 
+def test_cron_secret_test_compares_saved_value_to_active_backend_secret(monkeypatch):
+    import asyncio
+    import config
+    monkeypatch.setattr(config, "CRON_SECRET", "active-cron-secret", raising=False)
+    assert "CRON_SECRET" in oe.TESTABLE
+    assert asyncio.run(oe.test_key("CRON_SECRET", "active-cron-secret")) == (
+        "ok", "matches the backend's active cron secret; Cloudflare's secret must contain this same value"
+    )
+    state, message = asyncio.run(oe.test_key("CRON_SECRET", "different-secret"))
+    assert state == "bad" and "HTTP 401" in message
+    monkeypatch.setattr(config, "CRON_SECRET", "", raising=False)
+    state, message = asyncio.run(oe.test_key("CRON_SECRET", "active-cron-secret"))
+    assert state == "bad" and "no active CRON_SECRET" in message
+
+
 def test_test_key_unknown_provider_never_raises():
     import asyncio
     assert asyncio.run(oe.test_key("DB_KEEPALIVE_CONNS", "3"))[0] == "unknown"
