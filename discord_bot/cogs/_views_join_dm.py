@@ -329,6 +329,9 @@ class JoinDMLayoutView(discord.ui.LayoutView):
         # pages keep Advertise exactly as before. The buttons' custom_ids are unchanged, so DMs
         # that were already sent keep working.
         bottom_children = [] if page == 0 else [_AdvertiseButton(guild_id, clone_id)]
+        if page > 0:    # not page 1: it is already at Discord's 40-component limit
+            from discord_bot.cogs._views_terms import TermsLifetimeButton
+            bottom_children.append(TermsLifetimeButton(guild_id))
         extra_connect_row = None
         if page == 1:
             # Connect lives on page 2 now (page 1 has the More features button in its slot).
@@ -444,7 +447,7 @@ class _RebuiltCopyView(discord.ui.LayoutView):
                     label=component.label, style=discord.ButtonStyle.link,
                     emoji=component.emoji, url=component.url,
                 )
-            if component.custom_id and component.custom_id.startswith("join_dm_"):
+            if component.custom_id and component.custom_id.startswith(("join_dm_", "terms_lifetime:")):
                 return self._button_patch(component.custom_id, component)
             return None
         return None

@@ -24,6 +24,8 @@ from database import db
 from discord_bot.cogs._views_shared import check_wizard_access
 import logging
 
+from discord_bot.cogs._views_terms import TermsLifetimeButton
+
 logger = logging.getLogger(__name__)
 
 DURATION_CHOICES = [
@@ -165,6 +167,8 @@ def build_wizard_view(wizard_message_id: int, draft: dict, premium: bool) -> dis
     start_row.add_item(GiveawayStartButton(wizard_message_id))
     if not premium:
         start_row.add_item(GiveawayGoPremiumButton(wizard_message_id))
+        if draft.get("guild_id"):
+            start_row.add_item(TermsLifetimeButton(draft["guild_id"]))
 
     text = discord.ui.TextDisplay("\n".join(["### 🎉 Create a giveaway", *perm_check.lines(draft.get("guild_id"), draft.get("clone_id")), *render_status_lines(draft, premium)]))
     for item in (

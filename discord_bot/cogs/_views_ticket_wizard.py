@@ -22,6 +22,8 @@ from database import db
 from discord_bot.cogs._views_shared import check_wizard_access
 import logging
 
+from discord_bot.cogs._views_terms import TermsLifetimeButton
+
 logger = logging.getLogger(__name__)
 
 MAX_MESSAGE_LEN = 300
@@ -169,6 +171,7 @@ def build_wizard_view(guild: discord.Guild, config_row: dict, premium: bool) -> 
     post_row.add_item(TicketPostPanelButton(guild_id, clone_id, invoker_id))
     if not premium:
         post_row.add_item(TicketGoPremiumButton(guild_id, clone_id, invoker_id))
+        post_row.add_item(TermsLifetimeButton(guild_id))
 
     # Premium rows
     cats_row = discord.ui.ActionRow()

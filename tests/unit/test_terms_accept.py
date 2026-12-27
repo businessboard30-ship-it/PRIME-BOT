@@ -50,7 +50,7 @@ class FI:
     def __init__(self, user, guild_id=5, clone_id=None):
         self.user, self.guild_id = user, guild_id
         self.guild = SimpleNamespace(name="Cat Club", id=guild_id, leave=AsyncMock())
-        self.client = SimpleNamespace(clone_id=clone_id)
+        self.client = SimpleNamespace(clone_id=clone_id, get_guild=lambda _g: self.guild)
         self.response = SimpleNamespace(send_message=AsyncMock(), edit_message=AsyncMock())
         self.followup = SimpleNamespace(send=AsyncMock())
 
