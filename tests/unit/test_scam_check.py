@@ -196,7 +196,7 @@ def test_report_goes_to_the_modlog_once_and_only_the_asker_can_press(cog, monkey
 
 def test_ai_chat_knows_the_reply_and_mention_method():
     from modules import ai_features as af
-    assert "scam shield" in af.BOT_RULES and "reply" in af.BOT_RULES and "never deletes" in af.BOT_RULES
+    assert "scam shield" in af.BOT_RULES and "reply" in af.BOT_RULES and "DELETES that message" in af.BOT_RULES
 
 
 # ── AI chat must never answer a scam-check request ────────────────────────
