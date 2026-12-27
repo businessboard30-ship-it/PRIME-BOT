@@ -2,7 +2,7 @@
 Production Discord bot built on a single `discord.py` application: server setup
 wizards, moderation and raid protection, leveling with illustrated level cards,
 economy and games, AI tools, anime discovery, a Bots Archive & Directory,
-Discord bot-cloning, and an ads/marketplace.
+Discord bot-cloning, and an ads/marketplace
 
 **Status:** Live | **Platform:** Discord (gateway) | **Host:** Railway (or any
 always-on process host — NOT Vercel/serverless, see note below)
