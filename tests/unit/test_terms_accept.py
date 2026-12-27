@@ -74,7 +74,7 @@ def test_accept_button_for_an_admin_records_and_closes_the_wizard(monkeypatch):
     i = FI(member(manage_guild=True))
     run(v.TermsAcceptButton(5).callback(i))
     kw = i.response.edit_message.await_args.kwargs
-    assert "accepted" in kw["embed"].title and all(c.style == discord.ButtonStyle.link for c in kw["view"].children)
+    assert "accepted" in kw["embed"].title and [c.custom_id for c in kw["view"].children if getattr(c, "item", c).style != discord.ButtonStyle.link] == ["terms_lifetime:5"]
     i.followup.send.assert_not_awaited()
 
 
@@ -118,7 +118,7 @@ def test_wizard_message_has_links_to_the_site_and_is_persistent():
     ids = [getattr(c, "custom_id", None) for c in view.children]
     assert "terms_accept:5" in ids and "terms_decline:5" in ids
     assert {c.url for c in view.children if getattr(c, "url", None)} == {ta.terms_url(), ta.privacy_url()}
-    assert len(v.DYNAMIC_ITEMS) == 2
+    assert len(v.DYNAMIC_ITEMS) == 3
 
 
 def _guild(channels, system=None):
@@ -167,3 +167,13 @@ def test_join_flow_posts_the_wizard_before_the_welcome_wizard_and_registers_the_
     src = Path(__file__).resolve().parents[2].joinpath("discord_bot/bot.py").read_text()
     assert src.index("terms_accept.post_on_join") < src.index("post_setup_wizard_on_join(guild)")
     assert "TERMS_DYNAMIC_ITEMS" in src and src.count("TERMS_DYNAMIC_ITEMS") == 2
+
+
+def test_lifetime_button_opens_the_lifetime_checkout(monkeypatch):
+    from discord_bot.cogs import _views_premium as vp
+    checkout = AsyncMock()
+    monkeypatch.setattr(vp, "_start_plan_checkout", checkout)
+    i = FI(member())                                     # anyone may pay, no Manage Server needed
+    i.response.defer = AsyncMock()
+    run(v.TermsLifetimeButton(5).callback(i))
+    checkout.assert_awaited_once_with(i, i.guild, None, "premium_lifetime")
