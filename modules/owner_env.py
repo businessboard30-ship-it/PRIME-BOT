@@ -444,7 +444,7 @@ async def undo(name: str) -> bool:
 TESTABLE = frozenset({
     "GROQ_API_KEY", "GROQ_API_KEY_BACKUP", "GROQ_API_KEY_BACKUP2", "OPENAI_API_KEY", "GEMINI_API_KEY",
     "ANTHROPIC_API_KEY", "YOUTUBE_API_KEY", "CAT_API_KEY", "PAYSTACK_SECRET_KEY", "GUMROAD_ACCESS_TOKEN",
-    "TURNSTILE_SECRET_KEY", "BOT_BUILDER_GITHUB_TOKEN",
+    "TURNSTILE_SECRET_KEY", "BOT_BUILDER_GITHUB_TOKEN", "CRON_SECRET",
     "GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN",
 }) | frozenset(n for n, sp in BY_NAME.items() if sp.kind == "url")   # every address variable can be opened and checked
 
@@ -583,6 +583,16 @@ async def _test_url(name: str, value: str) -> Tuple[str, str]:
 
 async def test_key(name: str, value: str) -> Tuple[str, str]:
     """("ok" | "bad" | "unknown", short text). Never raises, never returns the key."""
+    if name == "CRON_SECRET":
+        # Compare the saved dashboard value with the secret the running API actually uses.
+        # This is deliberately local and read-only: never execute a scheduled job as a test.
+        import config
+        active = str(getattr(config, "CRON_SECRET", "") or "")
+        if not active:
+            return "bad", "the backend has no active CRON_SECRET; configure it in the backend environment and restart"
+        if value != active:
+            return "bad", "does not match the backend's active cron secret (the scheduler will receive HTTP 401)"
+        return "ok", "matches the backend's active cron secret; Cloudflare's secret must contain this same value"
     if name in ("GATEWAY_URL", "GATEWAY_REDIS_URL", "GATEWAY_ADMIN_TOKEN"):
         return await _test_gateway(name, value)
     if name in BY_NAME and BY_NAME[name].kind == "url":
