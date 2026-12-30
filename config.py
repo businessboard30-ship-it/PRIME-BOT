@@ -503,7 +503,8 @@ PREMIUM_PLUS_LEGACY_FEE_USD = 6.99   # existing members keep renewing at what th
 # normal Premium row flagged is_trial (database.start_guild_premium_trial), so nothing else needs to know about it.
 PREMIUM_TRIAL_ENABLED = False
 PREMIUM_TRIAL_DAYS = int(os.getenv("PREMIUM_TRIAL_DAYS", "7"))
-PREMIUM_PLUS_YEARLY_FEE_USD = 59
+PREMIUM_PLUS_YEARLY_FEE_USD = 89
+PREMIUM_PLUS_YEARLY_LEGACY_FEE_USD = 59   # exact old amount still unlocks
 PREMIUM_PLUS_YEARLY_DAYS = 365
 # Plus limits (Premium / free values live next to the features: ai_features.REPLY_CAP_*, scam_vision.*_DAILY).
 PREMIUM_PLUS_REPLY_CAP = 100                 # AI chats per person per day in the server (Premium 30, free 6)

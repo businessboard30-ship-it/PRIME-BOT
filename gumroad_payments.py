@@ -567,7 +567,8 @@ async def _process_gumroad_ping_inner(fields: dict) -> tuple:
     except (TypeError, ValueError):
         paid_cents = 0
     # Yearly honours only the EXACT old amount: a lower "anything from $15" floor would let a stolen 50% code pass.
-    old_price_order = payment_type == "premium_yearly" and paid_cents == old_yearly_cents
+    old_price_order = (payment_type == "premium_yearly" and paid_cents == old_yearly_cents) or (
+        payment_type == "premium_plus_yearly" and paid_cents == round(config.PREMIUM_PLUS_YEARLY_LEGACY_FEE_USD * 100))
     if expected is not None and paid_cents < round(expected * 100) and not old_price_order:
         logger.warning(f"[gumroad] underpaid {reference}: {paid_cents}c < {round(expected * 100)}c")
         return 200, "underpaid"
