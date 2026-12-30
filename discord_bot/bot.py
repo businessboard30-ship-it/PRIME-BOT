@@ -36,6 +36,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from config import DISCORD_BOT_TOKEN, DISCORD_DEV_GUILD_ID, DISCORD_CLONE_ADMIN_IDS
+from modules import primary_bot
 
 
 # ── optional send tracer ────────────────────────────────────────────────────
@@ -259,7 +260,7 @@ class AnimeBotDiscord(commands.Bot):
             self.add_listener(stale_button_listener, "on_interaction")
         except Exception:
             logger.exception("Anime stale-button listener failed to register")
-        if getattr(self, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(self, "clone_id", None)):
             try:
                 import gumroad_autocreate
                 self._gumroad_autocreate_task = asyncio.create_task(gumroad_autocreate.run_forever())
@@ -514,8 +515,8 @@ class AnimeBotDiscord(commands.Bot):
 
         if self.clone_id is not None:
             self._heartbeat_loop.start()
-        else:
-            self._owner_snapshot_loop.start()   # clones never publish; the web shows the main bot
+        if primary_bot.is_primary(self.clone_id):
+            self._owner_snapshot_loop.start()   # only one bot publishes; the web shows that one
 
         # Catch-all for anything Phase 1's per-cog guild_only()/interaction_check
         # doesn't cover (e.g. a raw NoPrivateMessage from a command that has
@@ -1327,7 +1328,7 @@ class AnimeBotDiscord(commands.Bot):
 
     @tasks.loop(seconds=60)
     async def _owner_snapshot_loop(self):
-        """Main bot only: publishes live health / masked logs / masked config for the web owner area."""
+        """Primary bot only: publishes live health / masked logs / masked config for the web owner area."""
         try:
             from modules import admin_snapshot
             await admin_snapshot.publish(self, db)
