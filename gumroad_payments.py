@@ -394,8 +394,8 @@ async def _process_premium_renewal(fields: dict, subscription_id: str, accept_te
         return 200, "product mismatch"
     fee = config.PREMIUM_PLUS_FEE_USD if plan == "premium_plus" else config.PREMIUM_FEE_USD
     label = "Premium Plus" if plan == "premium_plus" else "Premium"
-    if plan == "premium":
-        fee = min(fee, getattr(config, "PREMIUM_LEGACY_FEE_USD", fee))   # existing members at the old price keep renewing
+    legacy = "PREMIUM_PLUS_LEGACY_FEE_USD" if plan == "premium_plus" else "PREMIUM_LEGACY_FEE_USD"
+    fee = min(fee, getattr(config, legacy, fee))   # existing members at the old price keep renewing
     try:
         paid_cents = int(float(fields.get("price", 0)))
     except (TypeError, ValueError):
@@ -548,12 +548,15 @@ async def _process_gumroad_ping_inner(fields: dict) -> tuple:
         return 200, "product mismatch"
 
     expected = expected_price_usd(payment_type)
+    old_yearly_cents = round(config.PREMIUM_YEARLY_LEGACY_FEE_USD * 100)
     if payment_type == "premium_yearly":
         # 50% first-payment code: only the order it was reserved for, by the person it belongs to.
         from premium_discount import discount_for_reference, discounted_usd
         if await discount_for_reference(reference, row["user_id"]):
             expected = discounted_usd()
-    _legacy = {"ultra_welcome_pack": "ULTRA_PACK_LEGACY_FEE_USD", "premium": "PREMIUM_LEGACY_FEE_USD"}.get(payment_type)
+            old_yearly_cents = round(config.PREMIUM_YEARLY_LEGACY_FEE_USD * 50)     # half of the old price
+    _legacy = {"ultra_welcome_pack": "ULTRA_PACK_LEGACY_FEE_USD", "premium": "PREMIUM_LEGACY_FEE_USD",
+               "premium_plus": "PREMIUM_PLUS_LEGACY_FEE_USD"}.get(payment_type)
     if _legacy and expected is not None:
         expected = min(expected, getattr(config, _legacy, expected))   # old price still honoured
     if payment_type == "premium_lifetime" and expected is not None:
@@ -563,7 +566,10 @@ async def _process_gumroad_ping_inner(fields: dict) -> tuple:
         paid_cents = int(float(fields.get("price", 0)))
     except (TypeError, ValueError):
         paid_cents = 0
-    if expected is not None and paid_cents < round(expected * 100):
+    # Yearly honours only the EXACT old amount: a lower "anything from $15" floor would let a stolen 50% code pass.
+    old_price_order = (payment_type == "premium_yearly" and paid_cents == old_yearly_cents) or (
+        payment_type == "premium_plus_yearly" and paid_cents == round(config.PREMIUM_PLUS_YEARLY_LEGACY_FEE_USD * 100))
+    if expected is not None and paid_cents < round(expected * 100) and not old_price_order:
         logger.warning(f"[gumroad] underpaid {reference}: {paid_cents}c < {round(expected * 100)}c")
         return 200, "underpaid"
 

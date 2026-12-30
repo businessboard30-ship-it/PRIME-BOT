@@ -119,6 +119,10 @@ _PLAN_INFO = {
 
 async def _start_plan_checkout(interaction: discord.Interaction, guild, clone_id, plan: str) -> None:
     from payments_manual import start_dual_mode_payment
+    if plan == "premium_ten_year":    # old messages still carry the button; existing owners keep their term
+        await interaction.followup.send("The 10-year plan is no longer sold. Run `/premium` for the current plans.",
+                                        ephemeral=True)
+        return
     name, fee_fn, display_fn = _PLAN_INFO[plan]
     fee = fee_fn()
     row = await db.get_guild_premium(guild.id, clone_id=clone_id)
