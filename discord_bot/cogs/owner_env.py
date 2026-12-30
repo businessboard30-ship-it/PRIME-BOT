@@ -5,6 +5,7 @@ its next start. Owner only, main bot only, and secrets are never shown back: the
 """
 from __future__ import annotations
 
+from modules import primary_bot
 import asyncio
 import logging
 import os
@@ -448,7 +449,7 @@ class OwnerEnvCog(commands.Cog):
         try:
             await self.bot.wait_until_ready()
             await asyncio.sleep(60)
-            if getattr(self.bot, "clone_id", None) is None:
+            if primary_bot.is_primary(getattr(self.bot, "clone_id", None)):
                 await oe.alert_summary()
         except asyncio.CancelledError:
             raise
@@ -459,7 +460,7 @@ class OwnerEnvCog(commands.Cog):
     async def envsetup(self, interaction: discord.Interaction):
         if interaction.user.id not in _owner_ids():
             return await _deny(interaction)
-        if getattr(interaction.client, "clone_id", None) is not None:
+        if not primary_bot.is_primary(getattr(interaction.client, "clone_id", None)):
             return await interaction.response.send_message(
                 "Run this on the main bot. Clones read the same saved settings.", ephemeral=True)
         await interaction.response.defer(ephemeral=True)

@@ -7,6 +7,7 @@ the log server) -> the shared channel id in the database. The MAIN bot is the on
 #bot-logs in the support server, saves the channel id and a webhook to the database, and if it can't it DMs the owner and asks for
 a channel id (reply to the DM with it). Clones never create anything; they just read the database."""
 
+from modules import primary_bot
 import logging
 
 import aiohttp
@@ -40,10 +41,11 @@ class LogChannelCog(commands.Cog):
 
     # ── identity ──
     def _is_main(self) -> bool:
-        return getattr(self.bot, "clone_id", None) is None
+        return primary_bot.is_primary(getattr(self.bot, "clone_id", None))
 
     def _label(self) -> str:
-        return "main bot" if self._is_main() else f"clone #{self.bot.clone_id}"
+        clone_id = getattr(self.bot, "clone_id", None)
+        return "main bot" if clone_id is None else f"clone #{clone_id}"
 
     def _owner_ids(self):
         from config import DISCORD_CLONE_ADMIN_IDS

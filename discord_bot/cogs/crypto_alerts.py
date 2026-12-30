@@ -20,6 +20,7 @@ the alert is still consumed (removed) rather than retried forever, and a
 warning is logged.
 """
 
+from modules import primary_bot
 import logging
 
 import discord
@@ -44,7 +45,7 @@ async def _all_active_alerts() -> list:
 class CryptoAlertsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
-        if getattr(bot, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(bot, "clone_id", None)):
             self._check_alerts.start()
 
     def cog_unload(self):

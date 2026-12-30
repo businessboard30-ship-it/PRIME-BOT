@@ -20,7 +20,7 @@ def test_level_up_pays_coins_and_cannot_break_the_level_up():
 def test_sweeper_cog_is_loaded_main_bot_only_and_adds_no_commands():
     assert 'discord_bot.cogs.card_hub' in _src("discord_bot/bot.py")
     s = _src("discord_bot/cogs/card_hub.py")
-    assert "clone_id\", None) is None" in s                 # clones don't repeat the database-global sweep
+    assert "primary_bot.is_primary(" in s                 # clones don't repeat the database-global sweep
     assert "app_commands" not in s and "@commands.command" not in s
 
 

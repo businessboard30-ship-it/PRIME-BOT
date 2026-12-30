@@ -14,6 +14,7 @@ is an AI turning a sentence into an action:
   * Roles / members at or above the asker's top role (or the bot's) are never touched.
 """
 
+from modules import primary_bot
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Iterable, List, Optional, Tuple
@@ -127,7 +128,7 @@ def is_bot_owner_asker(interaction) -> bool:
     (clones belong to customers). Only consulted for specs/handlers that explicitly opt in (bot_owner_ok)."""
     import config
     uid = getattr(getattr(interaction, "user", None), "id", None)
-    if uid is None or getattr(getattr(interaction, "client", None), "clone_id", None) is not None:
+    if uid is None or not primary_bot.is_primary(getattr(getattr(interaction, "client", None), "clone_id", None)):
         return False
     return uid in set(getattr(config, "DISCORD_CLONE_ADMIN_IDS", ()) or ())
 

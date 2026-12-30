@@ -1,5 +1,6 @@
 """Posts to the #cron-logs channel (never a DM) when a queued /admin broadcast has stopped moving (cron sender not running,
 wrong CRON_SECRET, paused scheduler...). The sender itself can't report that, because it IS what's broken."""
+from modules import primary_bot
 import logging
 
 import discord
@@ -28,7 +29,7 @@ class BroadcastWatchdog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self._alerted: set = set()
-        if getattr(bot, "clone_id", None) is None:      # the main bot owns the queue
+        if primary_bot.is_primary(getattr(bot, "clone_id", None)):      # the main bot owns the queue
             self._loop.start()
 
     def cog_unload(self):

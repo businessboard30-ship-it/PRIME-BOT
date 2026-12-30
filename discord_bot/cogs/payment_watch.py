@@ -1,4 +1,5 @@
 """Runs modules/payment_watch every 30 minutes on the main bot and DMs the owner when payments turn red or recover."""
+from modules import primary_bot
 import asyncio
 import logging
 
@@ -15,7 +16,7 @@ class PaymentWatchCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         # Only the main bot watches: clones share the same database and would send the owner duplicate DMs.
-        if getattr(bot, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(bot, "clone_id", None)):
             self._loop.start()
 
     def cog_unload(self):

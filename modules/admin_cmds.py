@@ -22,6 +22,7 @@ Who counts as "the owner": config.DISCORD_CLONE_ADMIN_IDS, on the MAIN bot only 
 bot_owner_ok override uses -- clones belong to customers). On a clone, a person needs Administrator in that server.
 """
 
+from modules import primary_bot
 import logging
 import re
 from dataclasses import dataclass, field
@@ -128,7 +129,7 @@ def owner_ids() -> frozenset:
 
 def is_bot_owner(user_id, clone_id=None) -> bool:
     """The real bot owner, by Discord user ID, on the main bot only. Never by name or message text."""
-    if clone_id is not None:
+    if not primary_bot.is_primary(clone_id):
         return False
     try:
         return int(user_id) in owner_ids()

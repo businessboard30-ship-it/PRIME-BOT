@@ -174,7 +174,7 @@ def test_batch_limit_and_adoptions_come_first(monkeypatch):
 # ---------- wiring ----------
 def test_cog_runs_it_on_the_main_bot_only_and_the_game_is_untouched():
     src = Path("discord_bot/cogs/cat.py").read_text()
-    assert 'if getattr(self.bot, "clone_id", None) is None:\n            self._backfill.start()' in src
+    assert 'if primary_bot.is_primary(getattr(self.bot, "clone_id", None)):\n            self._backfill.start()' in src
     mod = Path("modules/cat_log_backfill.py").read_text()
     for forbidden in ("cat_wallets", "UPDATE cat_adoptions", "DELETE FROM cat_adoptions", "UPDATE cat_spawns", "DELETE FROM cat_spawns", "INSERT INTO cat_spawns"):
         assert forbidden not in mod

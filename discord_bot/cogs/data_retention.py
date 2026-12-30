@@ -1,5 +1,6 @@
 """Runs the timed purges (modules/data_retention.py). The short flood purge runs in every bot process; the daily purges
 run only on the main bot."""
+from modules import primary_bot
 import logging
 
 from discord.ext import commands, tasks
@@ -20,7 +21,7 @@ class DataRetentionCog(commands.Cog):
         self.daily_loop.cancel()
 
     def _is_main(self) -> bool:
-        return not getattr(self.bot, "clone_id", None)
+        return primary_bot.is_primary(getattr(self.bot, "clone_id", None))
 
     @tasks.loop(minutes=5)
     async def flood_loop(self):

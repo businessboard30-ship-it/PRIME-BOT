@@ -84,5 +84,5 @@ def test_cat_market_numbers_come_from_the_one_market():
 def test_expiry_sweep_runs_on_the_main_bot_only():
     src = (ROOT / "discord_bot/cogs/cat.py").read_text()
     start = src.index("self._market_sweep.start()")
-    assert src.rfind("clone_id\", None) is None", 0, start) > src.rfind("def ", 0, start) - 4000
+    assert src.rfind("primary_bot.is_primary(", 0, start) > src.rfind("def ", 0, start) - 4000
     assert "_market_sweep.cancel()" in src and "market.expire_due_ids()" in src

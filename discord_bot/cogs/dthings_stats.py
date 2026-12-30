@@ -21,6 +21,7 @@ Rate limits (per dsc.sh docs): 1 request/minute per endpoint, 30/min per token.
 Every request is best-effort: failures are logged and retried on the next tick.
 """
 
+from modules import primary_bot
 import asyncio
 import logging
 
@@ -107,7 +108,7 @@ class DthingsStatsCog(commands.Cog):
         return str(me) if me is not None else ""
 
     def _is_clone(self) -> bool:
-        return getattr(self.bot, "clone_id", None) is not None
+        return not primary_bot.is_primary(getattr(self.bot, "clone_id", None))
 
     @property
     def enabled(self) -> bool:

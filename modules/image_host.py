@@ -6,6 +6,7 @@ somewhere else with `/admin hostingchannel` (stored as the global setting `image
 reach that channel falls back to the default (config.IMAGE_HOST_CHANNEL_ID), so one unreachable channel can no longer
 silently turn every custom background into the stock card.
 """
+from modules import primary_bot
 import asyncio
 import io
 import logging
@@ -614,7 +615,7 @@ async def rehost_other_clones(bot) -> Optional[dict]:
     Only the pointer on each server's own row changes (same compare-and-set as the normal mover); the image is re-posted, nothing is deleted,
     and no row is copied into another clone's tables. A few servers at a time with pauses. Posts a summary to the clone log channel."""
     from modules import main_bot_guard as mb
-    if not mb.is_main(getattr(bot, "clone_id", None)):
+    if not primary_bot.is_primary(getattr(bot, "clone_id", None)):
         return None
     from database import db
     total = {"clones": 0, "checked": 0, "already_ok": 0, "moved": 0, "waiting": 0, "failed": []}
