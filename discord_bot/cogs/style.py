@@ -42,6 +42,8 @@ from database import db
 from modules.ai_features import ai_chat, check_ai_usage_limit
 from modules.superbot_adapter import get_user_tier
 
+from discord_bot.cogs._views_terms import TermsLifetimeButton
+
 logger = logging.getLogger(__name__)
 
 AI_PROMPT_CONTEXT = (
@@ -492,7 +494,7 @@ class _StyleWizard(discord.ui.LayoutView):
         if self.ideas:
             container.add_item(discord.ui.ActionRow(_WizIdeaSelect(self)))
         if self.locked and not self.premium_active:
-            container.add_item(discord.ui.ActionRow(_WizGoPremiumButton(self)))
+            container.add_item(discord.ui.ActionRow(_WizGoPremiumButton(self), TermsLifetimeButton(self.guild_id)))
         container.add_item(discord.ui.ActionRow(
             _WizEditTextButton(self), _WizAIButton(self), _WizAllFontsButton(self), _WizModeButton(self),
             _WizApplyButton(self),

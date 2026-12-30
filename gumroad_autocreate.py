@@ -37,6 +37,7 @@ REFRESH_SECONDS = 60
 RETRY_SECONDS = 6 * 3600
 PRICE_CHECK_SECONDS = 3600
 _lifetime_synced = None   # last price Gumroad accepted for the lifetime product
+_ultra_synced = None      # same, for the Customize Card (custom welcome background) product
 
 def _bot_builder_price():
     from modules import bot_builder as bb
@@ -297,14 +298,9 @@ async def _sync_saved_yearly_product(session: aiohttp.ClientSession, token: str)
         logger.exception("[gumroad-auto] yearly product sync request failed for %s", product_id)
 
 
-async def sync_lifetime_price() -> None:
-    """Keep Gumroad's lifetime price equal to ours (the Christmas offer starting and ending)."""
-    global _lifetime_synced
-    ptype = "premium_lifetime"
+async def _push_price(ptype: str, cents: int, label: str) -> bool:
+    """Set one existing Gumroad product's price. True once Gumroad accepted it; the owner is told once per price if not."""
     token = config.GUMROAD_ACCESS_TOKEN
-    cents = _cents(ptype)
-    if not token or cents == _lifetime_synced:
-        return
     await load_runtime(force=True)
     product_id = id_for(ptype)
     # A hand-set link with no ID may point at a different product than the saved one: never guess.
@@ -312,26 +308,44 @@ async def sync_lifetime_price() -> None:
     if manual:
         reason = "a product link is set by hand without its ID"
     elif not product_id:
-        return                                   # not created yet; the next check picks it up
+        return False                             # not created yet; the next check picks it up
     else:
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=20)) as s:
                 async with s.put(f"{API}/{product_id}", data={"access_token": token, "price": cents}) as r:
                     data = await r.json(content_type=None)
             if (data or {}).get("success"):
-                _lifetime_synced = cents
-                logger.info("[gumroad-auto] lifetime price set to %s cents", cents)
-                return
+                logger.info("[gumroad-auto] %s price set to %s cents", label, cents)
+                return True
             reason = f"Gumroad said: {str(data)[:120]}"
         except Exception as exc:
-            logger.exception("[gumroad-auto] lifetime price update failed")
+            logger.exception("[gumroad-auto] %s price update failed", label)
             reason = type(exc).__name__
-    key = f"gumroad_auto_price_notified:{cents}"
+    # the lifetime key keeps its old name so an alert already sent isn't repeated
+    suffix = "" if ptype == "premium_lifetime" else f":{ptype}"
+    key = f"gumroad_auto_price_notified{suffix}:{cents}"
     if not await db.get_global_setting(key):
         from gumroad_payments import _alert_owner
-        await _alert_owner(f"\u26a0\ufe0f Couldn't set the Lifetime price on Gumroad to **${cents / 100:g}** ({reason}). "
+        await _alert_owner(f"\u26a0\ufe0f Couldn't set the {label} price on Gumroad to **${cents / 100:g}** ({reason}). "
                            "Please change it by hand.")
         await db.set_global_setting(key, "1")
+    return False
+
+
+async def sync_lifetime_price() -> None:
+    """Keep Gumroad's lifetime price equal to ours (the Christmas offer starting and ending)."""
+    global _lifetime_synced
+    cents = _cents("premium_lifetime")
+    if config.GUMROAD_ACCESS_TOKEN and cents != _lifetime_synced and await _push_price("premium_lifetime", cents, "Lifetime"):
+        _lifetime_synced = cents
+
+
+async def sync_ultra_price() -> None:
+    """Keep Gumroad's Customize Card price equal to config.ULTRA_PACK_FEE_USD."""
+    global _ultra_synced
+    cents = int(round(float(config.ULTRA_PACK_FEE_USD) * 100))
+    if config.GUMROAD_ACCESS_TOKEN and cents != _ultra_synced and await _push_price("ultra_welcome_pack", cents, "Customize Card"):
+        _ultra_synced = cents
 
 
 async def ensure_products() -> bool:
@@ -402,6 +416,7 @@ async def run_forever() -> None:
             if not ready:
                 ready = await ensure_products()
             await sync_lifetime_price()
+            await sync_ultra_price()
         except asyncio.CancelledError:
             raise
         except Exception:

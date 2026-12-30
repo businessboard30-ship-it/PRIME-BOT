@@ -127,13 +127,18 @@ class TermsLifetimeButton(discord.ui.DynamicItem[discord.ui.Button], template=_L
         return cls(int(match.group(1)))
 
     async def callback(self, interaction: discord.Interaction):
-        if interaction.guild_id != self.guild_id or interaction.guild is None:
+        # Also used in the join DM, where the interaction has no server: the button's own id says which one.
+        if interaction.guild_id not in (None, self.guild_id):
             await interaction.response.send_message("This button isn't for this server.", ephemeral=True)
+            return
+        guild = interaction.client.get_guild(self.guild_id)
+        if guild is None:
+            await interaction.response.send_message("I'm not in that server any more.", ephemeral=True)
             return
         from discord_bot.cogs._views_premium import _start_plan_checkout
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            await _start_plan_checkout(interaction, interaction.guild, getattr(interaction.client, "clone_id", None),
+            await _start_plan_checkout(interaction, guild, getattr(interaction.client, "clone_id", None),
                                        "premium_lifetime")
         except Exception:
             logger.exception("[terms] couldn't open the lifetime checkout for guild %s", self.guild_id)
