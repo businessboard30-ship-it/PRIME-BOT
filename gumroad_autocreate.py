@@ -38,6 +38,7 @@ RETRY_SECONDS = 6 * 3600
 PRICE_CHECK_SECONDS = 3600
 _lifetime_synced = None   # last price Gumroad accepted for the lifetime product
 _ultra_synced = None      # same, for the Customize Card (custom welcome background) product
+_yearly_synced = None     # same, for Premium Yearly
 
 def _bot_builder_price():
     from modules import bot_builder as bb
@@ -348,6 +349,14 @@ async def sync_ultra_price() -> None:
         _ultra_synced = cents
 
 
+async def sync_yearly_price() -> None:
+    """Keep Gumroad's Premium Yearly price equal to config.PREMIUM_YEARLY_FEE_USD."""
+    global _yearly_synced
+    cents = _cents("premium_yearly")
+    if config.GUMROAD_ACCESS_TOKEN and cents != _yearly_synced and await _push_price("premium_yearly", cents, "Premium Yearly"):
+        _yearly_synced = cents
+
+
 async def ensure_products() -> bool:
     """One pass. Returns True when every plan has a usable link."""
     await load_runtime(force=True)
@@ -417,6 +426,7 @@ async def run_forever() -> None:
                 ready = await ensure_products()
             await sync_lifetime_price()
             await sync_ultra_price()
+            await sync_yearly_price()
         except asyncio.CancelledError:
             raise
         except Exception:

@@ -50,7 +50,7 @@ def test_owner_dm_text_for_plus_membership(monkeypatch):
     asyncio.run(ga._notify_owner_once("premium_plus", "test"))
     asyncio.run(ga._notify_owner_once("premium_plus", "test"))      # only once
     assert len(sent) == 1
-    assert "Server Premium Plus - Monthly" in sent[0] and "6.99" in sent[0] and "Membership" in sent[0]
+    assert "Server Premium Plus - Monthly" in sent[0] and "9.99" in sent[0] and "Membership" in sent[0]
 
 
 def test_migration_is_additive_and_wired():

@@ -481,9 +481,10 @@ PREMIUM_REMINDER_DAYS = 3
 PREMIUM_WINBACK_ENABLED = os.getenv("PREMIUM_WINBACK_ENABLED", "1").strip().lower() not in ("0", "false", "off", "no")   # one-time "Premium ended" DM
 
 # Longer Premium plans (one-time payments, per server, same perks as monthly).
-# Yearly = $15 (about 79% off 12 x the $5.99 monthly price). Lifetime is stored as a
+# Yearly = $49 (about 32% off 12 x the $5.99 monthly price). Lifetime is stored as a
 # far-future expiry (100 years), so no schema change and reminders never fire.
-PREMIUM_YEARLY_FEE_USD = 15
+PREMIUM_YEARLY_FEE_USD = 49
+PREMIUM_YEARLY_LEGACY_FEE_USD = 15   # checkouts opened, or Gumroad still charging, the old price still unlock
 PREMIUM_YEARLY_DAYS = 365
 PREMIUM_TEN_YEAR_FEE_USD = 45
 PREMIUM_TEN_YEAR_DAYS = 3650
@@ -495,7 +496,8 @@ PREMIUM_LIFETIME_THRESHOLD_DAYS = 365 * 50  # expiry further out than this == li
 # (AI chat, AI image scam checks). Monthly (Gumroad membership / Paystack 30 days per payment) and Yearly
 # (one-time). No lifetime on purpose: it carries ongoing AI costs. Buying Plus also keeps Premium active for the
 # same period (database.activate_guild_plus), so nothing that checks Premium needs to know about Plus.
-PREMIUM_PLUS_FEE_USD = 6.99
+PREMIUM_PLUS_FEE_USD = 9.99
+PREMIUM_PLUS_LEGACY_FEE_USD = 6.99   # existing members keep renewing at what they signed up for
 # Free Premium trial: SWITCHED OFF (owner decision, Dec 2026). The PREMIUM_TRIAL_ENABLED environment variable is deliberately
 # ignored so a leftover value on Railway cannot turn it back on; to bring the trial back, change this line. When it was on: one per server, ever, started from the Premium screen by someone with Manage Server. It is a
 # normal Premium row flagged is_trial (database.start_guild_premium_trial), so nothing else needs to know about it.
