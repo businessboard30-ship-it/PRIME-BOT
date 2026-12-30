@@ -26,7 +26,7 @@ def test_parse_meme_keeps_safe_images_only():
 
 def test_ultra_price_matches_gumroad_and_old_price_still_accepted():
     import config
-    assert config.ULTRA_PACK_FEE_USD == 4.99 and config.ULTRA_PACK_LEGACY_FEE_USD == 1.99
+    assert config.ULTRA_PACK_FEE_USD == 2.99 and config.ULTRA_PACK_LEGACY_FEE_USD == 1.99
 
 
 def test_meme_button_registered_once():

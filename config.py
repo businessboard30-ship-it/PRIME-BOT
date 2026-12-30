@@ -312,7 +312,7 @@ ANIME_PLUS_PRODUCT_DESCRIPTION = "Follow up to 50 anime, DM alerts and quiet hou
 # separate flag/price so a guild can own one without the other. Priced
 # as a low-cost add-on for arbitrary custom branding, not a fixed
 # preset look.
-ULTRA_PACK_FEE_USD = 4.99
+ULTRA_PACK_FEE_USD = 2.99      # gumroad_autocreate.sync_ultra_price() pushes this to the Gumroad product
 # Keep the previous minimum temporarily so checkouts started before the Gumroad repricing can still complete.
 # Remove this compatibility price after any pending old-price checkouts have expired.
 ULTRA_PACK_LEGACY_FEE_USD = 1.99
