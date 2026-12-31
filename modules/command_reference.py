@@ -49,9 +49,9 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
     ("/voicexp", "/voicexp ...", "Configure voice-channel XP", "manage_guild"),
     ("/linkbutton", "/linkbutton ...", "Custom labeled link buttons for this server", "manage_guild"),
     ("/autoresponder", "/autoresponder ...", "Manage auto-responses", "manage_guild"),
-    ("/announce", "/announce channel:#chan message:<text> time:<when>", "Schedule an announcement in a channel", "manage_guild"),
+    ("/announce create", "/announce create channel:#chan message:<text> in_minutes:<n>", "Schedule an announcement in a channel", "manage_guild"),
     ("/announcements", "/announcements", "List this server's scheduled announcements", "manage_guild"),
-    ("/cancelannouncement", "/cancelannouncement id:<id>", "Cancel a scheduled announcement", "manage_guild"),
+    ("/announce cancel", "/announce cancel announcement_id:<id>", "Cancel a scheduled announcement", "manage_guild"),
     ("/serversetup", "/serversetup", "Guided setup wizard for this bot's features", None),
     ("/animecategory", "/animecategory ...", "Manage your saved anime categories", None),
 
@@ -87,8 +87,6 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
 
     # --- AI tools ---
     ("/aichat", "/aichat message:<text>", "Chat with the AI (anime questions, recommendations, or anything)", None),
-    ("/newchat", "/newchat", "Start a fresh AI conversation (clears prior context)", None),
-    ("/endchat", "/endchat", "End your active AI conversation", None),
     ("/aiimage", "/aiimage prompt:<text> style:<anime|realistic|3d>", "Generate an image from a text prompt", None),
     ("/aistatus", "/aistatus", "Check your daily AI usage", None),
     ("/aistore", "/aistore ...", "AI Store — chat with paid AI personas", None),
@@ -124,7 +122,6 @@ COMMANDS: list[tuple[str, str, str, Optional[str]]] = [
     # --- Owner-only (bot owner, not server admin) ---
     ("/admin", "/admin ...", "[Owner] Bot administration — servers, find, monetize, feedback, hostingchannel, scamchannel, payments (approve/reject/assign/pending/mode), broadcast (send/status), bump", "owner_only"),
     ("/autopost", "/autopost ...", "Periodic bot self-promo posts in this server", "owner_only"),
-    ("/autopostcontent", "/autopostcontent ...", "[Owner] Manage the shared autopost content library", "owner_only"),
 ]
 
 

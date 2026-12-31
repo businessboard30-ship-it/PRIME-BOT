@@ -14,7 +14,8 @@ from modules import ai_command_guard as guard
 from modules.ai_command_allowlist import AI_COMMANDS
 
 AI_ONLY_PATHS = {"setup bulk-create", "setup bulk-delete", "setup dedupe-channels", "messages user-purge", "messages user-scan",
-                 "role create", "role bulk-create", "role bulk-delete"}
+                 "role create", "role bulk-create", "role bulk-delete",
+                 "newchat", "endchat"}
 
 
 def test_exactly_the_expected_specs_are_ai_only():

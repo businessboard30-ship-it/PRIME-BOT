@@ -50,6 +50,7 @@ import random
 import subprocess
 import time
 
+from typing import Optional
 import discord
 from discord import app_commands
 from discord.ext import commands, tasks
@@ -359,22 +360,14 @@ class MusicCog(GuildOnlyCog):
         
         return url  # Fall back to original if refresh fails or no entry data
 
-    @app_commands.command(name="activate-pro", description="[Owner] Activate the Music Pro upgrade for this server after confirming payment")
-    async def activate_pro(self, interaction: discord.Interaction):
-        """No Selar webhook is wired up — the Upgrade to Pro button's URL
-        has the guild ID baked into it (fullname=Server-<id>, see
-        music_pro_payment_url_for_guild in config.py) specifically so
-        whoever checks the Selar dashboard can match an incoming payment
-        back to a server, then come run this command to flip it. Same
-        owner-or-clone-admin gate as /set-storage-channel."""
-        if interaction.guild is None:
-            await interaction.response.send_message("This only works in a server.", ephemeral=True)
-            return
-        if interaction.user.id not in DISCORD_CLONE_ADMIN_IDS and interaction.user.id != interaction.guild.owner_id:
-            await interaction.response.send_message("Only the server owner can activate Pro.", ephemeral=True)
+    async def activate_pro(self, interaction: discord.Interaction, guild_id: Optional[int] = None):
+        """Run by the BOT owner (/admin tools activate-pro) after confirming a payment."""
+        guild_id = guild_id or interaction.guild_id
+        if interaction.user.id not in DISCORD_CLONE_ADMIN_IDS or guild_id is None:
+            await interaction.response.send_message("Only the bot owner can activate Pro.", ephemeral=True)
             return
         clone_id = _clone_id_of(self.bot)
-        await db.set_guild_pro(interaction.guild.id, True, interaction.user.id, clone_id=clone_id)
+        await db.set_guild_pro(guild_id, True, interaction.user.id, clone_id=clone_id)
         await interaction.response.send_message(
             "✅ **Pro activated** for this server — every member now gets unlimited listens, uploads, and downloads.",
             ephemeral=True,
@@ -413,7 +406,7 @@ class MusicCog(GuildOnlyCog):
         if not allowed:
             return (
                 f"you've hit today's free listen limit ({config.MUSIC_FREE_DAILY_LISTENS}/day) — "
-                f"ask an admin to run /activate-pro ({config.MUSIC_PRO_PRICE_LABEL}) for unlimited listens"
+                f"contact bot support to upgrade ({config.MUSIC_PRO_PRICE_LABEL}) for unlimited listens"
             )
 
         try:
@@ -477,7 +470,7 @@ class MusicCog(GuildOnlyCog):
         if not allowed:
             return (
                 f"you've hit today's free listen limit ({config.MUSIC_FREE_DAILY_LISTENS}/day) — "
-                f"ask an admin to run /activate-pro ({config.MUSIC_PRO_PRICE_LABEL}) for unlimited listens"
+                f"contact bot support to upgrade ({config.MUSIC_PRO_PRICE_LABEL}) for unlimited listens"
             )
 
         # CRITICAL: Refresh Discord CDN URLs if they're stale — they expire in ~24h

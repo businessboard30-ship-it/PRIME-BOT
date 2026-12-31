@@ -193,8 +193,8 @@ class AutomationCog(GuildOnlyCog):
     # the slash-command callback through command._do_call.
     AI_CONFIRMED_HANDLERS = {
         "serversetup": "ai_serversetup",
-        "announce": "ai_announce",
-        "cancelannouncement": "ai_cancelannouncement",
+        "announce_create": "ai_announce",
+        "announce_cancel": "ai_cancelannouncement",
     }
 
     @commands.Cog.listener()
@@ -289,8 +289,9 @@ class AutomationCog(GuildOnlyCog):
         card = NavCardView("Auto-responders", lines, discord.Color.blurple(), buttons)
         await interaction.followup.send(view=card, ephemeral=True)
 
-    @app_commands.command(name="announce", description="Schedule an announcement in a channel")
-    @app_commands.guild_only()
+    announce_group = app_commands.Group(name="announce", description="Schedule or cancel announcements", guild_only=True)
+
+    @announce_group.command(name="create", description="Schedule an announcement in a channel")
     @app_commands.describe(
         channel="Channel to post in", message="What to post",
         in_minutes="Send this many minutes from now",
@@ -363,8 +364,7 @@ class AutomationCog(GuildOnlyCog):
         card = NavCardView("Scheduled announcements", lines, discord.Color.blurple(), buttons)
         await interaction.followup.send(view=card, ephemeral=True)
 
-    @app_commands.command(name="cancelannouncement", description="Cancel a scheduled announcement")
-    @app_commands.guild_only()
+    @announce_group.command(name="cancel", description="Cancel a scheduled announcement")
     async def cancel_announcement(self, interaction: discord.Interaction, announcement_id: int):
         await interaction.response.defer(ephemeral=True)
         lang = await get_lang(interaction)

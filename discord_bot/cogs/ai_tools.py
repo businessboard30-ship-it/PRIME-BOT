@@ -87,6 +87,19 @@ logger = logging.getLogger(__name__)
 IMAGE_STYLES = ["anime", "realistic", "3d"]
 
 
+class NewChatButton(discord.ui.Button):
+    def __init__(self, owner_id: int):
+        super().__init__(label="New chat", style=discord.ButtonStyle.secondary, emoji="🆕")
+        self.owner_id = owner_id
+
+    async def callback(self, interaction: discord.Interaction):
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message("Only the person who started this chat can reset it.", ephemeral=True)
+            return
+        await db.start_ai_chat_session(interaction.user.id)
+        await interaction.response.send_message("🆕 Started a new conversation. Use `/aichat` to keep chatting.", ephemeral=True)
+
+
 class QuitChatButton(discord.ui.Button):
     """Red 'Quit Chat' button attached to every AI reply. Ends the user's
     active session on tap; if they never tap it, replying to the message
@@ -120,8 +133,10 @@ def premium_view() -> discord.ui.View:
 
 
 def ai_reply_view(cog, owner_id: int) -> NavView:
-    # Quit Chat button removed from replies (chat clutter); /endchat still works.
-    return NavView([ActionButton("Usage", discord.ButtonStyle.secondary, cog, "aistatus", emoji="📊")])
+    view = NavView([ActionButton("Usage", discord.ButtonStyle.secondary, cog, "aistatus", emoji="📊")])
+    view.add_item(NewChatButton(owner_id))
+    view.add_item(QuitChatButton(owner_id))
+    return view
 
 
 def _support_button() -> Optional[discord.ui.Button]:
@@ -1840,7 +1855,7 @@ class AIToolsCog(commands.Cog):
         session_id = await db.start_ai_chat_session(interaction.user.id)
         await interaction.response.send_message(
             "🆕 Started a new conversation — I won't recall anything before this. "
-            "Use `/aichat` to keep chatting, `/endchat` when you're done. (Replying to my messages works too, with its own daily cap.)",
+            "Use `/aichat` to keep chatting. (Replying to my messages works too, with its own daily cap.)",
             ephemeral=True,
         )
 

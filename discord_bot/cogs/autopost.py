@@ -9,7 +9,7 @@ Two separate surfaces, on purpose (see database.py's discord_autopost_config
   picker here: every guild that has autopost on cycles through the SAME
   rotating content library, just like a single bot's "did you know" tips
   rotation looks the same everywhere it's installed.
-- `/autopostcontent add|list|remove` — bot-owner-only (DISCORD_CLONE_ADMIN_IDS),
+- `/admin tools autopost-*` — bot-owner-only (DISCORD_CLONE_ADMIN_IDS),
   manages that shared content library: one row per {category, title, body,
   example_command}. Different post each cycle, different command/feature
   highlighted, different guidelines/usage each time — so it doesn't repeat
@@ -142,14 +142,7 @@ class AutopostCog(commands.Cog):
             ephemeral=True,
         )
 
-    # ── /autopostcontent (bot-owner-managed shared library) ────────────
-    autopostcontent = app_commands.Group(name="autopostcontent", description="[Owner] Manage the shared autopost content library")
-
-    @autopostcontent.command(name="add", description="[Owner] Add a post to the autopost rotation")
-    @app_commands.describe(
-        category="Short category tag, e.g. 'moderation'", title="Post title",
-        body="Post body text", example_command="Optional example command, e.g. '/warn'"
-    )
+    # ── /admin tools autopost-* (bot-owner-managed shared library) ────────────
     async def content_add(self, interaction: discord.Interaction, category: str, title: str, body: str,
                            example_command: str = None):
         await interaction.response.defer(ephemeral=True)
@@ -159,7 +152,6 @@ class AutopostCog(commands.Cog):
         content_id = await db.add_discord_autopost_content(category, title, body, example_command, interaction.user.id)
         await interaction.followup.send(f"✅ Added content #{content_id}.", ephemeral=True)
 
-    @autopostcontent.command(name="list", description="[Owner] List the autopost content library")
     async def content_list(self, interaction: discord.Interaction):
         await interaction.response.defer(ephemeral=True)
         if not _is_bot_owner(interaction.user.id):
@@ -173,8 +165,6 @@ class AutopostCog(commands.Cog):
         embed = discord.Embed(color=discord.Color.blurple(), title="Autopost Content Library", description="\n".join(lines)[:4000])
         await interaction.followup.send(embed=embed, ephemeral=True)
 
-    @autopostcontent.command(name="remove", description="[Owner] Remove a post from the autopost rotation")
-    @app_commands.describe(content_id="The # shown in /autopostcontent list")
     async def content_remove(self, interaction: discord.Interaction, content_id: int):
         await interaction.response.defer(ephemeral=True)
         if not _is_bot_owner(interaction.user.id):
