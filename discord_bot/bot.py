@@ -346,6 +346,7 @@ class AnimeBotDiscord(commands.Bot):
         await self.load_extension("discord_bot.cogs.confessions")
         await self.load_extension("discord_bot.cogs.memes")
         await self.load_extension("discord_bot.cogs.movies")
+        await self.load_extension("discord_bot.cogs.takeover_report")
         await self.load_extension("discord_bot.cogs.clone_health")
         await self.load_extension("discord_bot.cogs.api_watch")        # DMs the owner if the API service is down
         await self.load_extension("discord_bot.cogs.log_channel")   # posts logs to LOG_CHANNEL_ID (off when unset)
