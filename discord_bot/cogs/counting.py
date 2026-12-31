@@ -3,7 +3,7 @@
 """
 Counting game.
 
-NO slash command: it is set up from the join DM's "More features" screen (Counting) and everything runs from one
+Set up with /counting (also the join DM's "More features" screen or /serversetup); everything runs from one
 persistent Components V2 panel. Members just count in the chosen channel: one number each, never the same person
 twice in a row. ✅ on a right number, ❌ and a fresh start from 1 on a wrong one.
 
@@ -23,6 +23,7 @@ import time
 from typing import Dict, Optional
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from discord_bot.cogs.birthdays import _Fixed, _admin, _clone, _is_premium, _premium_gate
@@ -313,6 +314,24 @@ DYNAMIC_ITEMS = (PickChannelSelect, CreateChannelButton, ToggleButton, StatsButt
 # ── the cog ─────────────────────────────────────────────────────────────
 
 class CountingCog(commands.Cog):
+    @app_commands.command(name="counting", description="Counting game: see the next number, or set it up (admins)")
+    @app_commands.guild_only()
+    async def counting_command(self, interaction: discord.Interaction):
+        from discord_bot.cogs.birthdays import _is_premium
+        await interaction.response.defer(ephemeral=True)
+        clone_id = getattr(self.bot, "clone_id", None)
+        cfg = await store.get_config(interaction.guild_id, clone_id)
+        if interaction.user.guild_permissions.manage_guild:
+            premium = await _is_premium(interaction.guild_id, clone_id)
+            await interaction.followup.send(view=build_setup_view(interaction.guild, cfg, premium), ephemeral=True)
+            return
+        if cfg.get("enabled") and cfg.get("channel_id"):
+            text = (f"🔢 Count in <#{cfg['channel_id']}>. Next number: **{cfg['current'] + 1}**. "
+                    f"Best so far: **{cfg['high_score']}**.")
+        else:
+            text = "Counting isn't set up here yet. Ask a server admin to run `/counting`."
+        await interaction.followup.send(text, ephemeral=True)
+
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.clone_id: Optional[int] = getattr(bot, "clone_id", None)
