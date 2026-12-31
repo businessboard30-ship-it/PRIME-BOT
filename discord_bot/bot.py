@@ -699,8 +699,9 @@ class AnimeBotDiscord(commands.Bot):
         try:
             if guild.me.guild_permissions.manage_guild:
                 existing = await guild.invites()
-                if existing:
-                    return existing[0].url
+                for invite in existing:       # only permanent links are stored
+                    if invite.max_age == 0 and not invite.max_uses and not invite.temporary:
+                        return invite.url
         except (discord.HTTPException, discord.Forbidden):
             pass
 
