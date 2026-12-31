@@ -103,7 +103,7 @@ class NewChatButton(discord.ui.Button):
 class QuitChatButton(discord.ui.Button):
     """Red 'Quit Chat' button attached to every AI reply. Ends the user's
     active session on tap; if they never tap it, replying to the message
-    (on_reply_continue) just keeps the conversation going — no /endchat
+    (on_reply_continue) just keeps the conversation going — nothing else
     needed either way. Kept generic (no cog callback) so it works whether
     session_id came from /aichat or the reply-to-continue listener.
     Locked to the original asker — anyone else tapping it gets a rejection
@@ -1849,23 +1849,6 @@ class AIToolsCog(commands.Cog):
         # session without the user having to retype /aichat.
         if session_id and sent is not None:
             await db.set_ai_chat_session_last_bot_message(session_id, sent.id)
-
-    @app_commands.command(name="newchat", description="Start a fresh AI conversation (clears prior context)")
-    async def newchat_cmd(self, interaction: discord.Interaction):
-        session_id = await db.start_ai_chat_session(interaction.user.id)
-        await interaction.response.send_message(
-            "🆕 Started a new conversation — I won't recall anything before this. "
-            "Use `/aichat` to keep chatting. (Replying to my messages works too, with its own daily cap.)",
-            ephemeral=True,
-        )
-
-    @app_commands.command(name="endchat", description="End your active AI conversation")
-    async def endchat_cmd(self, interaction: discord.Interaction):
-        ended = await db.end_ai_chat_session(interaction.user.id)
-        if ended:
-            await interaction.response.send_message("👋 Conversation ended — your next `/aichat` will start fresh.", ephemeral=True)
-        else:
-            await interaction.response.send_message("You don't have an active conversation right now.", ephemeral=True)
 
     # ── Reply / DM chat ──────────────────────────────────────────────────
     REPLY_CHAIN_MAX = 6      # messages of reply-chain context (incl. the one replied to)

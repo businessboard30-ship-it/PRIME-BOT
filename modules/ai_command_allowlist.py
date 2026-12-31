@@ -157,8 +157,6 @@ AI_COMMANDS = (
 
     # ── AI ───────────────────────────────────────────────────────────────
     AICommandSpec("aichat", "discord_bot.cogs.ai_tools", False, "Chat with the AI"),
-    AICommandSpec("newchat", "discord_bot.cogs.ai_tools", False, "Start a fresh AI conversation", ai_only=True),
-    AICommandSpec("endchat", "discord_bot.cogs.ai_tools", False, "End the active AI conversation", ai_only=True),
     AICommandSpec("aiimage", "discord_bot.cogs.ai_tools", False, "Generate an image from a text prompt"),
     AICommandSpec("aistatus", "discord_bot.cogs.ai_tools", False, "Check daily AI usage"),
 
