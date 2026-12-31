@@ -1438,7 +1438,14 @@ async def main():
     )
     args = parser.parse_args()
 
-    token = await _resolve_token(args.clone_id)
+    if args.clone_id is None and primary_bot.is_welcome_token(DISCORD_BOT_TOKEN):
+        # Welcome Bot's token set on the bot service: run as clone #1 so its settings and premium are kept.
+        args.clone_id = primary_bot.WELCOME_CLONE_ID
+        sys.argv += ["--clone-id", str(args.clone_id)]   # some modules read the command line
+        token = DISCORD_BOT_TOKEN
+        logger.info("[startup] Welcome Bot token found: running as clone #1")
+    else:
+        token = await _resolve_token(args.clone_id)
 
     # Retry login with real backoff instead of letting the process crash and
     # relying on Railway's restart policy — that restarts almost instantly

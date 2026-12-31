@@ -1,4 +1,4 @@
-"""From the main bot, once: copy its server settings to Welcome Bot and DM the owner the result."""
+"""Once, from the main bot or Welcome Bot: copy its server settings to Welcome Bot and DM the owner the result."""
 import asyncio
 import io
 import json
@@ -49,7 +49,7 @@ class TakeoverReport(commands.Cog):
         self._task = None
 
     async def cog_load(self):
-        if getattr(self.bot, "clone_id", None) is None:
+        if getattr(self.bot, "clone_id", None) in (None, 1):
             self._task = asyncio.create_task(self._run())
 
     async def cog_unload(self):
