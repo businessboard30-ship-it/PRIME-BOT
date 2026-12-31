@@ -2,10 +2,9 @@
 
 Do not switch off the main bot until every item is done.
 
-## The switch
-`PRIMARY_CLONE_ID=1` moves main-only background jobs, owner-only powers and support-server logging to Welcome Bot.
-Before enabling: copy the main bot's variables to the clone's service, make sure Welcome Bot is in the support server
-with permission to manage channels and webhooks, and set the variable on both services. Undo: remove it and restart both.
+## On merge
+Welcome Bot (clone #1) takes over main-only jobs, and main bot server settings are copied to it (never over its own).
+To give the jobs back, set `PRIMARY_CLONE_ID=0`. Copied rows are listed in `takeover_copy_log`.
 
 ## Still tied to the main bot
 - [ ] Main bot server data and premium (not moved by this change)

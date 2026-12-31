@@ -1,4 +1,4 @@
-"""DMs the owner the read-only main-to-Welcome-Bot report, once, from the main bot."""
+"""From the main bot, once: copy its server settings to Welcome Bot and DM the owner the result."""
 import asyncio
 import io
 import json
@@ -9,6 +9,7 @@ from discord.ext import commands
 
 from config import DISCORD_CLONE_ADMIN_IDS
 from database import get_pool
+from modules.takeover_copy import copy_once
 from scripts.main_to_welcome_dry_run import report, summary
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ async def send_once(bot) -> str:
         await conn.execute(_DDL)
         if await conn.fetchval("SELECT 1 FROM takeover_report_sent WHERE version = $1", VERSION):
             return "already sent"
+        copied = await copy_once(conn, 1)
         async with conn.transaction(readonly=True):
             data = await report(conn, 1)
     body = json.dumps(data, indent=2, default=str).encode()
@@ -29,7 +31,8 @@ async def send_once(bot) -> str:
     for owner_id in DISCORD_CLONE_ADMIN_IDS:
         try:
             user = await bot.fetch_user(int(owner_id))
-            await user.send("**Welcome Bot move: preview only, nothing was changed.**\n" + summary(data)[:1500],
+            await user.send(f"**Welcome Bot takeover.** Settings rows copied: {copied['rows']}. Failed: {len(copied['failed'])}. "
+                            "Nothing was deleted or overwritten.\n" + summary(data)[:1500],
                             file=discord.File(io.BytesIO(body), "takeover_report.json"))
             sent = True
         except discord.HTTPException:
