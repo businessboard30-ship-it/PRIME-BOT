@@ -16,6 +16,7 @@ Staying quiet is part of the design:
 """
 from __future__ import annotations
 
+from modules import primary_bot
 import logging
 import time
 from collections import deque
@@ -246,7 +247,7 @@ class CloneHealthCog(commands.Cog):
 
 
 async def setup(bot: commands.Bot):
-    if getattr(bot, "clone_id", None) is not None:
+    if not primary_bot.is_primary(getattr(bot, "clone_id", None)):
         return                                        # main bot only
     await bot.add_cog(CloneHealthCog(bot))
     logger.info("[clone-health] ✅ CloneHealthCog loaded")

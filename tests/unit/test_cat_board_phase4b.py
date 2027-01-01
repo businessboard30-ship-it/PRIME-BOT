@@ -137,7 +137,7 @@ def test_the_expiry_sweep_runs_on_the_main_bot_only_and_there_is_no_new_slash_co
     cog = (ROOT / "discord_bot/cogs/cat.py").read_text()
     assert "_requests_sweep.start()" in cog and "cat_requests.expire_due" in cog
     start = cog.index("_requests_sweep.start()")
-    assert 'getattr(self.bot, "clone_id", None) is None' in cog[start - 700:start]
+    assert 'primary_bot.is_primary(getattr(self.bot, "clone_id", None))' in cog[start - 700:start]
     assert "app_commands" not in (ROOT / "discord_bot/cogs/_views_cat_board.py").read_text()
 
 

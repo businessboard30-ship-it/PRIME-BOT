@@ -1,4 +1,5 @@
 """Runs modules/bot_builder_jobs every 5 minutes on the main bot: activates paid orders, sends reminders, expires and drops."""
+from modules import primary_bot
 import logging
 
 from discord.ext import commands, tasks
@@ -12,7 +13,7 @@ class BotBuilderJobsCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         # Main bot only: clones and built bots share code and must not run these jobs.
-        if getattr(bot, "clone_id", None) is None and not config.BUILT_BOT:
+        if primary_bot.is_primary(getattr(bot, "clone_id", None)) and not config.BUILT_BOT:
             self._loop.start()
 
     def cog_unload(self):

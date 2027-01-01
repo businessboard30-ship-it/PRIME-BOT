@@ -19,6 +19,7 @@ no slot left, the command that doesn't fit is skipped and logged, the bot still 
 Cat button (which only needs fetch_cat_url) keeps working.
 """
 
+from modules import primary_bot
 import asyncio
 import logging
 import random
@@ -444,7 +445,7 @@ class CatCog(commands.Cog):
         self._spawn_gate = AdaptiveSkip(idle_threshold=4, idle_skip=1, max_skip=4, name="cat_spawner")
         self._spawner.start()
         # Writing up old cats in the storage channel: main bot only (the pool and channel are shared by every bot).
-        if getattr(self.bot, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(self.bot, "clone_id", None)):
             self._backfill.start()
             self._ops_flush.start()              # main bot posts every bot's queued health reports to the support server
             self._requests_sweep.start()         # main bot gives back the wager of request-board posts that ran out
@@ -459,7 +460,7 @@ class CatCog(commands.Cog):
         self._spawner.cancel()
         self._backfill.cancel()
         self._health_report.cancel()
-        if getattr(self.bot, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(self.bot, "clone_id", None)):
             self._ops_flush.cancel()
             self._requests_sweep.cancel()
             self._market_sweep.cancel()

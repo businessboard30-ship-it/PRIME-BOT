@@ -17,6 +17,7 @@ Clones never run the loops or handle the buttons (those messages belong to the m
 """
 from __future__ import annotations
 
+from modules import primary_bot
 import logging
 import time
 
@@ -68,7 +69,7 @@ class GuildAtlasCog(commands.Cog):
         self.client = ga.SiteClient(self.settings) if self.settings.enabled else None
         self.monitor = ga.HealthMonitor()
         self._tick = 0
-        self._main = getattr(bot, "clone_id", None) is None
+        self._main = primary_bot.is_primary(getattr(bot, "clone_id", None))
         self._reported: set = set()  # server ids last reported to the site (main bot only)
         self._weblog_channel_id: int = 0
 

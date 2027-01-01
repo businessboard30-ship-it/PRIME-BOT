@@ -14,6 +14,7 @@ After a successful move the rest of the server is handed to the normal takeover 
 """
 from __future__ import annotations
 
+from modules import primary_bot
 import asyncio
 import json
 import logging
@@ -183,7 +184,7 @@ async def _finish_server(g: int, old: int, new: int) -> bool:
 async def run_once(bot, delay: float = START_DELAY) -> None:
     """Called from the main bot's background jobs after a deploy. Does nothing on a clone."""
     from modules import main_bot_guard as mb
-    if not mb.is_main(getattr(bot, "clone_id", None)):
+    if not primary_bot.is_primary(getattr(bot, "clone_id", None)):
         return
     await asyncio.sleep(delay)
     for g, o, n, tables in parse_moves(os.environ.get("CLONE_TABLE_MOVES", DEFAULT_MOVES)):

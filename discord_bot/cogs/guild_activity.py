@@ -6,6 +6,7 @@ Also (main bot only) keeps a private #bot-sleep-log channel in the support serve
 what went to sleep or woke up (loops from modules.sleep_events, servers that turned dormant or active again) and a
 daily summary."""
 
+from modules import primary_bot
 import json
 import logging
 import time
@@ -45,7 +46,7 @@ class GuildActivityCog(commands.Cog):
             self._relay_loop.start()
 
     def _is_main(self) -> bool:
-        return getattr(self.bot, "clone_id", None) is None and se.enabled()
+        return primary_bot.is_primary(getattr(self.bot, "clone_id", None)) and se.enabled()
 
     async def cog_load(self):
         try:        # before any job asks: a restart must not treat resting servers as new

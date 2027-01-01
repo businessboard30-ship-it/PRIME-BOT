@@ -8,6 +8,7 @@ Main bot only: clones share this process and log through the same loggers."""
 
 from __future__ import annotations
 
+from modules import primary_bot
 import logging
 from typing import Optional
 
@@ -96,6 +97,6 @@ class RateLimitAlertsCog(commands.Cog):
 
 
 async def setup(bot: commands.Bot):
-    if getattr(bot, "clone_id", None) is not None:     # main bot only
+    if not primary_bot.is_primary(getattr(bot, "clone_id", None)):     # main bot only
         return
     await bot.add_cog(RateLimitAlertsCog(bot))

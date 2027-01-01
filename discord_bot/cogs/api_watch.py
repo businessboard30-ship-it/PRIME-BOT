@@ -4,6 +4,7 @@ The API cannot report its own outage, so the bot, which runs as a separate servi
 but the owner, and a restart of the bot never counts as an outage."""
 from __future__ import annotations
 
+from modules import primary_bot
 import logging
 import time
 
@@ -67,7 +68,7 @@ class ApiWatchCog(commands.Cog):
 
 
 async def setup(bot: commands.Bot):
-    if getattr(bot, "clone_id", None) is not None:
+    if not primary_bot.is_primary(getattr(bot, "clone_id", None)):
         return                                        # main bot only
     await bot.add_cog(ApiWatchCog(bot))
     logger.info("[api-watch] ✅ ApiWatchCog loaded")

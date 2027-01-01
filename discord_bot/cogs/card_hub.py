@@ -11,6 +11,7 @@ Both are idempotent, single-statement-per-row, and cheap when there is nothing t
 harmless. The sweep is database-global, so it runs on the main bot only (clones would just repeat it).
 """
 
+from modules import primary_bot
 import logging
 
 from discord.ext import commands, tasks
@@ -43,7 +44,7 @@ class CardHubCog(commands.Cog):
         self.bot = bot
 
     async def cog_load(self):
-        if getattr(self.bot, "clone_id", None) is None:
+        if primary_bot.is_primary(getattr(self.bot, "clone_id", None)):
             self.sweep_loop.start()
 
     async def cog_unload(self):
