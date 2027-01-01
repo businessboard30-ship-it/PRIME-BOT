@@ -155,6 +155,35 @@ class AdminCog(commands.Cog):
         self.bot = bot
 
     admin = app_commands.Group(name="admin", description="[Owner] Bot administration")
+    tools = app_commands.Group(name="tools", description="[Owner] Music Pro and autopost content", parent=admin)
+
+    async def _run_owner_tool(self, interaction: discord.Interaction, cog_name: str, method: str, *args):
+        cog = self.bot.get_cog(cog_name)
+        if interaction.user.id not in DISCORD_CLONE_ADMIN_IDS or cog is None:
+            await interaction.response.send_message("This is owner-only.", ephemeral=True)
+            return
+        await getattr(cog, method)(interaction, *args)
+
+    @tools.command(name="activate-pro", description="[Owner] Activate Music Pro after confirming payment")
+    @app_commands.describe(server_id="Server to activate (default: this one)")
+    async def tools_activate_pro(self, interaction: discord.Interaction, server_id: str = None):
+        if server_id and not server_id.isdigit():
+            await interaction.response.send_message("That isn't a server ID.", ephemeral=True)
+            return
+        await self._run_owner_tool(interaction, "MusicCog", "activate_pro", int(server_id) if server_id else None)
+
+    @tools.command(name="autopost-add", description="[Owner] Add a post to the autopost rotation")
+    async def tools_autopost_add(self, interaction: discord.Interaction, category: str, title: str, body: str,
+                                 example_command: str = None):
+        await self._run_owner_tool(interaction, "AutopostCog", "content_add", category, title, body, example_command)
+
+    @tools.command(name="autopost-list", description="[Owner] List the autopost content library")
+    async def tools_autopost_list(self, interaction: discord.Interaction):
+        await self._run_owner_tool(interaction, "AutopostCog", "content_list")
+
+    @tools.command(name="autopost-remove", description="[Owner] Remove a post from the autopost rotation")
+    async def tools_autopost_remove(self, interaction: discord.Interaction, content_id: int):
+        await self._run_owner_tool(interaction, "AutopostCog", "content_remove", content_id)
 
     @app_commands.command(name="invite", description="Get this bot's invite link, so you can add it to another server")
     async def invite(self, interaction: discord.Interaction):

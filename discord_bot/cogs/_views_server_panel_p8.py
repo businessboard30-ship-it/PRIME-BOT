@@ -34,7 +34,7 @@ TOOLS = (
     ("Anti-nuke", "☢️", "antinuke", P),
     ("Auto-responders", "💬", "autoresponder", P),
     ("Voice XP", "🎙️", "voicexp", P),
-    ("Announcements", "📢", "announce", P),
+    ("Announcements", "📢", "announce create", P),
     ("Economy", "💰", "economy", P),
     ("Clans", "🏰", "clan", P),
     ("Heist Wars", "🕵️", "heist", P),

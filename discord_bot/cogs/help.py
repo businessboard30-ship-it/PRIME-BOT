@@ -69,7 +69,6 @@ CATEGORIES: dict[str, list[tuple[list[str], str]]] = {
     ],
     "🤖 AI Tools": [
         (["aichat"], "AI-powered chat (anime questions, recommendations, or anything)"),
-        (["newchat", "endchat"], "manage your AI conversation"),
         (["aiimage"], "generate an image from a text prompt"),
         (["aistatus"], "check your daily AI usage"),
         (["imagesearch"], "reverse image search"),
@@ -115,7 +114,7 @@ CATEGORIES: dict[str, list[tuple[list[str], str]]] = {
         (["customrole"], "create/restyle your own custom role"),
         (["style"], "restyle channel names with fancy fonts (wizard)"),
         (["autoresponder"], "manage auto-responses"),
-        (["announce", "announcements", "cancelannouncement"], "scheduled announcements"),
+        (["announce", "announcements"], "scheduled announcements"),
         (["autopost"], "periodic bot feature posts in this server"),
         (["serveranalytics"], "snapshot of this server's size and activity, plus growth suggestions"),
         (["setup channels", "setup reportchannel", "setup servers", "setup roastme", "setup roaststart", "setup roast", "setup shiptrigger", "setup shipconfig", "setup downloadhub"], "misc server setup helpers"),

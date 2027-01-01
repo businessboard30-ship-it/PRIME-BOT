@@ -522,7 +522,7 @@ class DownloadLinkModal(discord.ui.Modal):
         if not allowed:
             await interaction.followup.send(
                 f"❌ You've hit today's free download limit ({app_config.MUSIC_FREE_DAILY_DOWNLOADS}/day). "
-                f"Ask an admin to run `/activate-pro` ({app_config.MUSIC_PRO_PRICE_LABEL}) for unlimited.",
+                f"Contact bot support to upgrade ({app_config.MUSIC_PRO_PRICE_LABEL}) for unlimited.",
                 ephemeral=True,
             )
             return
@@ -881,7 +881,7 @@ class DownloadUploadButton(discord.ui.DynamicItem[discord.ui.Button], template=_
         if not allowed:
             await interaction.followup.send(
                 f"❌ You've hit today's free upload limit ({app_config.MUSIC_FREE_DAILY_UPLOADS}/day). "
-                f"Ask an admin to run `/activate-pro` ({app_config.MUSIC_PRO_PRICE_LABEL}) for unlimited.",
+                f"Contact bot support to upgrade ({app_config.MUSIC_PRO_PRICE_LABEL}) for unlimited.",
                 ephemeral=True,
             )
             return

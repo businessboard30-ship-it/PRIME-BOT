@@ -122,9 +122,9 @@ AI_COMMANDS = (
     AICommandSpec("serversetup", "discord_bot.cogs.automation", True, "Guided setup wizard for this bot's features"),
     AICommandSpec("setupverification", "discord_bot.cogs.verification", True, "Set up join verification (anti-raid gate)"),
     AICommandSpec("modlog", "discord_bot.cogs.server_logs", True, "Set up server activity logging"),
-    AICommandSpec("announce", "discord_bot.cogs.automation", True, "Schedule an announcement in a channel"),
+    AICommandSpec("announce_create", "discord_bot.cogs.automation", True, "Schedule an announcement in a channel", needs_perms=("manage_guild",), path="announce create"),
     AICommandSpec("announcements", "discord_bot.cogs.automation", False, "List scheduled announcements"),
-    AICommandSpec("cancelannouncement", "discord_bot.cogs.automation", True, "Cancel a scheduled announcement"),
+    AICommandSpec("announce_cancel", "discord_bot.cogs.automation", True, "Cancel a scheduled announcement", needs_perms=("manage_guild",), path="announce cancel"),
     AICommandSpec("language", "discord_bot.cogs.language", True, "Choose the language the bot replies in"),
     AICommandSpec(
         "style", "discord_bot.cogs.style", True,
@@ -157,8 +157,6 @@ AI_COMMANDS = (
 
     # ── AI ───────────────────────────────────────────────────────────────
     AICommandSpec("aichat", "discord_bot.cogs.ai_tools", False, "Chat with the AI"),
-    AICommandSpec("newchat", "discord_bot.cogs.ai_tools", False, "Start a fresh AI conversation"),
-    AICommandSpec("endchat", "discord_bot.cogs.ai_tools", False, "End the active AI conversation"),
     AICommandSpec("aiimage", "discord_bot.cogs.ai_tools", False, "Generate an image from a text prompt"),
     AICommandSpec("aistatus", "discord_bot.cogs.ai_tools", False, "Check daily AI usage"),
 
