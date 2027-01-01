@@ -166,7 +166,7 @@ async def validate_pasted_link(bot, guild_id: int, raw: str) -> tuple:
         return None, "That invite points to a different server.", None
     note = None
     if invite.expires_at or invite.max_age:
-        note = "⚠️ This invite expires, so your Join button will stop working then. A never-expiring invite is safer."
+        note = "⚠️ This invite expires. Please use a never-expiring invite."
     return f"https://discord.gg/{code}", None, note
 
 
@@ -200,7 +200,7 @@ async def ensure_listing_link(bot, guild: discord.Guild, url, prefer_channel_id=
                 better = await find_existing_invite(guild)
             if better and better != canon:
                 return better, "replaced", ["The old invite expires, so I swapped it for a never-expiring one."]
-            return canon, "ok", [note]
+            return None, "missing", ["That invite expires. Only never-expiring invites are saved."]
         if err.startswith("Couldn't check"):
             return url, "unchecked", notes
         notes.append(err)
@@ -439,8 +439,8 @@ class BumpLinkPasteModal(discord.ui.Modal, title="Your server's invite link"):
             await interaction.followup.send("You need **Manage Server** in that server to do this.", ephemeral=True)
             return
         url, error, note = await validate_pasted_link(interaction.client, guild.id, str(self.link.value))
-        if error:
-            await interaction.followup.send(f"❌ {error}", ephemeral=True)
+        if error or note:                # an expiring link (note) is refused too
+            await interaction.followup.send(f"❌ {error or note}", ephemeral=True)
             return
         await set_listing_invite(self.listing_id, url)
         done = f"✅ Link saved for **{listing.get('name') or guild.name}**: {url}\nYou can bump now."
@@ -449,8 +449,6 @@ class BumpLinkPasteModal(discord.ui.Modal, title="Your server's invite link"):
             await interaction.edit_original_response(content=done, embed=None, view=None)
         except discord.HTTPException:
             await interaction.followup.send(done, ephemeral=True)
-        if note:
-            await interaction.followup.send(note, ephemeral=True)
 
 
 DYNAMIC_ITEMS = (DynamicBumpLinkFixButton, DynamicBumpLinkPasteButton)
