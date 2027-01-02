@@ -2,7 +2,7 @@
 window.SITE_CONFIG = {
   // Invite links (OAuth2, default permission set from discord_clone_service.DEFAULT_INVITE_PERMISSIONS).
   WELCOME_INVITE_URL: "https://discord.com/api/oauth2/authorize?client_id=1539561247299604610&permissions=1100317453398&scope=bot%20applications.commands",
-  PRIME_INVITE_URL: "https://discord.com/api/oauth2/authorize?client_id=1534579332528472246&permissions=1100317453398&scope=bot%20applications.commands",
+  PRIME_INVITE_URL: "https://discord.com/api/oauth2/authorize?client_id=1539561247299604610&permissions=1100317453398&scope=bot%20applications.commands",
   SUPPORT_SERVER_URL: "https://discord.gg/DYfajXrP9B",
   // Web dashboard (Cloudflare Pages project prime-bot-dash). Links marked data-dash use this.
   DASHBOARD_URL: "https://prime-bot-dash.pages.dev",
