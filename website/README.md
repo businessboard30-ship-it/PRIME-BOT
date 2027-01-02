@@ -1,4 +1,4 @@
-# PRIME BOT × WELCOME BOT — marketing website
+# WELCOME BOT — marketing website
 
 Static site for Cloudflare Pages. Plain HTML, CSS and vanilla JS: no framework, no build step, no third-party scripts, fonts or CDNs. Deployed by `.github/workflows/deploy-website.yml` to the Pages project `prime-bot-site`.
 

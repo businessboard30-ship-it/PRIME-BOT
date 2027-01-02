@@ -2448,7 +2448,7 @@
   function money(minor, cur) { return (minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + cur; }
   function paymentsCard(j) {
     var card = section("Get paid by your bot's users");
-    card.appendChild(h("p", { class: "muted", text: j.note + " Connect a supported account, verify it, set a price for each function and let other servers buy through /shop. Buyers pay you directly; PRIME BOT never holds your sales funds." }));
+    card.appendChild(h("p", { class: "muted", text: j.note + " Connect a supported account, verify it, set a price for each function and let other servers buy through /shop. Buyers pay you directly; WELCOME BOT never holds your sales funds." }));
     j.bots.forEach(function (bot) {
       var box = h("div", { class: "card", style: "margin:12px 0" });
       box.appendChild(h("h3", { text: bot.bot_name || "Bot #" + bot.id }));
