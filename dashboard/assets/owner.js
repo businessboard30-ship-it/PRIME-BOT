@@ -1970,7 +1970,7 @@
             ? "This is a secret. Its current value is never shown. Enter a new value only if you want to replace it."
             : "Enter the full value you want the bots to use.";
           var saveBtn = h("button", { class: "btn", type: "button", text: "Save changes" });
-          var testBtn = h("button", { class: "btn sm ghost", type: "button", text: "Test variable", disabled: !x.set });
+          var testBtn = h("button", { class: "btn sm ghost", type: "button", text: "Test variable" });
           var resetBtn = h("button", { class: "btn sm ghost", type: "button", text: "Reset to Railway value", disabled: !x.set });
           editor.appendChild(h("div", { class: "owner-bar" },
             h("div", null, h("h3", { text: x.label }), h("p", { class: "muted", text: x.name }))));

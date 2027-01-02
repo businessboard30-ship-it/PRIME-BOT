@@ -314,7 +314,8 @@ def test_cron_secret_test_compares_saved_value_to_active_backend_secret(monkeypa
 
 def test_test_key_unknown_provider_never_raises():
     import asyncio
-    assert asyncio.run(oe.test_key("DB_KEEPALIVE_CONNS", "3"))[0] == "unknown"
+    assert asyncio.run(oe.test_key("DB_KEEPALIVE_CONNS", "3"))[0] == "ok"
+    assert asyncio.run(oe.test_key("NOT_A_VARIABLE", "3"))[0] == "unknown"
 
 
 def test_save_reset_undo_roundtrip(monkeypatch):
