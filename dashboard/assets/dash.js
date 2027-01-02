@@ -860,9 +860,9 @@
     var ann = schedulePanel(gid, { id: "an", list: "announcements", add: "announcement_add", del: "announcement_delete", daily: false,
       empty: "No announcements queued.", confirm: "Delete this announcement?", done: "Announcement queued", button: "Queue announcement",
       newTitle: "New announcement", upTitle: "Queued announcements",
-      msgHelp: "Same as /announce. These post through the announcement scheduler, so they can be a minute or two late." });
+      msgHelp: "Same as /announce create. These post through the announcement scheduler, so they can be a minute or two late." });
     add(main, [h("div", { class: "panel-head rv" }, h("div", null, h("p", { class: "crumb", text: "Community" }), h("h1", { text: "Scheduled messages" }),
-      h("p", { class: "muted", text: "Post a message later, or on repeat. Scheduled messages are the same as /schedule in Discord and announcements are the same as /announce. Times are UTC." })),
+      h("p", { class: "muted", text: "Post a message later, or on repeat. Scheduled messages are the same as /schedule in Discord and announcements are the same as /announce create. Times are UTC." })),
       h("a", { class: "btn sm ghost", href: gpath(gid), text: "Overview" }))].concat(sched, ann));
   }
 
@@ -2448,7 +2448,7 @@
   function money(minor, cur) { return (minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " " + cur; }
   function paymentsCard(j) {
     var card = section("Get paid by your bot's users");
-    card.appendChild(h("p", { class: "muted", text: j.note + " Connect a supported account, verify it, set a price for each function and let other servers buy through /shop. Buyers pay you directly; PRIME BOT never holds your sales funds." }));
+    card.appendChild(h("p", { class: "muted", text: j.note + " Connect a supported account, verify it, set a price for each function and let other servers buy through /shop. Buyers pay you directly; WELCOME BOT never holds your sales funds." }));
     j.bots.forEach(function (bot) {
       var box = h("div", { class: "card", style: "margin:12px 0" });
       box.appendChild(h("h3", { text: bot.bot_name || "Bot #" + bot.id }));

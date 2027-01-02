@@ -122,7 +122,7 @@ function load(p,push){
     if(top3)renderPodium(top3);
     var rows=p===0?j.entries.slice(3):j.entries;
     renderRows(rows);
-    if(j.total===0){setState("empty","No one is ranked yet. Level up in any PRIME BOT server to get on the board.");podium.hidden=true}
+    if(j.total===0){setState("empty","No one is ranked yet. Level up in any WELCOME BOT server to get on the board.");podium.hidden=true}
     else if(!rows.length&&p===0){setState("")}
     updatePager();
     if(push)history.pushState({p:p},"",urlFor(p));

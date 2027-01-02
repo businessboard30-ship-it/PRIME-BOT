@@ -22,10 +22,10 @@ except Exception:  # pragma: no cover - must never stop a bot from starting
 # Shared API service URL. modules.owner_env.bootstrap() above loads env:PUBLIC_BASE_URL
 # from bot_global_settings before this value is read. The fallback is only for a fresh DB
 # or a temporary database outage; all running services use the same saved URL after restart.
-_API_URL = "https://dashboard-api-production-480b6183.up.railway.app"
+_API_URL = "https://web-production-2eff8528.up.railway.app"
 # Addresses that no longer serve anything. A copy left in bot_global_settings or a Railway variable is ignored,
 # because it breaks Discord sign-in and the owner can't sign in to the dashboard to change it.
-_RETIRED_API_URLS = ("dashboard-api-production-03bd3204.up.railway.app",)
+_RETIRED_API_URLS = ("dashboard-api-production-03bd3204.up.railway.app", "dashboard-api-production-480b6183.up.railway.app")
 # The API service publishes its own address (modules/api_url.py); the line above is only the fallback.
 from modules import api_url as _api_url_finder
 _API_URL = _api_url_finder.resolve(DATABASE_URL, _API_URL)   # follows the API service if its address changes

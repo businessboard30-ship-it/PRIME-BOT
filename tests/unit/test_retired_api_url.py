@@ -2,7 +2,7 @@ import os
 import subprocess
 import sys
 
-NEW = "https://dashboard-api-production-480b6183.up.railway.app"
+NEW = "https://web-production-2eff8528.up.railway.app"
 
 
 def _redirect(saved):
