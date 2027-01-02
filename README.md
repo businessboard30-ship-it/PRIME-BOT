@@ -1,15 +1,16 @@
-# PRIME-BOT — Discord Edition
-Production Discord bot built on a single `discord.py` application: server setup
-wizards, moderation and raid protection, leveling with illustrated level cards,
-economy and games, AI tools, anime discovery, a Bots Archive & Directory,
-Discord bot-cloning, and an ads/marketplace
+# Welcome Bot
 
-**Status:** Live | **Platform:** Discord (gateway) | **Host:** Railway (or any
-always-on process host — NOT Vercel/serverless, see note below)
+An all-in-one Discord bot built with `discord.py`: welcome cards and verification, moderation and raid
+protection, leveling, tickets, giveaways, economy and games, AI tools, music and a web dashboard.
+The repository is still called `PRIME-BOT`.
 
-> **Setup walkthrough:** a screen-recorded tutorial (creating a server, adding the
-> bot and configuring it) is being published on YouTube. The link will be added
-> here and as a "Watch" button on the join DM.
+**Platform:** Discord (gateway) | **Host:** Railway or any always-on process host
+
+- Website: <https://prime-bot-site.pages.dev>
+- Invite: <https://discord.com/api/oauth2/authorize?client_id=1539561247299604610&permissions=1100317453398&scope=bot%20applications.commands>
+
+Welcome Bot started as clone #1 and is now the primary bot
+(see [docs/WELCOME_BOT_TAKEOVER.md](docs/WELCOME_BOT_TAKEOVER.md)).
 
 ---
 
@@ -47,7 +48,8 @@ Set these in Railway (or your host)'s environment settings — there's no
 `.env.example` checked in, so use the list below.
 
 **Required:**
-- `DISCORD_BOT_TOKEN` — from the Developer Portal → Bot tab
+- `DISCORD_BOT_TOKEN` — from the Developer Portal → Bot tab. With Welcome Bot's token the process runs as clone #1, keeping its settings and premium
+- `ENCRYPTION_KEY` — encrypts stored bot tokens and payment keys. The app will not start without it; use the same value on every service and never replace it
 - `DATABASE_URL` — Postgres connection string
 - `DISCORD_CLONE_ADMIN_IDS` — comma-separated Discord user IDs with owner/admin powers (archive review, clone admin commands, etc.)
 
@@ -56,9 +58,11 @@ Set these in Railway (or your host)'s environment settings — there's no
 - `AI_TTS_MODEL` — optional; text-to-speech model for AI voice replies (default `canopylabs/orpheus-v1-english`, uses the same `GROQ_API_KEY`)
 - `DB_POOL_MAX` / `DB_POOL_MIN` — optional; Postgres connections per process (defaults: 5 direct / 20 via pooler, 3 for each clone process). Lower `DB_POOL_MAX` on a service if you see "too many clients already"
 - `AI_STT_MODEL` — optional; speech-to-text model that transcribes voice notes sent to the AI (default `whisper-large-v3-turbo`, same `GROQ_API_KEY`)
-- `ENCRYPTION_KEY` — used by `utils/crypto.py` to encrypt stored clone bot tokens
 - `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` — payments (premium, clone registration fees, boosts)
-- `PUBLIC_BASE_URL` — base URL of your deployed API server, used to build OAuth redirect/webhook URLs
+- The API address needs no variable: the API service saves its own Railway address to the database and other services read it at startup (`modules/api_url.py`)
+- Many other keys can be saved in the owner dashboard (Environment variables) instead of on the host
+
+- `DBL_TOKEN` — discordbotlist.com API token (owner dashboard → Bot lists). Welcome Bot sends its command list there, without `/admin`
 
 **Vote boost (optional) — voting is on DiscordThings (discordthings.com):**
 - `DTHINGS_API_KEY` — your DiscordThings API token (or paste it once through the DM modal; it's stored encrypted). Votes are checked with DiscordThings' `check-vote`, so no webhook is needed. `DTHINGS_BOT_ID` / `DTHINGS_VOTE_URL` set the listed bot and the vote page (the page is derived from the ID by default)
@@ -88,13 +92,18 @@ PYTHONPATH=. python -u api_server.py           # optional: webhooks / OAuth API
 `ffmpeg` and `libopus` are needed for music/voice (see `nixpacks.toml` / `railpack.json`).
 
 ### 4. Deploy to Railway
-```bash
-git add . && git commit -m "deploy" && git push
-# railway.app/new → deploy from repo → set env vars above → deploy
-# Procfile defines two processes:
-#   worker: PYTHONPATH=. python -u discord_bot/bot.py   (the bot)
-#   web:    PYTHONPATH=. python -u api_server.py        (webhooks / OAuth)
-```
+Deploy from the repo and set the variables above. `start.sh` picks what each service runs from its name,
+or from `SERVICE_ROLE`:
+
+| `SERVICE_ROLE` | Runs |
+|---|---|
+| `bot` | the Discord bot |
+| `api` | webhooks, OAuth and dashboard API |
+| `all` | bot and API in one service (do not also run a separate bot service) |
+| `clone` | the clone manager |
+| `dashboard` | the web dashboard |
+
+The scheduled jobs are a Cloudflare worker in `cron-worker/`.
 
 ### 5. Invite the bot
 Use the OAuth2 URL Generator in the Developer Portal (scopes: `bot` +
@@ -105,7 +114,7 @@ generate one programmatically for any registered clone.
 
 ## First run: what happens when the bot joins a server
 
-When PRIME-BOT is added to a server it sends the owner one **combined join DM**
+When Welcome Bot is added to a server it sends the owner one **combined join DM**
 (re-sendable via "Remind me later") with a one-tap **Turn on** button per feature:
 welcome messages, support tickets, join verification, invite tracker, downloadhub,
 custom role, leveling/XP, server analytics, channel names & fonts, suggested
@@ -168,7 +177,7 @@ PRIME-BOT/
 
 ## Features
 
-The bot registers roughly 87 global slash commands (Discord's cap is 100), so new
+The bot registers roughly 85 global slash commands (Discord's cap is 100), so new
 features are folded into wizards and hubs instead of adding top-level commands.
 
 Creature catching (`/catch`) is a hub with six categories; see [Catch game](#catch-game) below. It is currently limited to the support server.
@@ -179,6 +188,7 @@ Creature catching (`/catch`) is a hub with six categories; see [Catch game](#cat
   **goodbye message** (channel, text, test post) and member/bot **auto-roles**
 - **Join verification** (`/setupverification`) — auto-creates and positions
   Unverified/Verified roles below the bot, locks channels, posts the verify panel
+- **Counting game** (`/counting`) and **announcements** (`/announce create`, `/announce cancel`)
 - **Tickets** (`/ticket`), **suggestions**, **starboard**, **reaction roles**,
   **role setup**, **invite tracker** (`/invites`), **custom roles**, **link buttons**,
   **scheduled messages**, **auto-responders**, **mod-log** (`/modlog`), **server analytics**
@@ -199,12 +209,12 @@ Creature catching (`/catch`) is a hub with six categories; see [Catch game](#cat
 ### Leveling, economy & games
 - **Leveling** (`/rank`, `/leaderboard`) with **illustrated level-up cards** across
   many tiers, level-role rewards, **clans** and chiefs, **voice XP**
-- **Economy** (`/economy`, incl. `/economy shop` and `/economy config`), **trading cards** (`/card`, `/daily`),
-  **Heist Wars** (`/heist`), **giveaways** (`/giveaway`), roast battles and ship
+- **Economy** (`/economy`, incl. `/economy shop` and `/economy config`), **trading cards** (`/card`),
+  **Heist Wars**, **giveaways** (`/giveaway`), roast battles and ship
 
 ### AI & tools
 - **AI chat and images** (`/aichat`, `/aiimage`) via Groq — degrades gracefully if unset.
-  Chat also works with no command: reply to the bot, @mention it, or DM it. Free
+  AI replies have **New chat** and **Quit Chat** buttons. Chat also works with no command: reply to the bot, @mention it, or DM it. Free
   users get 6 AI chats/day (30 in a Premium server).
   - **Characters** — Gen Z, Gentle or Sensei (`modules/ai_prefs.py`). Users switch by
     asking in chat ("switch to gentle", "change your character" opens a picker).
@@ -220,10 +230,10 @@ Creature catching (`/catch`) is a hub with six categories; see [Catch game](#cat
 - **Anime discovery** (`/discover`, `/animecategory`) and community submissions
 
 ### Growth & monetization
-- **Bots Archive** (`/archive`) — verified bot submissions with automated risk
+- **Bots Archive** — verified bot submissions with automated risk
   scoring, human review queue, voting, trending, boosts and disputes
-- **Bot Directory** (`/botstore`) and **Bump network** (`/bump`, `/bumpsetup`)
-- **Discord bot cloning** (`/registerclone`) — your own bot token runs as a clone
+- **Bot Directory** and **Bump network** (`/bump`, `/bumpsetup`)
+- **Discord bot cloning** — your own bot token runs as a clone
   via `clone_manager.py`, with its own invite link and premium groups
 - **Referrals**, **referral giveaways**, **ads marketplace**, **premium** (Paystack,
   Selar manual payments, Gumroad), **per-server bot profile** (name/avatar/banner)
@@ -233,8 +243,9 @@ Creature catching (`/catch`) is a hub with six categories; see [Catch game](#cat
 - `/admin` console — buttons, selects and forms for clones, subscribers, payments,
   referral giveaways, coupons and bot-wide controls; the original `/admin ...`
   slash commands remain as a fallback
+- `/admin tools` — activate Music Pro for a server (bot owner only) and manage autopost content
 - **Kill switches** (`/admin` → Kill switches) — turn features off instantly, including
-  **Clone registration** (blocks `/registerclone` and the Build Bot button; owners exempt)
+  **Clone registration** (blocks new clones and the Build Bot button; owners exempt)
 
 ---
 
@@ -371,5 +382,3 @@ CI also lints the catch files; add any new `_views_catch_*.py` to the `ruff` lin
 **More detail:** [`docs/catch/ARCHITECTURE.md`](docs/catch/ARCHITECTURE.md) (module boundaries, restart
 behavior) and [`docs/catch/CATCH_GAME_PLAN.md`](docs/catch/CATCH_GAME_PLAN.md) (the full plan).
 
-<!-- Documentation refresh: 2026-12-24. Trigger the configured GitHub deployment. -->
-<!-- Refresh: dashboard API configuration commit 7273827. -->
