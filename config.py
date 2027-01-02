@@ -26,7 +26,9 @@ _API_URL = "https://dashboard-api-production-480b6183.up.railway.app"
 # Addresses that no longer serve anything. A copy left in bot_global_settings or a Railway variable is ignored,
 # because it breaks Discord sign-in and the owner can't sign in to the dashboard to change it.
 _RETIRED_API_URLS = ("dashboard-api-production-03bd3204.up.railway.app",)
-# Use the production API service URL from config.py; ignore stale environment/database overrides.
+# The API service publishes its own address (modules/api_url.py); the line above is only the fallback.
+from modules import api_url as _api_url_finder
+_API_URL = _api_url_finder.resolve(DATABASE_URL, _API_URL)   # follows the API service if its address changes
 PUBLIC_BASE_URL = _API_URL
 os.environ["PUBLIC_BASE_URL"] = PUBLIC_BASE_URL
 # Same guard for the data gateway: a retired address answers 404 and every read falls back to the database.
