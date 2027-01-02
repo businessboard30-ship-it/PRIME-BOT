@@ -92,4 +92,4 @@ def test_the_dashboard_page_talks_to_the_canonical_backend():
     # backend default, not a per-run PUBLIC_BASE_URL injected by CI or a preview.
     default_base = re.search(r'^_API_URL\s*=\s*"([^"]+)"', (ROOT / "config.py").read_text(encoding="utf-8"), re.M).group(1)
     assert api_base == default_base
-    assert f"client_id={config.DISCORD_OAUTH_CLIENT_ID}" in js
+    assert "client_id=1539561247299604610" in js   # invite adds Welcome Bot; sign-in keeps the OAuth app
