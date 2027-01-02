@@ -621,7 +621,15 @@ async def test_key(name: str, value: str) -> Tuple[str, str]:
     elif name == "TURNSTILE_SECRET_KEY":
         method, url, kw = "POST", "https://challenges.cloudflare.com/turnstile/v0/siteverify", {"data": {"secret": value, "response": "x"}}
     else:
-        return "unknown", "no quick test for this one"
+        from modules import env_checks
+        spec = BY_NAME.get(name)
+        if spec is None:
+            return "unknown", "not a known variable"
+
+        async def current(other: str) -> str:
+            saved = await load_all()
+            return saved.get(other) or os.environ.get(other) or ""
+        return await env_checks.check(name, value, spec.kind, current)
     try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as sess:
             async with sess.request(method, url, **kw) as r:
