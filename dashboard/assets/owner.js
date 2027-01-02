@@ -1299,7 +1299,7 @@
     function draw() {
       loadInto(card, "owner_main_bot_status", {}, function (j) {
         card.textContent = ""; card.appendChild(h("h3", { text: "Main bot authorization" }));
-        card.appendChild(h("p", { class: "muted", text: "PRIME BOT is refused by every clone control. This only records a separate " + j.minutes + "-minute authorization; no clone control accepts it." }));
+        card.appendChild(h("p", { class: "muted", text: "WELCOME BOT is refused by every clone control. This only records a separate " + j.minutes + "-minute authorization; no clone control accepts it." }));
         card.appendChild(j.active ? h("p", { class: "notice", text: "Authorized until " + fmt(j.expires_at) + "." }) : h("p", { class: "muted", text: "Not authorized." }));
         card.appendChild(j.active
           ? h("button", { class: "btn sm ghost", text: "Remove authorization", onclick: function () { api("owner_main_bot_revoke", {}, {}).then(function (r) { toast(r.message, "ok"); draw(); }).catch(fail); } })
@@ -1669,7 +1669,7 @@
 
       root.appendChild(h("header", { class: "cm-head" },
         h("div", null, h("h2", { text: "Move to a new bot" }), h("p", { class: "cm-next" }, h("b", { text: "Next: " }), next),
-          h("p", { class: "muted", text: "PRIME BOT, the main bot, is never touched by anything on this page." })),
+          h("p", { class: "muted", text: "WELCOME BOT, the main bot, is never touched by anything on this page." })),
         h("button", { class: "btn sm " + (t.paused ? "" : "ghost"), text: t.paused ? "Resume" : "Pause everything", onclick: function () { post("owner_clone_takeover_pause", { paused: !t.paused }); } })));
 
       var bar = h("div", { class: "cm-tabs", role: "group", "aria-label": "Clone management sections" }), panes = {}, buttons = {}, built = {};
